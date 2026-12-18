@@ -142,7 +142,7 @@
     }
   }
   function shake(mag, dur) { state.shakeMag = mag; state.shakeTime = dur; }
-  function flash(color) { state.flashColor = color; state.flashTime = 0.45; }
+  function flash(color) { state.flashColor = color; state.flashTime = 0.15; } // 时长 0.45→0.15（减弱70%）
   function spawnParticles(x, y, count, colors) {
     for (var i = 0; i < count; i++) {
       var ang = Math.random() * Math.PI * 2, sp = (0.35 + Math.random() * 0.95) * 380;
@@ -192,7 +192,7 @@
       for (var i = 0; i < state.blocks.length; i++) if (state.blocks[i] !== block) state.blocks[i].fade = 0;
       setTimeout(function () {
         spawnParticles(1130, 610, 30, ['#ffd76a', '#ffe9a0', '#ffb347', '#fff3c0']);
-        shake(16, 0.36); flash('rgba(255,255,255,0.85)');
+        shake(5, 0.12); flash('rgba(255,255,255,0.25)');
         state.combo++;
         state.npcHP = Math.max(0, state.npcHP - (20 + Math.min(state.combo - 1, 5) * 5));
         if (state.combo >= 2) { state.comboText = state.combo + ' 连击！'; state.comboTime = 0.95; }
@@ -208,7 +208,7 @@
   }
   function playerHitSequence() {
     spawnParticles(150, 610, 28, ['#ff5a4a', '#e02020', '#ff9a8a', '#c01010']);
-    shake(16, 0.36); flash('rgba(255,60,60,0.75)');
+    shake(5, 0.12); flash('rgba(255,60,60,0.22)');
     sfxGun(); sfxHurt();
     state.npcShoot = 0.55; // 赏金猎人举枪
     state.combo = 0;
@@ -424,7 +424,7 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(view.sx, 0, 0, view.sy, 0, 0);
     if (state.shakeTime > 0) {
-      var m = state.shakeMag * Math.max(0, state.shakeTime / 0.36);
+      var m = state.shakeMag * Math.max(0, state.shakeTime / 0.12);
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
     }
     drawBackground(t);
@@ -474,7 +474,7 @@
       ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 450);
       ctx.textAlign = 'left';
     }
-    if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.6)'; ctx.globalAlpha = state.flashTime / 0.45; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
+    if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
     ctx.restore();
   }
 
