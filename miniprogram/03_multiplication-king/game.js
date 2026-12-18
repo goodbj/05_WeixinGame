@@ -150,8 +150,9 @@
     if (!p) return;
     initAudio();
     // 设备触摸像素 → 1280×720 逻辑坐标（全屏拉伸，按宽高分别还原）
-    var sx = p.x / view.sx;
-    var sy = p.y / view.sy;
+    // 容错：如果 view.sx/sy 还是默认的 1，说明 layout() 没跑过，直接用设备坐标近似命中
+    var sx = (view.sx && view.sx !== 1) ? p.x / view.sx : p.x;
+    var sy = (view.sy && view.sy !== 1) ? p.y / view.sy : p.y;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {
