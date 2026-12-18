@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>兰顿蚂蚁 M0 初稿</title>
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #050810; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, sans-serif;
+    }
+    /* 逻辑分辨率 750x1334（宽高比 0.562），CSS 让「元素本身」按这个比例等比缩放居中。
+       注意 object-fit 对 canvas 元素本身无效，得用 aspect-ratio + max 约束。 */
+    #game {
+      display: block;
+      background: #080c16;
+      touch-action: none;
+      box-shadow: 0 0 40px rgba(77,224,192,0.12);
+    }
+    #tip { display: none; }
+    /* 真正的说明放在画面内，不随 contain 缩放丢失 */
+    @media (min-width: 800px) and (orientation: portrait) {
+      #tip { display: block; position: fixed; bottom: 8px; color: #5e6d8a; font-size: 12px; pointer-events: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="tip">⚙ 面板：多蚂蚁/预测/干预/糖粒/倒带 · L 关卡 0 自由 · S 糖粒 G 预测 I 干预 1-4蚁 · ⏸暂停 −/+调速 ↶倒带 ↻重开 · 滚轮/[ ]缩放 · 拖拽平移 · C跟随</div>
+  <script type="module" src="./src/main.js?v=20261218-wechat-dual"></script>
+  <script>
+    // 自适应：逻辑分辨率固定 750x1334，按窗口等比缩放居中；格子永远正方形。
+    // 横屏/竖屏/PC/resize 都走这里，canvas 内部分辨率不动，只改 CSS 显示尺寸。
+    (function () {
+      var LW = 750, LH = 1334;
+      var canvas = document.getElementById('game');
+      function fit() {
+        var availW = window.innerWidth, availH = window.innerHeight;
+        var scale = Math.min(availW / LW, availH / LH);
+        canvas.style.width = Math.floor(LW * scale) + 'px';
+        canvas.style.height = Math.floor(LH * scale) + 'px';
+      }
+      window.addEventListener('resize', fit);
+      window.addEventListener('orientationchange', function () { setTimeout(fit, 80); });
+      fit();
+    })();
+  </script>
+</body>
+</html>
