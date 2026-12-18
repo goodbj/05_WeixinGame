@@ -648,7 +648,7 @@ let shareText = '';
     ctx.fillStyle = COL.hud; ctx.fillRect(0, 0, W, HUD_H);
     ctx.fillStyle = COL.text;
     ctx.font = 'bold 36px system-ui, sans-serif';
-    const title = mode === 'level' ? `第${levelIdx + 1}关 · ${LEVELS[levelIdx]?.name || ''}` : '兰顿蚂蚁';
+    const title = mode === 'level' ? `第${levelIdx + 1}关 · ${(LEVELS[levelIdx] && LEVELS[levelIdx].name) || ''}` : '兰顿蚂蚁';
     ctx.fillText(title, 22, 48);
     // 版本号贴在标题右侧，小字灰色；未来更新只改 APP_VERSION 一处
     const titleEnd = 22 + ctx.measureText(title).width;
@@ -799,7 +799,7 @@ let shareText = '';
       for (const b of allPanelBtns()) {
         let active = false;
         if (b.act.startsWith('ants')) active = antCount === Number(b.act.slice(4));
-        else if (b.act.startsWith('rhythm')) active = (game.ants[Number(b.act.slice(6))]?.interval || 1) > 1;
+        else if (b.act.startsWith('rhythm')) { const _ant = game.ants[Number(b.act.slice(6))]; active = ((_ant && _ant.interval) || 1) > 1; }
         else if (b.act === 'ghost') active = opts.showGhost;
         else if (b.act === 'intervene') active = opts.tapIntervene;
         else if (b.act === 'candy') active = opts.candyMode;
@@ -809,8 +809,9 @@ let shareText = '';
         ctx.fillStyle = active ? COL.green : COL.text;
         ctx.font = 'bold 26px system-ui, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        let _tmp = null;
         const label = b.act.startsWith('rhythm')
-          ? `${Number(b.act.slice(6)) + 1}蚁 ${game.ants[Number(b.act.slice(6))]?.interval || 1}×`
+          ? `${Number(b.act.slice(6)) + 1}蚁 ${((_tmp = game.ants[Number(b.act.slice(6))]) && _tmp.interval) || 1}×`
           : b.label;
         ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2);
       }

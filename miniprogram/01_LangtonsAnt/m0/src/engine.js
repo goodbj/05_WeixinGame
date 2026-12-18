@@ -126,9 +126,9 @@ function makeAnts(count) {
  * @param {number} antCount 覆盖蚂蚁数量（运行时切换用）
  */
 export function createGame(levelIndex = 0, seed, antCount, candyMode = true) {
-  const level = LEVELS[levelIndex] ?? LEVELS[0];
-  const rng = makeRng(seed ?? level.seed);
-  const count = Math.max(1, Math.min(5, antCount ?? level.antCount ?? 1));
+  const level = LEVELS[levelIndex] || LEVELS[0];
+  const rng = makeRng(typeof seed === 'number' ? seed : level.seed);
+  const count = Math.max(1, Math.min(5, typeof antCount === 'number' ? antCount : (level.antCount || 1)));
 
   const game = {
     levelIndex, level,

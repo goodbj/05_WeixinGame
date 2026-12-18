@@ -49,9 +49,11 @@ export function shareMessage(payload) {
 export function loadString(key) {
   try {
     if (typeof wx !== 'undefined' && typeof wx.getStorageSync === 'function') {
-      return String(wx.getStorageSync(key) ?? '');
+      const v = wx.getStorageSync(key);
+      return String(v === undefined || v === null ? '' : v);
     }
-    return localStorage.getItem(key) ?? '';
+    const v2 = localStorage.getItem(key);
+    return v2 === undefined || v2 === null ? '' : v2;
   } catch (_) { return ''; }
 }
 
