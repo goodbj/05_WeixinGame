@@ -149,13 +149,16 @@
   function onTap(p) {
     if (!p) return;
     initAudio();
-    // 强制重新布局，确保 view.sx/sy 永远是最新的坐标换算比例
-    // 有些真机/模拟器里 onResize/onTouchStart 触发前 layout() 没跑，
-    // 先跑一次 layout 把 canvas 尺寸和视口比例固定下来
+    // ★ 微信小游戏触摸对象用 clientX/clientY，没有 DOM 的 x/y
+    // 兼容写法：优先 clientX/clientY，回退 x/y
+    var px = (typeof p.clientX === 'number') ? p.clientX : p.x;
+    var py = (typeof p.clientY === 'number') ? p.clientY : p.y;
+    if (typeof px !== 'number' || typeof py !== 'number') return;
+    // 强制重布局，确保 view.sx/sy 与当前画面一致
     layout();
-    // 设备触摸像素 → 1280×720 逻辑坐标（全屏拉伸，按宽高分别还原）
-    var sx = p.x / view.sx;
-    var sy = p.y / view.sy;
+    // 设备逻辑像素 → 1280×720 游戏坐标（全屏拉伸，按宽高分别还原）
+    var sx = px / view.sx;
+    var sy = py / view.sy;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {

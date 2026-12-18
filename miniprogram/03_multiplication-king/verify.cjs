@@ -33,13 +33,14 @@ try {
   // 全屏拉伸：逻辑坐标 = 设备坐标 / (vw/SW, vh/SH)，无黑边
   var scx = vw / 1280, scy = vh / 720;
   var menuX = 640 * scx, menuY = 450 * scy;
-  global.__touchStart({ touches: [{ x: menuX, y: menuY }] });
+  // 微信小游戏触摸对象用 clientX/clientY（不是 DOM 的 x/y），这里模拟真机行为
+  global.__touchStart({ touches: [{ clientX: menuX, clientY: menuY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st2 = global.GameGlobal.__multiplicationKing.state;
   const b = st2.blocks.find(b => b.isCorrect);
   // 设备坐标 = 逻辑坐标 * scx/scy（全屏拉伸映射）
   const hitX = b ? (b.x + b.size/2) * scx : 0, hitY = b ? (b.y + b.size/2) * scy : 0;
-  if (b) global.__touchStart({ touches: [{ x: hitX, y: hitY }] });
+  if (b) global.__touchStart({ touches: [{ clientX: hitX, clientY: hitY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   console.log(JSON.stringify({ ok: true, frames: 340, afterStart: st.phase, afterTap: st2.phase, blocks: st2.blocks.length, npcHP: st2.npcHP, hitX, hitY }));
 } catch (e) {
