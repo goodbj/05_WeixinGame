@@ -20,7 +20,24 @@
 
   // 触摸
   var touches = [];
-  wx.onTouchStart(function (e) { touches = e.touches || []; onTap(touches[0]); });
+  // 调试：把触摸原始数据画在屏幕上，排查真机点击问题
+  var DBG = { taps: 0, raw: '-', lx: 0, ly: 0, hit: -1 };
+  wx.onTouchStart(function (e) {
+    touches = e.touches || [];
+    var t = touches[0];
+    DBG.taps++;
+    if (t) {
+      DBG.raw = 'client=' + t.clientX + ',' + t.clientY +
+                ' xy=' + t.x + ',' + t.y +
+                ' page=' + t.pageX + ',' + t.pageY +
+                ' screen=' + t.screenX + ',' + t.screenY;
+    } else {
+      var ct = (e.changedTouches || [])[0];
+      DBG.raw = 'NO touches; changed=' + (ct ? ('client=' + ct.clientX + ',' + ct.clientY) : 'none') + ' keys=' + Object.keys(e).join('|');
+    }
+    onTap(t || ctFallback(e));
+  });
+  function ctFallback(e) { var c = (e.changedTouches || [])[0]; return c || null; }
   wx.onTouchMove(function (e) { touches = e.touches || []; });
   wx.onTouchEnd(function () { touches = []; });
   wx.onTouchCancel(function () { touches = []; });
@@ -159,12 +176,14 @@
     // 设备逻辑像素 → 1280×720 游戏坐标（全屏拉伸，按宽高分别还原）
     var sx = px / view.sx;
     var sy = py / view.sy;
+    DBG.lx = sx; DBG.ly = sy;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {
       var b = state.blocks[i];
       if (b.dead) continue;
-      if (sx >= b.x && sx <= b.x + b.size && sy >= b.y && sy <= b.y + b.size) { onBlockClick(b); return; }
+      if (sx >= b.x && sx <= b.x + b.size && sy >= b.y && sy <= b.y + b.size) { DBG.hit = i; onBlockClick(b); return; }
+      DBG.hit = -2;
     }
   }
   function onBlockClick(block) {
@@ -390,6 +409,22 @@
       ctx.fillStyle = q.color; ctx.fillRect(-q.size / 2, -q.size / 2, q.size, q.size); ctx.restore();
     }
     drawHUD();
+    // 调试条：显示触摸原始数据和换算结果，定位真机点击问题
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = 'rgba(0,0,0,0.82)';
+    ctx.fillRect(0, canvas.height - 96, canvas.width, 96);
+    ctx.fillStyle = '#7dffb0';
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('taps=' + DBG.taps + ' view=' + view.sx.toFixed(3) + ',' + view.sy.toFixed(3) +
+                 ' logic=' + DBG.lx.toFixed(1) + ',' + DBG.ly.toFixed(1) +
+                 ' hit=' + DBG.hit, 8, canvas.height - 72);
+    ctx.fillStyle = '#ffe9a0';
+    ctx.fillText(DBG.raw, 8, canvas.height - 50);
+    var bs = state.blocks.map(function (b) { return b.value + '@' + Math.round(b.x) + ',' + Math.round(b.y) + '+' + Math.round(b.size); }).join(' ');
+    ctx.fillText('blocks:' + bs, 8, canvas.height - 28);
+    ctx.restore();
     // 覆盖层
     if (state.phase === 'menu' || state.phase === 'over') {
       ctx.fillStyle = 'rgba(8,4,7,.78)'; ctx.fillRect(0, 0, SW, SH);
