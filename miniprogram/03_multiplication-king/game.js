@@ -5,7 +5,20 @@
   'use strict';
   var canvas = wx.createCanvas();
   var ctx = canvas.getContext('2d');
-  var SW = canvas.width || 1280, SH = canvas.height || 720;
+  // 逻辑分辨率固定 1280×720，所有绘制坐标都按这套尺寸写
+  var SW = 1280, SH = 720;
+  // 适配参数：把逻辑画面等比缩放铺进设备屏幕（letterbox 不拉伸）
+  var view = { scale: 1, ox: 0, oy: 0 };
+  function layout() {
+    var winW = (typeof windowWidth !== 'undefined' ? windowWidth : 0) || canvas.width;
+    var winH = (typeof windowHeight !== 'undefined' ? windowHeight : 0) || canvas.height;
+    canvas.width = winW; canvas.height = winH;
+    var s = Math.min(winW / SW, winH / SH);
+    view.scale = s;
+    view.ox = (winW - SW * s) / 2;
+    view.oy = (winH - SH * s) / 2;
+  }
+  layout();
 
   // 触摸
   var touches = [];
@@ -13,6 +26,7 @@
   wx.onTouchMove(function (e) { touches = e.touches || []; });
   wx.onTouchEnd(function () { touches = []; });
   wx.onTouchCancel(function () { touches = []; });
+  if (typeof wx.onResize === 'function') wx.onResize(layout);
 
   // 音频（微信小游戏无 DOM AudioContext 时用 wx.createWebAudioContext 兜底）
   var actx = null, masterGain = null, musicGain = null, sfxGain = null, noiseBuf = null, musicOn = true;
@@ -137,10 +151,9 @@
   function onTap(p) {
     if (!p) return;
     initAudio();
-    var x = p.x, y = p.y;
-    // 舞台坐标：横屏铺满，竖屏旋转90度
-    if (SH > SW) { var tmp = x; x = y; y = canvas.width - tmp; }
-    var sx = x / canvas.width * SW, sy = y / canvas.height * SH;
+    // 设备触摸像素 → 1280×720 逻辑坐标（扣掉 letterbox 黑边）
+    var sx = (p.x - view.ox) / view.scale;
+    var sy = (p.y - view.oy) / view.scale;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {
@@ -333,6 +346,11 @@
   }
   function render(t, dt) {
     ctx.save();
+    // 清整屏（屏幕物理像素），再套逻辑坐标缩放
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#07040a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(view.scale, 0, 0, view.scale, view.ox, view.oy);
     if (state.shakeTime > 0) {
       var m = state.shakeMag * Math.max(0, state.shakeTime / 0.36);
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);

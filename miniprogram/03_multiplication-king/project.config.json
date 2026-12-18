@@ -1,5 +1,5 @@
 {
-  "appid": "touristappid",
+  "appid": "wx180412ccc1fa40e6",
   "projectname": "multiplication-king-wechat",
   "description": "乘法格斗王·西部枪战 微信小游戏版",
   "setting": {
@@ -7,11 +7,34 @@
     "es6": false,
     "postcss": false,
     "minified": false,
-    "newFeature": false
+    "newFeature": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "enhance": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
   },
   "compileType": "game",
   "libVersion": "3.10.1",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
-  "condition": {}
+  "condition": {},
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "isGameTourist": false,
+  "editorSetting": {}
 }
