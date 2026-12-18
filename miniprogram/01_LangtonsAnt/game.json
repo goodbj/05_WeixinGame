@@ -3,7 +3,5 @@
   "networkTimeout": {
     "request": 5000,
     "downloadFile": 10000
-  },
-  "subpackages": [],
-  "workers": {}
+  }
 }
