@@ -31,7 +31,7 @@ const HUD_H = 170;
 const BTN_Y = 1170;
 const BTN_H = 130;
 const CELL_MIN = 2, CELL_MAX = 40;
-const SPEEDS = [1, 8, 60, 400, 2000];
+const SPEEDS = [1, 4, 16, 64, 256, 1024, 4096, 16384];
 
 const COL = {
   bg: '#080c16', hud: '#0d1424', grid: '#141c30',
@@ -666,7 +666,7 @@ let shareText = '';
     ctx.font = '20px system-ui, sans-serif';
     const modes = [mode === 'level' ? '关卡' : '自由', opts.showGhost ? '预测' : '', opts.tapIntervene ? '干预' : '', opts.candyMode ? '收集' : ''].filter(Boolean).join('·');
     ctx.textAlign = 'left';
-    ctx.fillText(`${paused ? '暂停' : '运行'} ${SPEEDS[speedIdx]}× · ${modes}`, 22, 150);
+    ctx.fillText(`${paused ? '暂停' : '运行'} 速度 ${speedIdx + 1}/${SPEEDS.length} 档 · ${SPEEDS[speedIdx]}× · ${modes}`, 22, 150);
 
     // 顶部「关卡」按钮
     ctx.fillStyle = mode === 'level' ? '#1d3a5c' : '#142038';
@@ -761,7 +761,15 @@ let shareText = '';
       ctx.font = 'bold 44px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const label = b.act === 'toggle' ? (paused ? '▶' : '⏸') : b.label;
-      ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2);
+      const labelY = isSpeed ? b.y + b.h / 2 - 12 : b.y + b.h / 2;
+      ctx.fillText(label, b.x + b.w / 2, labelY);
+      // 速度按钮底部标目标档位，用户一眼看到点了会跳到哪一档
+      if (isSpeed) {
+        const targetIdx = b.act === 'faster' ? Math.min(speedIdx + 1, SPEEDS.length - 1) : Math.max(speedIdx - 1, 0);
+        ctx.fillStyle = atLimit ? '#3a4a6a' : '#8ea0c4';
+        ctx.font = 'bold 18px system-ui, sans-serif';
+        ctx.fillText(atLimit ? '到头了' : `${SPEEDS[targetIdx]}×`, b.x + b.w / 2, b.y + b.h - 20);
+      }
     }
 
     // 右上缩放键
