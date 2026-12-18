@@ -224,13 +224,13 @@
   function revealAnswer() {
     state.phase = 'reveal';
     state.msg = state.q.a + ' × ' + state.q.b + ' = ' + state.q.ans;
-    state.msgTime = 1.6;
+    state.msgTime = 4.8; // 停留时间 1.6s→4.8s（×3，加强记忆）
     var cb = null;
     for (var i = 0; i < state.blocks.length; i++) if (state.blocks[i].isCorrect) { cb = state.blocks[i]; break; }
-    if (cb) { cb.fade = 1; cb.shatter = 0; cb.hl = 1.6; }
+    if (cb) { cb.fade = 1; cb.shatter = 0; cb.hl = 4.8; }
     for (var j = 0; j < state.blocks.length; j++) if (state.blocks[j] !== cb) state.blocks[j].fade = 0.32;
     sfxDing();
-    setTimeout(nextQuestion, 1600);
+    setTimeout(nextQuestion, 4800);
   }
   function nextQuestion() {
     if (state.playerHP <= 0 || state.npcHP <= 0) return;
@@ -320,22 +320,34 @@
       ctx.fillStyle = palette[ch] || '#fff';
       ctx.fillRect(x + (mirror ? cols - 1 - c : c) * PX, y + r * PX, PX, PX);
     }
-    // 举枪：伸出的手臂 + 枪管 + 枪口火光
+    // 举枪：左轮手枪（短枪管 + 转轮弹巢 + 握把 + 枪口火光）
     if (shoot > 0 && !down) {
-      var dir = mirror ? -1 : 1;
-      var armX = x + (mirror ? 2 : cols - 3) * PX;
-      var armY = y + 11 * PX;
+      var PXs = PX;
+      var muzzleDir = mirror ? -1 : 1;
+      // 手 + 握把位置（贴近身体）
+      var handX = x + (mirror ? 1 : cols - 2) * PXs;
+      var handY = y + 11 * PXs;
       ctx.fillStyle = palette.S || '#e8b88a'; // 手
-      ctx.fillRect(armX - 2 * PX, armY, 4 * PX, PX);
-      ctx.fillStyle = '#3a3a3a'; // 枪管
-      var gunX = mirror ? armX - 12 * PX : armX + 2 * PX;
-      ctx.fillRect(gunX, armY, 10 * PX, 3);
+      ctx.fillRect(handX - PXs, handY, 2 * PXs, PXs);
+      // 握把（深棕，斜向下）
+      var gripX = handX + (mirror ? -PXs : 0);
+      ctx.fillStyle = '#4a2c14';
+      ctx.fillRect(gripX, handY + PXs, 2 * PXs, 2 * PXs);
+      // 转轮弹巢（圆形，核心特征）
+      var cylX = handX + (mirror ? -1 : 1) * PXs;
+      ctx.fillStyle = '#4a4a4a';
+      ctx.beginPath(); ctx.arc(cylX, handY, 1.6 * PXs, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#777'; ctx.lineWidth = 1; ctx.stroke();
+      // 短枪管（约 3PX，不再像鞭子）
+      var barrelX = mirror ? cylX - 3.4 * PXs : cylX + 1.6 * PXs;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(mirror ? barrelX : cylX + 1 * PXs, handY - 1, 3 * PXs, 2);
       // 枪口火光（举枪前段更亮）
       var flare = Math.min(1, shoot / 0.25);
       if (flare > 0.05) {
         ctx.fillStyle = 'rgba(255,220,90,' + flare.toFixed(2) + ')';
-        var fx = mirror ? gunX - 6 : gunX + 10 * PX;
-        ctx.beginPath(); ctx.arc(fx, armY + 1, 5 * flare, 0, Math.PI * 2); ctx.fill();
+        var fx = cylX + muzzleDir * 4.6 * PXs;
+        ctx.beginPath(); ctx.arc(fx, handY, 3.5 * flare, 0, Math.PI * 2); ctx.fill();
       }
     }
     ctx.restore();
@@ -390,9 +402,17 @@
       g.fillStyle = '#ffd76a'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center';
       g.globalAlpha = clamp(state.comboTime, 0, 1); g.fillText(state.comboText, 640, 200); g.globalAlpha = 1;
     }
+    // 答错后的正确答案：紧贴倒计时条下方，字更大、带衬底和描边，加强记忆
     if (state.msgTime > 0 && state.phase === 'reveal') {
-      g.fillStyle = '#7dffb0'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center';
-      g.fillText(state.msg, 640, 380);
+      var alpha = clamp(state.msgTime / 0.6, 0, 1);
+      ctx.globalAlpha = alpha;
+      g.fillStyle = 'rgba(10,30,18,0.82)'; roundRect(400, 175, 480, 62, 14); g.fill();
+      g.strokeStyle = '#3d9c6a'; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#9dffc4'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center';
+      g.lineWidth = 5; g.strokeStyle = 'rgba(8,30,16,0.9)';
+      if (typeof g.strokeText === 'function') { try { g.strokeText(state.msg, 640, 219); } catch (e) {} }
+      g.fillText(state.msg, 640, 219);
+      ctx.globalAlpha = 1;
     }
     g.textAlign = 'left';
   }
