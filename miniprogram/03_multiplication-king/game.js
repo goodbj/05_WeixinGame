@@ -7,16 +7,14 @@
   var ctx = canvas.getContext('2d');
   // 逻辑分辨率固定 1280×720，所有绘制坐标都按这套尺寸写
   var SW = 1280, SH = 720;
-  // 适配参数：把逻辑画面等比缩放铺进设备屏幕（letterbox 不拉伸）
-  var view = { scale: 1, ox: 0, oy: 0 };
+  // 全屏铺满：逻辑画面按设备宽高分别缩放，无黑边
+  var view = { sx: 1, sy: 1 };
   function layout() {
     var winW = (typeof windowWidth !== 'undefined' ? windowWidth : 0) || canvas.width;
     var winH = (typeof windowHeight !== 'undefined' ? windowHeight : 0) || canvas.height;
     canvas.width = winW; canvas.height = winH;
-    var s = Math.min(winW / SW, winH / SH);
-    view.scale = s;
-    view.ox = (winW - SW * s) / 2;
-    view.oy = (winH - SH * s) / 2;
+    view.sx = winW / SW;
+    view.sy = winH / SH;
   }
   layout();
 
@@ -151,9 +149,9 @@
   function onTap(p) {
     if (!p) return;
     initAudio();
-    // 设备触摸像素 → 1280×720 逻辑坐标（扣掉 letterbox 黑边）
-    var sx = (p.x - view.ox) / view.scale;
-    var sy = (p.y - view.oy) / view.scale;
+    // 设备触摸像素 → 1280×720 逻辑坐标（全屏拉伸，按宽高分别还原）
+    var sx = p.x / view.sx;
+    var sy = p.y / view.sy;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {
@@ -350,7 +348,7 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07040a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(view.scale, 0, 0, view.scale, view.ox, view.oy);
+    ctx.setTransform(view.sx, 0, 0, view.sy, 0, 0);
     if (state.shakeTime > 0) {
       var m = state.shakeMag * Math.max(0, state.shakeTime / 0.36);
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);

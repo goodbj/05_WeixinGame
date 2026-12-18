@@ -3,8 +3,8 @@ const path = require('path');
 const file = path.join(__dirname, 'game.js');
 let raf = null;
 const canvas = { width: 1280, height: 720, getContext: () => ctx };
-global.windowWidth = 1280;
-global.windowHeight = 720;
+global.windowWidth = Number(process.env.WW || 1280);
+global.windowHeight = Number(process.env.WH || 720);
 const noop = () => {};
 const ctx = new Proxy({}, {
   get(t, k) {
@@ -30,13 +30,15 @@ try {
   for (let i = 0; i < 300; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st = global.GameGlobal.__multiplicationKing.state;
   var vw = global.windowWidth, vh = global.windowHeight;
-  var sc = Math.min(vw / 1280, vh / 720), ox = (vw - 1280 * sc) / 2, oy = (vh - 720 * sc) / 2;
-  var menuX = ox + 640 * sc, menuY = oy + 450 * sc;
+  // 全屏拉伸：逻辑坐标 = 设备坐标 / (vw/SW, vh/SH)，无黑边
+  var scx = vw / 1280, scy = vh / 720;
+  var menuX = 640 * scx, menuY = 450 * scy;
   global.__touchStart({ touches: [{ x: menuX, y: menuY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st2 = global.GameGlobal.__multiplicationKing.state;
   const b = st2.blocks.find(b => b.isCorrect);
-  const hitX = b ? ox + (b.x + b.size/2) * sc : 0, hitY = b ? oy + (b.y + b.size/2) * sc : 0;
+  // 设备坐标 = 逻辑坐标 * scx/scy（全屏拉伸映射）
+  const hitX = b ? (b.x + b.size/2) * scx : 0, hitY = b ? (b.y + b.size/2) * scy : 0;
   if (b) global.__touchStart({ touches: [{ x: hitX, y: hitY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   console.log(JSON.stringify({ ok: true, frames: 340, afterStart: st.phase, afterTap: st2.phase, blocks: st2.blocks.length, npcHP: st2.npcHP, hitX, hitY }));
