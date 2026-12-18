@@ -320,19 +320,20 @@
     // 血条
     drawHP(40, 26, 380, '你', state.playerHP, '#ffe1a0', '#f5a02a', '#c2680a', false);
     drawHP(860, 26, 380, '赏金猎人', state.npcHP, '#ffb0a0', '#e63a2a', '#8f0f0f', true);
-    // 关卡徽章
+    // 关卡徽章+题目合并排版（原本 y=72 关卡说明 + y=116 题目，改为同一行左中右布局）
     g.fillStyle = 'rgba(74,42,18,0.95)'; g.strokeStyle = '#d9a441'; g.lineWidth = 3;
     roundRect(530, 24, 220, 58, 16); g.fill(); g.stroke();
     g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 22px sans-serif';
-    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + LEVELS[state.level].name, 640, 52);
+    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + LEVELS[state.level].name, 640, 40);
     var L = LEVELS[state.level];
     g.fillStyle = '#e6c79a'; g.font = '13px sans-serif';
-    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 方块 · ' + L.time.toFixed(1) + ' 秒', 640, 72);
-    // 题目
+    // 左侧：乘数 1~5 · 3 方块 · 7.0秒
+    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 方块 · ' + L.time.toFixed(1) + '秒', 560, 58);
+    // 右侧：题目 a × b = ?
     g.fillStyle = '#fff6e2'; g.font = 'bold 52px sans-serif'; g.shadowColor = 'rgba(255,190,70,.85)'; g.shadowBlur = 22;
     var q = state.q ? (state.q.a + ' × ' + state.q.b + ' = ?') : '准备好了吗？';
     if (state.phase === 'reveal' && state.msg) q = state.msg;
-    g.fillText(q, 640, 116); g.shadowBlur = 0;
+    g.fillText(q, 720, 58); g.shadowBlur = 0;
     // 倒计时条
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(420, 146, 440, 15);
     var ratio = state.timeTotal ? clamp(state.timeLeft / state.timeTotal, 0, 1) : 0;
