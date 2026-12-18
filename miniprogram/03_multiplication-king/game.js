@@ -409,16 +409,14 @@
     // 血条：网页版 CSS 的深底+金描边+竖向刻度+流动高光，改由 Canvas 手绘
     drawHP(40, 26, 380, '小牛仔', state.playerHP, '#ffe1a0', '#f5a02a', '#c2680a', false);
     drawHP(860, 26, 380, '赏金猎人', state.npcHP, '#ffb0a0', '#e63a2a', '#8f0f0f', true);
-    // 关卡徽章（框内两行：关卡名 + 说明），加暖色柔光
+    // 关卡徽章：只留「第几关 · 时辰」，加暖色柔光
     g.save();
     g.shadowColor = 'rgba(255,190,60,.55)'; g.shadowBlur = 10;
     g.fillStyle = 'rgba(74,42,18,0.95)'; g.strokeStyle = '#d9a441'; g.lineWidth = 3;
-    roundRect(530, 24, 220, 58, 18); g.fill(); g.stroke();
+    roundRect(530, 26, 220, 48, 18); g.fill(); g.stroke();
     g.restore();
-    g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 21px sans-serif';
-    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 46);
-    g.fillStyle = '#e6c79a'; g.font = '13px sans-serif';
-    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 方块 · ' + L.time.toFixed(1) + '秒', 640, 68);
+    g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 24px sans-serif';
+    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 57);
     // 题目：徽章下方单独一行，暖色柔光 + 深色描边 + 亮白字，任何背景下都清晰不糊
     g.save();
     g.shadowColor = 'rgba(255,180,60,.6)'; g.shadowBlur = 10;
