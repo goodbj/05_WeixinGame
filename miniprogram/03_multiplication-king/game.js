@@ -104,7 +104,7 @@
   ];
   var THEMES = [
     { sky: ['#2b1c40', '#7d4a72', '#f0a06a'], orb: '#ffd98a', orbX: 0.50, orbY: 0.44, orbR: 52, stars: 16, mtnFar: '#5c3f63', mtnNear: '#3d2a45', gndA: '#c9955e', gndB: '#a37242', cactus: '#2e6b4a', rock: '#7a5a3a' },
-    { sky: ['#1f6fb5', '#5aa8e0', '#a8d8f0'], orb: '#fff8d0', orbX: 0.50, orbY: 0.14, orbR: 46, stars: 0, mtnFar: '#7a93a8', mtnNear: '#4a6478', gndA: '#e8c07a', gndB: '#c49a56', cactus: '#3d8a55', rock: '#8a7a5a' },
+    { sky: ['#1f6fb5', '#5aa8e0', '#a8d8f0'], orb: '#fff8d0', orbX: 0.84, orbY: 0.36, orbR: 46, stars: 0, mtnFar: '#7a93a8', mtnNear: '#4a6478', gndA: '#e8c07a', gndB: '#c49a56', cactus: '#3d8a55', rock: '#8a7a5a' },
     { sky: ['#7a5a30', '#c99a48', '#f2d68a'], orb: '#fff0b0', orbX: 0.74, orbY: 0.26, orbR: 56, stars: 0, mtnFar: '#9a7a4a', mtnNear: '#6a5230', gndA: '#d8a860', gndB: '#b08040', cactus: '#5a7a3a', rock: '#a08050' },
     { sky: ['#3a1024', '#9a2a2a', '#f2722a'], orb: '#ff7a34', orbX: 0.30, orbY: 0.50, orbR: 72, stars: 8, mtnFar: '#5a2030', mtnNear: '#3a1420', gndA: '#a85a3a', gndB: '#7a3a24', cactus: '#4a3a20', rock: '#5a3a2a' },
     { sky: ['#050a20', '#0d1a44', '#1e3a6a'], orb: '#e8f0ff', orbX: 0.78, orbY: 0.17, orbR: 42, stars: 95, mtnFar: '#1a2a4a', mtnNear: '#0e1a30', gndA: '#2a3550', gndB: '#1a2438', cactus: '#1e3a3a', rock: '#2a3048' },
@@ -317,23 +317,24 @@
   var NP = { A: '#241009', B: '#4a2418', S: '#d6a878', E: '#1a1008', R: '#8a1a1a', V: '#3a1414', W: '#5a2020', K: '#1a0a0a', Y: '#c09a1a', P: '#2a2a3a', T: '#2a1a10' };
   function drawHUD() {
     var g = ctx;
+    var L = LEVELS[state.level];
     // 血条
     drawHP(40, 26, 380, '你', state.playerHP, '#ffe1a0', '#f5a02a', '#c2680a', false);
     drawHP(860, 26, 380, '赏金猎人', state.npcHP, '#ffb0a0', '#e63a2a', '#8f0f0f', true);
-    // 关卡徽章+题目合并排版（原本 y=72 关卡说明 + y=116 题目，改为同一行左中右布局）
+    // 关卡徽章（框内两行：关卡名 + 说明）
     g.fillStyle = 'rgba(74,42,18,0.95)'; g.strokeStyle = '#d9a441'; g.lineWidth = 3;
     roundRect(530, 24, 220, 58, 16); g.fill(); g.stroke();
-    g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 22px sans-serif';
-    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + LEVELS[state.level].name, 640, 40);
-    var L = LEVELS[state.level];
+    g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 21px sans-serif';
+    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 46);
     g.fillStyle = '#e6c79a'; g.font = '13px sans-serif';
-    // 左侧：乘数 1~5 · 3 方块 · 7.0秒
-    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 方块 · ' + L.time.toFixed(1) + '秒', 560, 58);
-    // 右侧：题目 a × b = ?
-    g.fillStyle = '#fff6e2'; g.font = 'bold 52px sans-serif'; g.shadowColor = 'rgba(255,190,70,.85)'; g.shadowBlur = 22;
+    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 方块 · ' + L.time.toFixed(1) + '秒', 640, 68);
+    // 题目：徽章下方单独一行，深色描边 + 小光晕，任何背景下都清晰不糊
+    g.fillStyle = '#fffdf4'; g.font = 'bold 48px sans-serif';
+    g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 6;
+    g.lineWidth = 6; g.strokeStyle = 'rgba(30,15,8,0.9)';
     var q = state.q ? (state.q.a + ' × ' + state.q.b + ' = ?') : '准备好了吗？';
     if (state.phase === 'reveal' && state.msg) q = state.msg;
-    g.fillText(q, 720, 58); g.shadowBlur = 0;
+    g.strokeText(q, 640, 128); g.fillText(q, 640, 128); g.shadowBlur = 0;
     // 倒计时条
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(420, 146, 440, 15);
     var ratio = state.timeTotal ? clamp(state.timeLeft / state.timeTotal, 0, 1) : 0;
