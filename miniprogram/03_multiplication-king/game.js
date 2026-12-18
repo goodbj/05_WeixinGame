@@ -149,10 +149,13 @@
   function onTap(p) {
     if (!p) return;
     initAudio();
+    // 强制重新布局，确保 view.sx/sy 永远是最新的坐标换算比例
+    // 有些真机/模拟器里 onResize/onTouchStart 触发前 layout() 没跑，
+    // 先跑一次 layout 把 canvas 尺寸和视口比例固定下来
+    layout();
     // 设备触摸像素 → 1280×720 逻辑坐标（全屏拉伸，按宽高分别还原）
-    // 容错：如果 view.sx/sy 还是默认的 1，说明 layout() 没跑过，直接用设备坐标近似命中
-    var sx = (view.sx && view.sx !== 1) ? p.x / view.sx : p.x;
-    var sy = (view.sy && view.sy !== 1) ? p.y / view.sy : p.y;
+    var sx = p.x / view.sx;
+    var sy = p.y / view.sy;
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var i = 0; i < state.blocks.length; i++) {
