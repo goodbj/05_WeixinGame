@@ -802,8 +802,8 @@ const VIEW_H = 1334;
 const APP_VERSION = 'v0.2.0';
 
 const HUD_H = 170;
-const BTN_Y = 1170;
-const BTN_H = 130;
+const BTN_Y = 1210;
+const BTN_H = 88;
 const CELL_MIN = 2, CELL_MAX = 40;
 const SPEEDS = [1, 4, 16, 64, 256, 1024, 4096, 16384];
 
@@ -971,14 +971,17 @@ let shareText = '';
     }
   };
 
-  // ================= 按钮 =================
+  // ================= 按钮（均匀间距，互不重叠） =================
+  // 6 个按钮横排：边距 24，间距 14，宽 105，总宽 24+6*105+5*14=724，右留 26
+  const BTN_W = 105, BTN_GAP = 14, BTN_PAD = 24;
+  const btnX = (i) => BTN_PAD + i * (BTN_W + BTN_GAP);
   const buttons = [
-    { label: '−', x: 70, y: BTN_Y, w: 120, h: BTN_H, act: 'slower' },
-    { label: '⏸', x: 200, y: BTN_Y, w: 105, h: BTN_H, act: 'toggle' },
-    { label: '+', x: 315, y: BTN_Y, w: 105, h: BTN_H, act: 'faster' },
-    { label: '↶', x: 430, y: BTN_Y, w: 105, h: BTN_H, act: 'undo' },
-    { label: '↻', x: 545, y: BTN_Y, w: 105, h: BTN_H, act: 'restart' },
-    { label: '⚙', x: 630, y: BTN_Y, w: 100, h: BTN_H, act: 'panel' },
+    { label: '−', x: btnX(0), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'slower' },
+    { label: '⏸', x: btnX(1), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'toggle' },
+    { label: '+', x: btnX(2), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'faster' },
+    { label: '↶', x: btnX(3), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'undo' },
+    { label: '↻', x: btnX(4), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'restart' },
+    { label: '⚙', x: btnX(5), y: BTN_Y, w: BTN_W, h: BTN_H, act: 'panel' },
   ];
   const zoomBtns = [
     { label: '−', x: 620, y: 340, w: 52, h: 52, act: 'zoomout' },
@@ -1532,17 +1535,17 @@ let shareText = '';
       roundRect(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
       ctx.strokeStyle = atLimit ? '#1f2c48' : '#26375c'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = atLimit ? '#5a6b8c' : (isSpeed ? COL.dim : COL.text);
-      ctx.font = 'bold 44px system-ui, sans-serif';
+      ctx.font = 'bold 36px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const label = b.act === 'toggle' ? (paused ? '▶' : '⏸') : b.label;
-      const labelY = isSpeed ? b.y + b.h / 2 - 12 : b.y + b.h / 2;
+      const labelY = isSpeed ? b.y + b.h / 2 - 10 : b.y + b.h / 2;
       ctx.fillText(label, b.x + b.w / 2, labelY);
       // 速度按钮底部标目标档位，用户一眼看到点了会跳到哪一档
       if (isSpeed) {
         const targetIdx = b.act === 'faster' ? Math.min(speedIdx + 1, SPEEDS.length - 1) : Math.max(speedIdx - 1, 0);
         ctx.fillStyle = atLimit ? '#3a4a6a' : '#8ea0c4';
-        ctx.font = 'bold 18px system-ui, sans-serif';
-        ctx.fillText(atLimit ? '到头了' : `${SPEEDS[targetIdx]}×`, b.x + b.w / 2, b.y + b.h - 20);
+        ctx.font = 'bold 16px system-ui, sans-serif';
+        ctx.fillText(atLimit ? '到头了' : `${SPEEDS[targetIdx]}×`, b.x + b.w / 2, b.y + b.h - 16);
       }
     }
 
@@ -1754,7 +1757,7 @@ let shareText = '';
       ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     }
 
-      // 飘字抬高到弹窗上方，避免压住通关按钮
+      // 飘字放棋盘顶部，避开 HUD 状态行和底部按钮区
       if (flashTimer > 0 && flash) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, flashTimer);
@@ -1762,7 +1765,7 @@ let shareText = '';
         ctx.font = 'bold 27px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.shadowColor = '#000'; ctx.shadowBlur = 8;
-        ctx.fillText(flash, W / 2, BTN_Y - 26);
+        ctx.fillText(flash, W / 2, 260);
         ctx.restore();
       }
 
