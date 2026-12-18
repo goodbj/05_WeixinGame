@@ -20,24 +20,11 @@
 
   // 触摸
   var touches = [];
-  // 调试：把触摸原始数据画在屏幕上，排查真机点击问题
-  var DBG = { taps: 0, raw: '-', lx: 0, ly: 0, hit: -1, cands: '-' };
   wx.onTouchStart(function (e) {
     touches = e.touches || [];
-    var t = touches[0];
-    DBG.taps++;
-    if (t) {
-      DBG.raw = 'client=' + t.clientX + ',' + t.clientY +
-                ' xy=' + t.x + ',' + t.y +
-                ' page=' + t.pageX + ',' + t.pageY +
-                ' screen=' + t.screenX + ',' + t.screenY;
-    } else {
-      var ct = (e.changedTouches || [])[0];
-      DBG.raw = 'NO touches; changed=' + (ct ? ('client=' + ct.clientX + ',' + ct.clientY) : 'none') + ' keys=' + Object.keys(e).join('|');
-    }
-    onTap(t || ctFallback(e));
+    var t = touches[0] || (e.changedTouches || [])[0];
+    if (t) onTap(t);
   });
-  function ctFallback(e) { var c = (e.changedTouches || [])[0]; return c || null; }
   wx.onTouchMove(function (e) { touches = e.touches || []; });
   wx.onTouchEnd(function () { touches = []; });
   wx.onTouchCancel(function () { touches = []; });
@@ -183,9 +170,6 @@
       [px * SW / cssW, py * SH / cssH],
       [px, py]
     ];
-    var sx = cands[0][0], sy = cands[0][1];
-    DBG.lx = sx; DBG.ly = sy;
-    DBG.cands = cands.map(function (c) { return c[0].toFixed(0) + ',' + c[1].toFixed(0); }).join(' | ');
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var c = 0; c < cands.length; c++) {
@@ -193,10 +177,9 @@
       for (var i = 0; i < state.blocks.length; i++) {
         var b = state.blocks[i];
         if (b.dead) continue;
-        if (cx >= b.x && cx <= b.x + b.size && cy >= b.y && cy <= b.y + b.size) { DBG.hit = i; onBlockClick(b); return; }
+        if (cx >= b.x && cx <= b.x + b.size && cy >= b.y && cy <= b.y + b.size) { onBlockClick(b); return; }
       }
     }
-    DBG.hit = -2;
   }
   function onBlockClick(block) {
     if (block.isCorrect) {
@@ -425,20 +408,6 @@
       ctx.fillStyle = q.color; ctx.fillRect(-q.size / 2, -q.size / 2, q.size, q.size); ctx.restore();
     }
     drawHUD();
-    // 调试条：显示触摸原始数据和换算结果，定位真机点击问题
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = 'rgba(0,0,0,0.82)';
-    ctx.fillRect(0, canvas.height - 96, canvas.width, 96);
-    ctx.fillStyle = '#7dffb0';
-    ctx.font = 'bold 13px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('cands:' + DBG.cands + '  hit=' + DBG.hit, 8, canvas.height - 72);
-    ctx.fillStyle = '#ffe9a0';
-    ctx.fillText(DBG.raw, 8, canvas.height - 50);
-    var bs = state.blocks.map(function (b) { return b.value + '@' + Math.round(b.x) + ',' + Math.round(b.y) + '+' + Math.round(b.size); }).join(' ');
-    ctx.fillText('blocks:' + bs, 8, canvas.height - 28);
-    ctx.restore();
     // 覆盖层
     if (state.phase === 'menu' || state.phase === 'over') {
       ctx.fillStyle = 'rgba(8,4,7,.78)'; ctx.fillRect(0, 0, SW, SH);
@@ -476,8 +445,7 @@
       if (state.msgTime > 0) state.msgTime -= dt;
       render(t, dt);
     } catch (e) {
-      // 渲染异常不能打断主循环，记录到调试条便于定位
-      DBG.raw = 'RENDER_ERR: ' + (e && e.message ? e.message : String(e));
+      // 渲染异常不能打断主循环；静默吞掉，保证游戏继续跑
     }
     requestAnimationFrame(frame);
   }
