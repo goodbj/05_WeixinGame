@@ -104,7 +104,8 @@
     phase: 'menu', frozen: false, q: null,
     timeLeft: 0, timeTotal: 1, blocks: [], lastTickSec: 99,
     shakeTime: 0, shakeMag: 0, flashColor: null, flashTime: 0,
-    particles: [], comboText: '', comboTime: 0, msg: '', msgTime: 0
+    particles: [], comboText: '', comboTime: 0, msg: '', msgTime: 0,
+    playerShoot: 0, npcShoot: 0, playerDown: false, npcDown: false
   };
   var stars = [];
   for (var si = 0; si < 160; si++) stars.push({ x: Math.random() * SW, y: Math.random() * 440, r: Math.random() * 1.6 + 0.7, ph: Math.random() * Math.PI * 2, sp: 0.9 + Math.random() * 2.2 });
@@ -187,6 +188,7 @@
       block.shatter = 0.5;
       spawnParticles(block.x + block.size / 2, block.y + block.size / 2, 26, ['#ffd76a', '#ff9a3a', '#ffe9b0', '#ff6a4a', '#8ce0a0', '#8ac6ff']);
       sfxGun(); setTimeout(sfxHit, 70);
+      state.playerShoot = 0.55; // 玩家举枪
       for (var i = 0; i < state.blocks.length; i++) if (state.blocks[i] !== block) state.blocks[i].fade = 0;
       setTimeout(function () {
         spawnParticles(1130, 610, 30, ['#ffd76a', '#ffe9a0', '#ffb347', '#fff3c0']);
@@ -194,6 +196,7 @@
         state.combo++;
         state.npcHP = Math.max(0, state.npcHP - (20 + Math.min(state.combo - 1, 5) * 5));
         if (state.combo >= 2) { state.comboText = state.combo + ' 连击！'; state.comboTime = 0.95; }
+        if (state.npcHP <= 0) state.npcDown = true; // 赏金猎人倒地
       }, 80);
       setTimeout(function () { if (state.npcHP <= 0) endDuel('npc'); else nextQuestion(); }, 780);
     } else {
@@ -207,8 +210,10 @@
     spawnParticles(150, 610, 28, ['#ff5a4a', '#e02020', '#ff9a8a', '#c01010']);
     shake(16, 0.36); flash('rgba(255,60,60,0.75)');
     sfxGun(); sfxHurt();
+    state.npcShoot = 0.55; // 赏金猎人举枪
     state.combo = 0;
     state.playerHP = Math.max(0, state.playerHP - 20);
+    if (state.playerHP <= 0) state.playerDown = true; // 玩家倒地
   }
   function onTimeout() {
     if (state.phase !== 'playing' || state.frozen) return;
@@ -244,6 +249,7 @@
     state.phase = 'playing'; state.frozen = false; state.particles = [];
     state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
     state.shakeTime = 0; state.flashTime = 0;
+    state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.npcDown = false;
     nextQuestion();
   }
 
@@ -300,16 +306,59 @@
     '....PPPPPPPP....','....PPPPPPPP....','....PPP..PPP....','....PPP..PPP....',
     '....TTT..TTT....','...TTTT..TTTT...','...TTTT..TTTT...','..YTTTT..TTTTY..'
   ];
-  function drawCowboy(x, y, mirror, palette) {
+  function drawCowboy(x, y, mirror, palette, shoot, down) {
     var PX = 7, cols = COWBOY[0].length;
+    ctx.save();
+    if (down) {
+      // 倒地：绕脚下旋转 90° 躺下
+      ctx.translate(x + cols * PX / 2, y + 24 * PX / 2);
+      ctx.rotate(mirror ? Math.PI / 2 : -Math.PI / 2);
+      ctx.translate(-x - cols * PX / 2, -y - 24 * PX / 2);
+    }
     for (var r = 0; r < COWBOY.length; r++) for (var c = 0; c < cols; c++) {
       var ch = COWBOY[r][c]; if (ch === '.') continue;
       ctx.fillStyle = palette[ch] || '#fff';
       ctx.fillRect(x + (mirror ? cols - 1 - c : c) * PX, y + r * PX, PX, PX);
     }
+    // 举枪：伸出的手臂 + 枪管 + 枪口火光
+    if (shoot > 0 && !down) {
+      var dir = mirror ? -1 : 1;
+      var armX = x + (mirror ? 2 : cols - 3) * PX;
+      var armY = y + 11 * PX;
+      ctx.fillStyle = palette.S || '#e8b88a'; // 手
+      ctx.fillRect(armX - 2 * PX, armY, 4 * PX, PX);
+      ctx.fillStyle = '#3a3a3a'; // 枪管
+      var gunX = mirror ? armX - 12 * PX : armX + 2 * PX;
+      ctx.fillRect(gunX, armY, 10 * PX, 3);
+      // 枪口火光（举枪前段更亮）
+      var flare = Math.min(1, shoot / 0.25);
+      if (flare > 0.05) {
+        ctx.fillStyle = 'rgba(255,220,90,' + flare.toFixed(2) + ')';
+        var fx = mirror ? gunX - 6 : gunX + 10 * PX;
+        ctx.beginPath(); ctx.arc(fx, armY + 1, 5 * flare, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
-  var PP = { A: '#43290f', B: '#7a4a24', S: '#e8b88a', E: '#1a1008', R: '#c0392b', V: '#6b3a1f', W: '#8f5c30', K: '#3a2415', Y: '#e6b422', P: '#3a5a8a', T: '#5a3a1a' };
-  var NP = { A: '#241009', B: '#4a2418', S: '#d6a878', E: '#1a1008', R: '#8a1a1a', V: '#3a1414', W: '#5a2020', K: '#1a0a0a', Y: '#c09a1a', P: '#2a2a3a', T: '#2a1a10' };
+  // 七关换装：每关一套牛仔配色（帽子A/B、皮肤S、围巾R、马甲V/W、腰带K、扣Y、裤P、靴T）
+  var PLAYER_PALETTES = [
+    { A: '#43290f', B: '#7a4a24', S: '#e8b88a', E: '#1a1008', R: '#c0392b', V: '#6b3a1f', W: '#8f5c30', K: '#3a2415', Y: '#e6b422', P: '#3a5a8a', T: '#5a3a1a' },
+    { A: '#5a3a1a', B: '#a8702a', S: '#e8b88a', E: '#1a1008', R: '#e67e22', V: '#8a5a2a', W: '#b8863a', K: '#4a3018', Y: '#ffcc33', P: '#2a6a7a', T: '#6a4a1a' },
+    { A: '#3a2a18', B: '#8a6a3a', S: '#d6a070', E: '#1a1008', R: '#d4a017', V: '#7a5a2a', W: '#a08040', K: '#3a2a12', Y: '#e8c030', P: '#6a4a2a', T: '#4a3a18' },
+    { A: '#2a1810', B: '#6a3020', S: '#e8b088', E: '#1a1008', R: '#c0392b', V: '#5a2a18', W: '#8a4020', K: '#2a1208', Y: '#d4a020', P: '#3a2a3a', T: '#2a1a10' },
+    { A: '#1a2438', B: '#2a3a5a', S: '#c8a888', E: '#1a1008', R: '#2980b9', V: '#2a3a6a', W: '#3a4a7a', K: '#101820', Y: '#a8c8e8', P: '#1a2a4a', T: '#101828' },
+    { A: '#101820', B: '#1a2a3a', S: '#b8a090', E: '#1a1008', R: '#8e44ad', V: '#2a2a4a', W: '#3a3a6a', K: '#080c14', Y: '#c0a8e8', P: '#141c30', T: '#0a0e18' },
+    { A: '#4a1810', B: '#8a2820', S: '#e8b088', E: '#1a1008', R: '#f1c40f', V: '#7a2020', W: '#b03020', K: '#2a0808', Y: '#ffd83a', P: '#5a1a14', T: '#3a0e0a' }
+  ];
+  var NPC_PALETTES = [
+    { A: '#241009', B: '#4a2418', S: '#d6a878', E: '#1a1008', R: '#8a1a1a', V: '#3a1414', W: '#5a2020', K: '#1a0a0a', Y: '#c09a1a', P: '#2a2a3a', T: '#2a1a10' },
+    { A: '#1a1a1a', B: '#3a3a3a', S: '#c8a888', E: '#1a1008', R: '#a02020', V: '#2a2a2a', W: '#4a4a4a', K: '#0a0a0a', Y: '#c8c8c8', P: '#2a2a2a', T: '#1a1a1a' },
+    { A: '#3a2010', B: '#6a4018', S: '#caa070', E: '#1a1008', R: '#b06020', V: '#5a3010', W: '#7a5020', K: '#2a1408', Y: '#d0a020', P: '#4a3020', T: '#2a1a0a' },
+    { A: '#1a0a0a', B: '#3a1010', S: '#b89070', E: '#1a1008', R: '#701010', V: '#2a0808', W: '#4a1010', K: '#0a0404', Y: '#906010', P: '#1a0a0a', T: '#100404' },
+    { A: '#0a1018', B: '#18283a', S: '#a8a0a0', E: '#1a1008', R: '#1a5a8a', V: '#182840', W: '#283858', K: '#05080c', Y: '#7090b0', P: '#101828', T: '#080c14' },
+    { A: '#080810', B: '#12121e', S: '#9890a0', E: '#1a1008', R: '#4a2070', V: '#1a1a30', W: '#2a2a48', K: '#040408', Y: '#8060a0', P: '#0c0c18', T: '#06060c' },
+    { A: '#2a0808', B: '#501010', S: '#c09080', E: '#1a1008', R: '#a01010', V: '#400a0a', W: '#601010', K: '#150404', Y: '#a08010', P: '#300808', T: '#180404' }
+  ];
   function drawHUD() {
     var g = ctx;
     var L = LEVELS[state.level];
@@ -379,9 +428,10 @@
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
     }
     drawBackground(t);
-    // 牛仔
-    drawCowboy(86, 508, false, PP);
-    drawCowboy(1066, 508, true, NP);
+    // 牛仔（按关卡换装 + 举枪 + 倒地）
+    var lv = state.level;
+    drawCowboy(86, 508, false, PLAYER_PALETTES[lv], state.playerShoot, state.playerDown);
+    drawCowboy(1066, 508, true, NPC_PALETTES[lv], state.npcShoot, state.npcDown);
     // 方块
     for (var i = 0; i < state.blocks.length; i++) {
       var b = state.blocks[i];
@@ -443,6 +493,8 @@
       if (state.shakeTime > 0) state.shakeTime -= dt;
       if (state.comboTime > 0) state.comboTime -= dt;
       if (state.msgTime > 0) state.msgTime -= dt;
+      if (state.playerShoot > 0) state.playerShoot -= dt;
+      if (state.npcShoot > 0) state.npcShoot -= dt;
       render(t, dt);
     } catch (e) {
       // 渲染异常不能打断主循环；静默吞掉，保证游戏继续跑
