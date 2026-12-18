@@ -156,21 +156,26 @@ function isWechatRuntime() {
 export function createWechatSurface() {
   const canvas = wx.createCanvas();
   const touchStartCbs = [], touchMoveCbs = [], touchEndCbs = [];
+  const pointerDownCbs = [], pointerMoveCbs = [], pointerUpCbs = [];
 
   // 微信触摸坐标本身就是逻辑像素（画布是逻辑分辨率），无需 CSS 换算
   wx.onTouchStart((e) => {
     for (const t of Array.from(e.changedTouches)) {
       for (const cb of touchStartCbs) cb(t.identifier, t.clientX, t.clientY);
+      // main.js 的按钮/拖拽都走 onPointerDown，微信端必须把 touchstart 转发过去
+      for (const cb of pointerDownCbs) cb(t.clientX, t.clientY);
     }
   });
   wx.onTouchMove((e) => {
     for (const t of Array.from(e.changedTouches)) {
       for (const cb of touchMoveCbs) cb(t.identifier, t.clientX, t.clientY);
+      for (const cb of pointerMoveCbs) cb(t.clientX, t.clientY);
     }
   });
   const finish = (e) => {
     for (const t of Array.from(e.changedTouches)) {
       for (const cb of touchEndCbs) cb(t.identifier, t.clientX, t.clientY);
+      for (const cb of pointerUpCbs) cb(t.clientX, t.clientY);
     }
   };
   wx.onTouchEnd(finish);
@@ -181,7 +186,9 @@ export function createWechatSurface() {
     onTouchStart(cb) { touchStartCbs.push(cb); },
     onTouchMove(cb) { touchMoveCbs.push(cb); },
     onTouchEnd(cb) { touchEndCbs.push(cb); },
-    onPointerDown() {}, onPointerMove() {}, onPointerUp() {},
+    onPointerDown(cb) { pointerDownCbs.push(cb); },
+    onPointerMove(cb) { pointerMoveCbs.push(cb); },
+    onPointerUp(cb) { pointerUpCbs.push(cb); },
     onKeyDown() {},
     onWheel() {},
     onVisibilityChange() {},
