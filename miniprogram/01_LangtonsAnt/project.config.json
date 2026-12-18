@@ -2,12 +2,30 @@
   "description": "兰顿蚂蚁 M0 微信小游戏（根目录可导入版）",
   "packOptions": {
     "ignore": [
-      { "type": "folder", "value": "m0" },
-      { "type": "file", "value": "M0_PLAN.md" },
-      { "type": "file", "value": "TASKS.md" },
-      { "type": "file", "value": "01_资料汇编.md" },
-      { "type": "file", "value": "02_玩法拆解与微信小游戏设计草案.md" },
-      { "type": "file", "value": "03_参考链接清单.md" }
+      {
+        "value": "m0",
+        "type": "folder"
+      },
+      {
+        "value": "M0_PLAN.md",
+        "type": "file"
+      },
+      {
+        "value": "TASKS.md",
+        "type": "file"
+      },
+      {
+        "value": "01_资料汇编.md",
+        "type": "file"
+      },
+      {
+        "value": "02_玩法拆解与微信小游戏设计草案.md",
+        "type": "file"
+      },
+      {
+        "value": "03_参考链接清单.md",
+        "type": "file"
+      }
     ],
     "include": []
   },
@@ -16,7 +34,23 @@
     "es6": false,
     "enhance": false,
     "postcss": false,
-    "minified": false
+    "minified": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
   },
   "compileType": "game",
   "libVersion": "2.32.3",
@@ -24,5 +58,7 @@
   "projectname": "01_LangtonsAnt",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
-  "condition": {}
+  "condition": {},
+  "isGameTourist": false,
+  "editorSetting": {}
 }

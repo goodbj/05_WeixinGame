@@ -939,23 +939,23 @@ let shareText = '';
 
   // ================= 按钮 =================
   const buttons = [
-    { label: '⏸', x: 70, y: BTN_Y, w: 120, h: BTN_H, act: 'toggle' },
-    { label: '−', x: 200, y: BTN_Y, w: 105, h: BTN_H, act: 'slower' },
+    { label: '−', x: 70, y: BTN_Y, w: 120, h: BTN_H, act: 'slower' },
+    { label: '⏸', x: 200, y: BTN_Y, w: 105, h: BTN_H, act: 'toggle' },
     { label: '+', x: 315, y: BTN_Y, w: 105, h: BTN_H, act: 'faster' },
     { label: '↶', x: 430, y: BTN_Y, w: 105, h: BTN_H, act: 'undo' },
     { label: '↻', x: 545, y: BTN_Y, w: 105, h: BTN_H, act: 'restart' },
     { label: '⚙', x: 630, y: BTN_Y, w: 100, h: BTN_H, act: 'panel' },
   ];
   const zoomBtns = [
-    { label: '−', x: 620, y: 186, w: 52, h: 52, act: 'zoomout' },
-    { label: '+', x: 680, y: 186, w: 52, h: 52, act: 'zoomin' },
+    { label: '−', x: 620, y: 340, w: 52, h: 52, act: 'zoomout' },
+    { label: '+', x: 680, y: 340, w: 52, h: 52, act: 'zoomin' },
   ];
-  // 顶部关卡按钮（HUD 右下角，进关卡选择）
-  const levelBtn = { x: 600, y: 8, w: 138, h: 44, act: 'levels' };
+  // 顶部按钮下移避开微信胶囊（••• 和 ◎），但仍留在 HUD 内，不压棋盘目标条
+  const levelBtn = { x: 600, y: 90, w: 138, h: 44, act: 'levels' };
   // 蚂蚁追踪按钮：点击循环跳转观察各只蚂蚁，再点回自由视角
-  const antBtn = { x: 600, y: 56, w: 138, h: 44, act: 'trackants' };
+  const antBtn = { x: 600, y: 136, w: 138, h: 44, act: 'trackants' };
   // 每日挑战按钮
-  const dailyBtn = { x: 600, y: 104, w: 138, h: 44, act: 'daily' };
+  const dailyBtn = { x: 600, y: 182, w: 138, h: 36, act: 'daily' };
   // 通关弹窗按钮
   const clearBtns = [
     { label: '下一关', x: 175, y: 760, w: 190, h: 76, act: 'nextlevel' },
@@ -1402,10 +1402,9 @@ let shareText = '';
     ctx.fillText(`步数 ${fmt(game.step)}${candyInfo}`, 22, 126);
     ctx.fillStyle = COL.dim;
     ctx.font = '20px system-ui, sans-serif';
-    ctx.textAlign = 'right';
     const modes = [mode === 'level' ? '关卡' : '自由', opts.showGhost ? '预测' : '', opts.tapIntervene ? '干预' : '', opts.candyMode ? '收集' : ''].filter(Boolean).join('·');
-    ctx.fillText(`${paused ? '暂停' : '运行'} ${SPEEDS[speedIdx]}× · ${modes}`, W - 160, 126);
     ctx.textAlign = 'left';
+    ctx.fillText(`${paused ? '暂停' : '运行'} ${SPEEDS[speedIdx]}× · ${modes}`, 22, 150);
 
     // 顶部「关卡」按钮
     ctx.fillStyle = mode === 'level' ? '#1d3a5c' : '#142038';
@@ -1515,7 +1514,7 @@ let shareText = '';
       ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
     }
     ctx.fillStyle = COL.dim; ctx.font = '20px system-ui, sans-serif';
-    ctx.fillText(`${(cell / 8).toFixed(1)}×`, 652, 258);
+    ctx.fillText(`${(cell / 8).toFixed(1)}×`, 652, 412);
 
     // 玩法面板
     if (panelOpen) {
