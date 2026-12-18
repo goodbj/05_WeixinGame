@@ -957,12 +957,14 @@ let shareText = '';
     { label: '−', x: 620, y: 340, w: 52, h: 52, act: 'zoomout' },
     { label: '+', x: 680, y: 340, w: 52, h: 52, act: 'zoomin' },
   ];
-  // 顶部按钮下移避开微信胶囊（••• 和 ◎），但仍留在 HUD 内，不压棋盘目标条
-  const levelBtn = { x: 600, y: 90, w: 138, h: 44, act: 'levels' };
+  // 关卡/跟随/每日挑战：横排在底部主按钮上方，彻底避开微信胶囊
+  const TRI_Y = 1096, TRI_H = 60, TRI_W = 223, TRI_GAP = 20;
+  const triX = (i) => 20 + i * (TRI_W + TRI_GAP);
+  const levelBtn = { x: triX(0), y: TRI_Y, w: TRI_W, h: TRI_H, act: 'levels' };
   // 蚂蚁追踪按钮：点击循环跳转观察各只蚂蚁，再点回自由视角
-  const antBtn = { x: 600, y: 136, w: 138, h: 44, act: 'trackants' };
+  const antBtn = { x: triX(1), y: TRI_Y, w: TRI_W, h: TRI_H, act: 'trackants' };
   // 每日挑战按钮
-  const dailyBtn = { x: 600, y: 182, w: 138, h: 36, act: 'daily' };
+  const dailyBtn = { x: triX(2), y: TRI_Y, w: TRI_W, h: TRI_H, act: 'daily' };
   // 通关弹窗按钮
   const clearBtns = [
     { label: '下一关', x: 175, y: 760, w: 190, h: 76, act: 'nextlevel' },
