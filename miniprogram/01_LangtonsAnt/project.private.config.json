@@ -1,15 +1,8 @@
 {
-  "libVersion": "3.18.3",
+  "libVersion": "2.32.3",
   "projectname": "01_LangtonsAnt",
   "setting": {
-    "urlCheck": true,
-    "coverView": true,
-    "lazyloadPlaceholderEnable": false,
-    "skylineRenderEnable": false,
-    "preloadBackgroundData": false,
-    "autoAudits": false,
-    "showShadowRootInWxmlPanel": true,
-    "compileHotReLoad": true,
-    "useGlassEaselForWxml": false
-  }
+    "urlCheck": false
+  },
+  "condition": {}
 }

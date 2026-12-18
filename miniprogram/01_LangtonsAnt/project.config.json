@@ -1,36 +1,28 @@
 {
   "description": "兰顿蚂蚁 M0 微信小游戏（根目录可导入版）",
+  "packOptions": {
+    "ignore": [
+      { "type": "folder", "value": "m0" },
+      { "type": "file", "value": "M0_PLAN.md" },
+      { "type": "file", "value": "TASKS.md" },
+      { "type": "file", "value": "01_资料汇编.md" },
+      { "type": "file", "value": "02_玩法拆解与微信小游戏设计草案.md" },
+      { "type": "file", "value": "03_参考链接清单.md" }
+    ],
+    "include": []
+  },
   "setting": {
     "urlCheck": false,
     "es6": false,
-    "postcss": false,
-    "minified": false,
     "enhance": false,
-    "uglifyFileName": false,
-    "packNpmRelationList": [],
-    "babelSetting": {
-      "ignore": [],
-      "disablePlugins": [],
-      "outputPath": ""
-    },
-    "useCompilerPlugins": false
+    "postcss": false,
+    "minified": false
   },
   "compileType": "game",
-  "libVersion": "3.18.3",
+  "libVersion": "2.32.3",
   "appid": "wx180412ccc1fa40e6",
   "projectname": "01_LangtonsAnt",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
-  "packOptions": {
-    "ignore": [
-      { "type": "folder", "value": "m0" },
-      { "type": "regexp", "value": "^\\d+_.*\\.md$" },
-      { "type": "file", "value": "M0_PLAN.md" },
-      { "type": "file", "value": "TASKS.md" }
-    ],
-    "include": []
-  },
-  "isGameTourist": false,
-  "editorSetting": {},
   "condition": {}
 }
