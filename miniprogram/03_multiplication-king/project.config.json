@@ -1,0 +1,17 @@
+{
+  "appid": "touristappid",
+  "projectname": "multiplication-king-wechat",
+  "description": "乘法格斗王·西部枪战 微信小游戏版",
+  "setting": {
+    "urlCheck": false,
+    "es6": false,
+    "postcss": false,
+    "minified": false,
+    "newFeature": false
+  },
+  "compileType": "game",
+  "libVersion": "3.10.1",
+  "simulatorType": "wechat",
+  "simulatorPluginLibVersion": {},
+  "condition": {}
+}
