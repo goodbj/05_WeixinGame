@@ -21,7 +21,7 @@
   // 触摸
   var touches = [];
   // 调试：把触摸原始数据画在屏幕上，排查真机点击问题
-  var DBG = { taps: 0, raw: '-', lx: 0, ly: 0, hit: -1 };
+  var DBG = { taps: 0, raw: '-', lx: 0, ly: 0, hit: -1, cands: '-' };
   wx.onTouchStart(function (e) {
     touches = e.touches || [];
     var t = touches[0];
@@ -167,24 +167,36 @@
     if (!p) return;
     initAudio();
     // ★ 微信小游戏触摸对象用 clientX/clientY，没有 DOM 的 x/y
-    // 兼容写法：优先 clientX/clientY，回退 x/y
     var px = (typeof p.clientX === 'number') ? p.clientX : p.x;
     var py = (typeof p.clientY === 'number') ? p.clientY : p.y;
     if (typeof px !== 'number' || typeof py !== 'number') return;
     // 强制重布局，确保 view.sx/sy 与当前画面一致
     layout();
-    // 设备逻辑像素 → 1280×720 游戏坐标（全屏拉伸，按宽高分别还原）
-    var sx = px / view.sx;
-    var sy = py / view.sy;
+    // 生成多个候选逻辑坐标，兼容不同机型坐标系
+    // 微信 clientX/clientY 是 CSS 像素；但不同机型 windowWidth 全局变量可能是 CSS 或物理像素
+    var info = null;
+    try { info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) {}
+    var cssW = (info && info.windowWidth) || (view.sx * SW);
+    var cssH = (info && info.windowHeight) || (view.sy * SH);
+    var cands = [
+      [px / view.sx, py / view.sy],
+      [px * SW / cssW, py * SH / cssH],
+      [px, py]
+    ];
+    var sx = cands[0][0], sy = cands[0][1];
     DBG.lx = sx; DBG.ly = sy;
+    DBG.cands = cands.map(function (c) { return c[0].toFixed(0) + ',' + c[1].toFixed(0); }).join(' | ');
     if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
     if (state.phase !== 'playing' || state.frozen) return;
-    for (var i = 0; i < state.blocks.length; i++) {
-      var b = state.blocks[i];
-      if (b.dead) continue;
-      if (sx >= b.x && sx <= b.x + b.size && sy >= b.y && sy <= b.y + b.size) { DBG.hit = i; onBlockClick(b); return; }
-      DBG.hit = -2;
+    for (var c = 0; c < cands.length; c++) {
+      var cx = cands[c][0], cy = cands[c][1];
+      for (var i = 0; i < state.blocks.length; i++) {
+        var b = state.blocks[i];
+        if (b.dead) continue;
+        if (cx >= b.x && cx <= b.x + b.size && cy >= b.y && cy <= b.y + b.size) { DBG.hit = i; onBlockClick(b); return; }
+      }
     }
+    DBG.hit = -2;
   }
   function onBlockClick(block) {
     if (block.isCorrect) {
@@ -334,7 +346,9 @@
     g.lineWidth = 6; g.strokeStyle = 'rgba(30,15,8,0.9)';
     var q = state.q ? (state.q.a + ' × ' + state.q.b + ' = ?') : '准备好了吗？';
     if (state.phase === 'reveal' && state.msg) q = state.msg;
-    g.strokeText(q, 640, 128); g.fillText(q, 640, 128); g.shadowBlur = 0;
+    // 描边：部分基础库没有 strokeText，没有就跳过，不能让它抛错打断渲染
+    if (typeof g.strokeText === 'function') { try { g.strokeText(q, 640, 128); } catch (e) {} }
+    g.fillText(q, 640, 128); g.shadowBlur = 0;
     // 倒计时条
     g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(420, 146, 440, 15);
     var ratio = state.timeTotal ? clamp(state.timeLeft / state.timeTotal, 0, 1) : 0;
@@ -419,9 +433,7 @@
     ctx.fillStyle = '#7dffb0';
     ctx.font = 'bold 13px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('taps=' + DBG.taps + ' view=' + view.sx.toFixed(3) + ',' + view.sy.toFixed(3) +
-                 ' logic=' + DBG.lx.toFixed(1) + ',' + DBG.ly.toFixed(1) +
-                 ' hit=' + DBG.hit, 8, canvas.height - 72);
+    ctx.fillText('cands:' + DBG.cands + '  hit=' + DBG.hit, 8, canvas.height - 72);
     ctx.fillStyle = '#ffe9a0';
     ctx.fillText(DBG.raw, 8, canvas.height - 50);
     var bs = state.blocks.map(function (b) { return b.value + '@' + Math.round(b.x) + ',' + Math.round(b.y) + '+' + Math.round(b.size); }).join(' ');
@@ -449,19 +461,24 @@
 
   var last = 0;
   function frame(ts) {
-    var t = ts / 1000, dt = last ? Math.min(0.05, t - last) : 0.016; last = t;
-    if (!state.frozen && state.phase === 'playing') {
-      var L = LEVELS[state.level], sp = 70 * L.speed;
-      for (var i = 0; i < state.blocks.length; i++) state.blocks[i].y += sp * dt;
-      state.timeLeft -= dt;
-      var sec = Math.ceil(state.timeLeft);
-      if (sec <= 3 && sec > 0 && sec !== state.lastTickSec) { state.lastTickSec = sec; sfxTick(); }
-      if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout(); }
+    try {
+      var t = ts / 1000, dt = last ? Math.min(0.05, t - last) : 0.016; last = t;
+      if (!state.frozen && state.phase === 'playing') {
+        var L = LEVELS[state.level], sp = 70 * L.speed;
+        for (var i = 0; i < state.blocks.length; i++) state.blocks[i].y += sp * dt;
+        state.timeLeft -= dt;
+        var sec = Math.ceil(state.timeLeft);
+        if (sec <= 3 && sec > 0 && sec !== state.lastTickSec) { state.lastTickSec = sec; sfxTick(); }
+        if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout(); }
+      }
+      if (state.shakeTime > 0) state.shakeTime -= dt;
+      if (state.comboTime > 0) state.comboTime -= dt;
+      if (state.msgTime > 0) state.msgTime -= dt;
+      render(t, dt);
+    } catch (e) {
+      // 渲染异常不能打断主循环，记录到调试条便于定位
+      DBG.raw = 'RENDER_ERR: ' + (e && e.message ? e.message : String(e));
     }
-    if (state.shakeTime > 0) state.shakeTime -= dt;
-    if (state.comboTime > 0) state.comboTime -= dt;
-    if (state.msgTime > 0) state.msgTime -= dt;
-    render(t, dt);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
