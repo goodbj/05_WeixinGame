@@ -4,15 +4,15 @@
  * 做法：按依赖顺序剥离 import/export 关键字后拼接；模块边界保证无命名冲突。
  * 产物只用于微信小游戏原型；M1 可换正式打包器。
  *
- * 用法：node scripts/build-wechat.js
- * 输出：wechat/game.js（微信开发者工具导入 wechat/ 目录即可）
+ * 用法：node m0/scripts/build-wechat.js（从 01_LangtonsAnt/ 根目录执行）
+ * 输出：../game.js（微信开发者工具导入 01_LangtonsAnt/ 根目录即可）
  */
 const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
 const srcDir = path.join(root, 'src');
-const outDir = path.join(root, 'wechat');
+const outDir = path.join(root, '..');
 
 const order = [
   'engine.js',     // 纯规则引擎，无依赖
@@ -23,7 +23,7 @@ const order = [
 ];
 
 const header = `/*
- * 兰顿蚂蚁 M0 — 微信小游戏构建产物（由 scripts/build-wechat.js 生成，勿手改）
+ * 兰顿蚂蚁 M0 — 微信小游戏构建产物（由 m0/scripts/build-wechat.js 生成，勿手改）
  * 演化规则一字未改：白右黑左、翻色、前进一格；纯白起步。
  */
 (function () {

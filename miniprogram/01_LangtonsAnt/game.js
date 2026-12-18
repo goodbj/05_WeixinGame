@@ -1,5 +1,5 @@
 /*
- * 兰顿蚂蚁 M0 — 微信小游戏构建产物（由 scripts/build-wechat.js 生成，勿手改）
+ * 兰顿蚂蚁 M0 — 微信小游戏构建产物（由 m0/scripts/build-wechat.js 生成，勿手改）
  * 演化规则一字未改：白右黑左、翻色、前进一格；纯白起步。
  */
 (function () {

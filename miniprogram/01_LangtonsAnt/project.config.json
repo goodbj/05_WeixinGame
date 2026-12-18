@@ -1,10 +1,12 @@
 {
+  "description": "兰顿蚂蚁 M0 微信小游戏（根目录可导入版）",
   "setting": {
-    "es6": true,
-    "postcss": true,
-    "minified": true,
+    "urlCheck": false,
+    "es6": false,
+    "postcss": false,
+    "minified": false,
+    "enhance": false,
     "uglifyFileName": false,
-    "enhance": true,
     "packNpmRelationList": [],
     "babelSetting": {
       "ignore": [],
@@ -14,12 +16,21 @@
     "useCompilerPlugins": false
   },
   "compileType": "game",
+  "libVersion": "3.18.3",
+  "appid": "wx180412ccc1fa40e6",
+  "projectname": "01_LangtonsAnt",
+  "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "m0" },
+      { "type": "regexp", "value": "^\\d+_.*\\.md$" },
+      { "type": "file", "value": "M0_PLAN.md" },
+      { "type": "file", "value": "TASKS.md" }
+    ],
     "include": []
   },
   "isGameTourist": false,
-  "appid": "wx180412ccc1fa40e6",
-  "editorSetting": {}
+  "editorSetting": {},
+  "condition": {}
 }
