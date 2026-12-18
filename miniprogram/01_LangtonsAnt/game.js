@@ -502,24 +502,49 @@ function createWechatSurface() {
   const touchStartCbs = [], touchMoveCbs = [], touchEndCbs = [];
   const pointerDownCbs = [], pointerMoveCbs = [], pointerUpCbs = [];
 
-  // 微信触摸坐标本身就是逻辑像素（画布是逻辑分辨率），无需 CSS 换算
+  // ★ 坑位钉死：微信 clientX/clientY 是屏幕 CSS 像素，画布是 750×1334 逻辑分辨率。
+  // 必须按比例换算，不能把 clientX 直接当画布坐标用。windowWidth/Height 是微信全局 CSS 尺寸。
+  function winSize() {
+    let w = 0, h = 0;
+    try {
+      if (typeof windowWidth === 'number' && windowWidth > 0) { w = windowWidth; h = windowHeight; }
+    } catch (_) {}
+    if (!w || !h) {
+      try {
+        const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+        w = info.windowWidth; h = info.windowHeight;
+      } catch (_) {}
+    }
+    return { w: w || canvas.width, h: h || canvas.height };
+  }
+  function toCanvasXY(clientX, clientY) {
+    const sz = winSize();
+    return {
+      x: Math.round(clientX * canvas.width / sz.w),
+      y: Math.round(clientY * canvas.height / sz.h),
+    };
+  }
+
   wx.onTouchStart((e) => {
     for (const t of Array.from(e.changedTouches)) {
-      for (const cb of touchStartCbs) cb(t.identifier, t.clientX, t.clientY);
+      const p = toCanvasXY(t.clientX, t.clientY);
+      for (const cb of touchStartCbs) cb(t.identifier, p.x, p.y);
       // main.js 的按钮/拖拽都走 onPointerDown，微信端必须把 touchstart 转发过去
-      for (const cb of pointerDownCbs) cb(t.clientX, t.clientY);
+      for (const cb of pointerDownCbs) cb(p.x, p.y);
     }
   });
   wx.onTouchMove((e) => {
     for (const t of Array.from(e.changedTouches)) {
-      for (const cb of touchMoveCbs) cb(t.identifier, t.clientX, t.clientY);
-      for (const cb of pointerMoveCbs) cb(t.clientX, t.clientY);
+      const p = toCanvasXY(t.clientX, t.clientY);
+      for (const cb of touchMoveCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of pointerMoveCbs) cb(p.x, p.y);
     }
   });
   const finish = (e) => {
     for (const t of Array.from(e.changedTouches)) {
-      for (const cb of touchEndCbs) cb(t.identifier, t.clientX, t.clientY);
-      for (const cb of pointerUpCbs) cb(t.clientX, t.clientY);
+      const p = toCanvasXY(t.clientX, t.clientY);
+      for (const cb of touchEndCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of pointerUpCbs) cb(p.x, p.y);
     }
   };
   wx.onTouchEnd(finish);
