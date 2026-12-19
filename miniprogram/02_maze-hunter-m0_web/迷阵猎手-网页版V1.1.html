@@ -7,11 +7,11 @@
   <style>
     html,body { margin:0; padding:0; background:#050d15; color:#cbe9e2; font-family:"Microsoft YaHei",sans-serif; overflow:hidden; }
     body { min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
-    /* 竖屏铺满：画布按视口短边等比放大，保持 408×440 逻辑比例不变；触摸坐标由 game.js 按 CSS 比例换算 */
+    /* 竖屏铺满：画布按视口短边等比放大，保持 312×600 逻辑比例不变；触摸坐标由 game.js 按 CSS 比例换算 */
     #game {
       background:#07131d; image-rendering:auto;
-      width:min(100vw, calc(100dvh * 312 / 536));
-      height:auto; aspect-ratio:312 / 536;
+      width:min(100vw, calc(100dvh * 312 / 600));
+      height:auto; aspect-ratio:312 / 600;
       max-height:100dvh;
       box-shadow:0 12px 48px rgba(0,0,0,.6); border-radius:8px;
       touch-action:none; -webkit-user-select:none; user-select:none;
@@ -22,8 +22,8 @@
   </style>
 </head>
 <body>
-  <canvas id="game" width="312" height="536"></canvas>
-  <div class="tip"><b>蛟龙大战</b> · 手机：左下摇杆移动 / 中间暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P</div>
+  <canvas id="game" width="312" height="600"></canvas>
+  <div class="tip"><b>蛟龙大战</b> · 手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P</div>
   <script>
 
 
@@ -3123,8 +3123,8 @@ const TUNING = {
     hitShrink: 1,
     fruitScore: 5,      // 吃星果得分（尾巴未满时）
     fruitMaxBonus: 15,  // 尾巴到上限吃星果：不长节，转加分奖励
-    fruitIntervalMin: 180, // 3 分钟（开场后第一颗、之后每颗都按 3~5 分钟随机）
-    fruitIntervalMax: 300, // 5 分钟
+    fruitIntervalMin: 60, // 1 分钟（开场后第一颗、之后每颗随机 1~3 分钟）
+    fruitIntervalMax: 180, // 3 分钟
     baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（保持不变）
@@ -3145,7 +3145,7 @@ const CELL = 24; // 逻辑格边长（像素）
 const MAP_COLS = 13; // 含边框 13 列（内圈 11）
 const MAP_ROWS = 17; // 含边框 17 行（内圈 15）——竖屏 9:16
 const VIEW_W = MAP_COLS * CELL;            // 312
-const VIEW_H = MAP_ROWS * CELL + 64 + 64;  // 408+128=536（顶部 HUD 64px + 底部操作栏 64px）
+const VIEW_H = MAP_ROWS * CELL + 64 + 128; // 408+192=600（顶部 HUD 64px + 底部操作栏 128px，摇杆操作区翻倍）
 const DIRECTIONS = [
     { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 },
 ];
@@ -4650,18 +4650,18 @@ function createBrowserSurface() {
 
 
 const HUD_TOP = 64;
-/** 底栏暂停按钮几何（main.ts 触屏命中判定共用）。 */
+/** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
     x: VIEW_W / 2,
-    y: HUD_TOP + MAP_ROWS * CELL + 32,
-    r: 20,
+    y: HUD_TOP + MAP_ROWS * CELL + 64,
+    r: 22,
 };
 /** 虚拟摇杆几何（画在底栏左侧，手机端拇指区）。 */
 const JOYSTICK = {
     x: 62,
-    y: HUD_TOP + MAP_ROWS * CELL + 28,
-    r: 26,
-    knob: 9,
+    y: HUD_TOP + MAP_ROWS * CELL + 64,
+    r: 46,
+    knob: 16,
 };
 /** 自定义圆形/弧线绘制（微信小游戏 Canvas 无 roundRect）。 */
 function roundedRect(ctx, x, y, w, h, r) {
@@ -4896,7 +4896,7 @@ function drawHud(ctx, app) {
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
     ctx.fillStyle = '#0a1924';
-    ctx.fillRect(0, y, VIEW_W, 64);
+    ctx.fillRect(0, y, VIEW_W, 128);
     ctx.fillStyle = 'rgba(72,229,194,0.18)';
     ctx.fillRect(0, y, VIEW_W, 2);
     // 虚拟摇杆：拇指圈 + 方向刻度 + 可拖动旋钮
@@ -4923,28 +4923,20 @@ function drawTouchControls(ctx, app) {
     ctx.beginPath();
     ctx.arc(jx + app.control.joyX * jr * 0.55, jy + app.control.joyY * jr * 0.55, jk, 0, Math.PI * 2);
     ctx.fill();
-    // 暂停按钮（冷却中/暂停态变色）
+    // 中心按钮三态：开始 → 暂停 → 继续；结算后回到「开始」（点了开始=重开并开跑）
     const { x: px, y: py, r: pr } = PAUSE_BUTTON;
-    ctx.fillStyle = app.paused ? '#48e5c2' : '#173a4d';
+    const over = app.game.phase !== 'playing';
+    const label = over ? '开始' : !app.started ? '开始' : app.paused ? '继续' : '暂停';
+    const playState = over || !app.started || app.paused; // 青绿=可开跑/继续；暗色=运行中
+    ctx.fillStyle = playState ? '#48e5c2' : '#173a4d';
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = app.paused ? '#07131d' : '#9fd8e8';
-    if (app.paused) {
-        ctx.beginPath();
-        ctx.moveTo(px - 5, py - 8);
-        ctx.lineTo(px + 9, py);
-        ctx.lineTo(px - 5, py + 8);
-        ctx.closePath();
-        ctx.fill();
-    }
-    else {
-        ctx.fillRect(px - 7, py - 8, 5, 16);
-        ctx.fillRect(px + 2, py - 8, 5, 16);
-    }
+    ctx.fillStyle = playState ? '#07131d' : '#9fd8e8';
+    text(ctx, label, px, py, 13, playState ? '#07131d' : '#9fd8e8', 'center', '700');
     // 开火按钮 + 冷却环
     const fireX = VIEW_W - 56;
-    const fireY = y + 32;
+    const fireY = y + 64;
     const cooling = app.game.playerBulletLoad;
     ctx.fillStyle = app.control.fire ? '#ff7d8f' : cooling >= 1 ? '#8a4552' : '#ff5d73';
     ctx.shadowColor = '#ff5d73';
@@ -5033,17 +5025,24 @@ function render(ctx, app, options = {}) {
     drawHud(ctx, app);
     drawTouchControls(ctx, app);
     if (app.paused && game.phase === 'playing')
-        drawPauseOverlay(ctx);
+        drawPauseOverlay(ctx, app.started);
     drawOverlay(ctx, app);
     void hud;
 }
-function drawPauseOverlay(ctx) {
+function drawPauseOverlay(ctx, started) {
     ctx.fillStyle = 'rgba(3,10,17,0.62)';
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
-    text(ctx, '已暂停', cx, cy - 14, 28, '#8affdc', 'center', '700');
-    text(ctx, '按 P / Esc 或点按屏幕继续', cx, cy + 20, 13, '#9fc3d1', 'center');
+    if (!started) {
+        text(ctx, '蛟龙大战', cx, cy - 16, 30, '#8affdc', 'center', '700');
+        text(ctx, '点击 ▶ 开始', cx, cy + 18, 16, '#ffd9c4', 'center', '700');
+        text(ctx, '长吃短 · 短躲长 · 打尾减节 · 吃果变长', cx, cy + 42, 12, '#9fc3d1', 'center');
+    }
+    else {
+        text(ctx, '已暂停', cx, cy - 14, 28, '#8affdc', 'center', '700');
+        text(ctx, '按 P / Esc 或点按屏幕继续', cx, cy + 20, 13, '#9fc3d1', 'center');
+    }
 }
 /** 建局；供平台层和自测脚本共用。 */
 function createGame(template, seed, events = {}) {
@@ -5080,7 +5079,8 @@ function boot() {
         throw new Error('Canvas 2D 上下文不可用');
     const sfx = createSfx();
     let best = parseInt(loadString('maze-hunter-best'), 10) || 0;
-    let paused = false;
+    let paused = true; // 初始等待「开始」，点按钮/点屏后开跑
+    let started = false; // 本局是否已开跑（区分初始「开始」与中途「继续」）
     let shake = 0;
     let resultSaved = false;
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
@@ -5092,7 +5092,7 @@ function boot() {
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
         game: null, hud, control, surface,
-        paused: false, shake: 0, restart: () => { }, nextMap: () => { }, togglePause: () => { },
+        paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, togglePause: () => { },
     };
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
@@ -5118,6 +5118,8 @@ function boot() {
         app.game = makeGame();
         hud.mapName = currentTemplate.name;
         hud.time = 0;
+        started = true;
+        app.started = true;
         paused = false;
         app.paused = false;
         shake = 0;
@@ -5130,8 +5132,20 @@ function boot() {
         hud.bannerTimer = 3;
     };
     const togglePause = () => {
-        if (app.game.phase !== 'playing')
+        // 三态循环：开始 → 暂停 → 继续 →（结算后）开始
+        if (app.game.phase !== 'playing') {
+            // 结算页：点中间按钮 = 重开（restart 自动开跑）
+            restart();
             return;
+        }
+        if (!started) {
+            // 初始「开始」：开跑
+            started = true;
+            app.started = true;
+            paused = false;
+            app.paused = false;
+            return;
+        }
         paused = !paused;
         app.paused = paused;
     };
@@ -5178,18 +5192,18 @@ function boot() {
             togglePause();
             return;
         }
+        if (app.game.phase !== 'playing') {
+            restart();
+            return;
+        }
         if (paused) {
             togglePause();
             return;
         }
-        if (y > VIEW_H - 64 && x > VIEW_W - 100) {
+        if (y > VIEW_H - 128 && x > VIEW_W - 100) {
             app.game.shoot();
             control.fire = true;
             setTimeout(() => { control.fire = false; }, 100);
-            return;
-        }
-        if (app.game.phase !== 'playing') {
-            restart();
             return;
         }
     });
@@ -5197,7 +5211,7 @@ function boot() {
     let touchId = -1;
     let touchOrigin = { x: 0, y: 0 };
     const inJoystick = (x, y) => Math.hypot(x - JOYSTICK.x, y - JOYSTICK.y) <= JOYSTICK.r + 12;
-    const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 64;
+    const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 128;
     surface.onTouchStart((id, x, y) => {
         sfx.unlock();
         if (nearPauseButton(x, y)) {
