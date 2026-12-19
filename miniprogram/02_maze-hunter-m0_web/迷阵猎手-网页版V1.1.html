@@ -5416,7 +5416,7 @@ function boot() {
         resultSaved = false;
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.level));
     };
-    const restart = () => { startLevel(app.level); }; // 重打本关（同难度）
+    const restart = () => { startLevel(1); }; // 命没了重开：从第一关重新开始（关卡/命数/尾巴全重置）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
