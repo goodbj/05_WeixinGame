@@ -3121,6 +3121,7 @@ const I18N = {
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         newRecord: '★ 新纪录 ★', level: '第{0}关',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
+        killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每杀 3 个头 +1 命！',
         loseLife: '损失一条命，还剩 {0} 条！', hit: '命中 {0}，长度 -1',
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，{1} 秒追尾射击！',
@@ -3142,6 +3143,7 @@ const I18N = {
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         newRecord: '★ NEW RECORD ★', level: 'Level {0}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
+        killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 kills: +1 Life!',
         loseLife: 'Lost a life — {0} left!', hit: 'Hit {0}, length -1',
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
@@ -3211,6 +3213,9 @@ const TUNING = {
     respawnInvincible: 1.6,
     tailChaseInterval: 20,  // 玩家满长时每 20 秒检查一次
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒（原 10 秒，翻倍）
+    tailHitScore: 2,        // 每打掉一节尾巴的得分（鼓励逐节削）
+    headShotScore: 50,      // 子弹打头击杀得分（高分，显示在头消失处）
+    killLifeEvery: 3,       // 每击杀 3 个头奖励 1 条命（上限 lifeCap）
     speedScale: 1,          // 关卡速度倍率（玩家/NPC 同步）
     extraLifeScore: 200,    // 每累计 200 分 +1 命
     lifeCap: 5,             // 命数上限（奖励命不无限堆）
@@ -3828,6 +3833,7 @@ class Game {
         this.fruits = [];
         this.particles = [];
         this.rings = []; // 断尾冲击光圈
+        this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
         this.phase = 'playing';
         this.elapsed = 0;
         this.score = 0;
@@ -4057,6 +4063,7 @@ class Game {
         this.updateBullets(dt);
         this.updateFruits(dt);
         this.updateParticles(dt);
+        this.updateFloatTexts(dt);
         this.updateEnemyColors();
         this.resolveHeadCollisions();
         // 清理已死 NPC（保留索引平行数组同步；先收存活索引再重建，避免连续多死时 splice 错位）。
@@ -4429,22 +4436,36 @@ class Game {
         }
     }
     /** 射击命中减一节；减到 0 节即消灭，玩家得分 +10。 */
+    /** 得分浮字：在击杀/对撞发生处短暂上飘淡出（显示在头消失的地方）。 */
+    addFloatText(x, y, text, color) {
+        this.floatTexts.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
+    }
+    updateFloatTexts(dt) {
+        for (let i = this.floatTexts.length - 1; i >= 0; i--) {
+            const f = this.floatTexts[i];
+            f.life -= dt;
+            if (f.life <= 0) this.floatTexts.splice(i, 1);
+        }
+    }
     shrink(c, amount) {
         var _a, _b;
         if (c.cells.length - amount <= 0) {
+            const headCell = c.cells[0]; // 记录头消失的位置
             c.alive = false;
             c.cells = [];
             this.syncTrail(c);
             if (c.kind !== 'player') {
                 this.kills++;
-                this.score += 10;
+                this.score += TUNING.headShotScore; // 爆头高分
+                this.addFloatText(headCell.x, headCell.y, '+' + TUNING.headShotScore, '#ffe27a');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位（预警 3 秒在前）
-                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, c, this.player);
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, c, this.player, true);
             }
             return;
         }
         c.cells.length -= amount;
         this.syncTrail(c);
+        if (c.kind !== 'player') this.score += TUNING.tailHitScore; // 打掉一节尾巴
     }
     updateFruits(dt) {
         var _a, _b;
@@ -4513,16 +4534,20 @@ class Game {
             if (!headTouch && !cross)
                 continue;
             // 头头相撞：尾巴长的赢（短的死）；一样长 NPC 死。
+            // 得分：对撞拿不到高分——玩家与 NPC 同长（8 节）时最低，长度差越大略高但仍低于爆头。
             if (this.player.cells.length >= e.cells.length) {
+                const ramDiff = this.player.cells.length - e.cells.length; // 先算长度差（e.cells 随后清空）
                 this.explodeCreature(e);
                 e.alive = false;
                 e.cells = [];
                 this.syncTrail(e);
                 this.kills++;
-                this.score += 25;
+                const ramScore = Math.max(1, 3 + ramDiff * 2);
+                this.score += ramScore;
+                this.addFloatText(playerHead.x, playerHead.y, '+' + ramScore, '#9bc6d8');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位
                 this.burst(playerHead.x, playerHead.y, e.color, 16);
-                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player);
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player, false);
             }
             else {
                 this.explodeCreature(this.player);
@@ -5022,7 +5047,24 @@ function drawHud(ctx, app) {
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
     text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
-    text(ctx, `${t('lives')} ${game.lives}/${TUNING.maxLives}`, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
+    // 命：一个头 = 一条命（奖励命也是头，出场就是一颗头跑得最快）
+    for (let i = 0; i < TUNING.lifeCap; i++) {
+        const hx = VIEW_W - 14 - i * 12;
+        const lit = i < game.lives;
+        ctx.fillStyle = lit ? '#8affdc' : 'rgba(138,255,220,0.16)';
+        ctx.beginPath();
+        ctx.arc(hx, 39, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (lit) {
+            ctx.fillStyle = '#eafff6';
+            ctx.beginPath();
+            ctx.arc(hx - 1.5, 37.5, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(hx + 1.5, 37.5, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
     // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
     if (hud.bannerTimer > 0) {
         ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
@@ -5180,6 +5222,20 @@ function render(ctx, app, options = {}) {
         ctx.fillRect((p.x + 0.5) * CELL - s / 2, HUD_TOP + (p.y + 0.5) * CELL - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
+    for (const ft of game.floatTexts) {
+        const ftAlpha = Math.max(0, ft.life / 1.0);
+        const ftY = HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22;
+        ctx.globalAlpha = ftAlpha;
+        ctx.font = '800 15px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffe27a';
+        ctx.shadowColor = ft.color || '#ffe27a';
+        ctx.shadowBlur = 8;
+        ctx.fillText(ft.text, (ft.x + 0.5) * CELL, ftY);
+        ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
@@ -5250,6 +5306,7 @@ function boot() {
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
     let totalScore = 0; // 跨关累计分（用于得分加命）
     let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值
+    let nextKillLifeAt = TUNING.killLifeEvery; // 下一次击杀加命阈值（每杀 3 个头 +1 命）
     const hud = {
         time: 0, score: 0, best, kills: 0, length: TUNING.initialLength,
         speed: speedForLength(TUNING.initialLength), mapName: '',
@@ -5266,10 +5323,11 @@ function boot() {
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
-        onKill: (victim) => {
+        onKill: (victim, _p, isHead) => {
             sfx.play('kill');
             shake = 8;
-            setBanner(t('kill', victim.label));
+            if (isHead) setBanner(t('killHead', victim.label, TUNING.headShotScore));
+            else setBanner(t('kill', victim.label));
         },
         onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
         onRespawn: (lives) => { sfx.play('bonus'); setBanner(t('loseLife', lives)); },
@@ -5500,6 +5558,14 @@ function boot() {
                     setBanner(t('lifeBonus'));
                 }
                 nextLifeAt += TUNING.extraLifeScore;
+            }
+            // 击杀加命：每击杀 3 个头 +1 命（上限 lifeCap）
+            while (app.game.kills >= nextKillLifeAt) {
+                if (app.game.lives < TUNING.lifeCap) {
+                    app.game.lives += 1;
+                    setBanner(t('killLife3'));
+                }
+                nextKillLifeAt += TUNING.killLifeEvery;
             }
         }
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
