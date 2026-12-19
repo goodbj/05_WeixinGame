@@ -3121,7 +3121,7 @@ const I18N = {
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         newRecord: '★ 新纪录 ★', level: '第{0}关',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
-        killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每杀 3 个头 +1 命！',
+        killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
         loseLife: '损失一条命，还剩 {0} 条！', hit: '命中 {0}，长度 -1',
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，{1} 秒追尾射击！',
@@ -3143,7 +3143,7 @@ const I18N = {
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         newRecord: '★ NEW RECORD ★', level: 'Level {0}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
-        killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 kills: +1 Life!',
+        killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
         loseLife: 'Lost a life — {0} left!', hit: 'Hit {0}, length -1',
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
@@ -3215,9 +3215,9 @@ const TUNING = {
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒（原 10 秒，翻倍）
     tailHitScore: 2,        // 每打掉一节尾巴的得分（鼓励逐节削）
     headShotScore: 50,      // 子弹打头击杀得分（高分，显示在头消失处）
-    killLifeEvery: 3,       // 每击杀 3 个头奖励 1 条命（上限 lifeCap）
+    killLifeEvery: 3,       // 每 3 次子弹爆头奖励 1 颗「头命」（只有头没尾巴，跑得最快）
     speedScale: 1,          // 关卡速度倍率（玩家/NPC 同步）
-    extraLifeScore: 200,    // 每累计 200 分 +1 命
+    extraLifeScore: 200,    // 得分加命阈值：200→400→800→1600… 翻倍涨
     lifeCap: 5,             // 命数上限（奖励命不无限堆）
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
@@ -3839,7 +3839,9 @@ class Game {
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
-        this.lives = TUNING.maxLives; // 玩家 3 条命
+        this.lives = TUNING.maxLives; // 玩家 3 条命（普通命，满血复活）
+        this.headLives = 0;  // 奖励头命：每 3 次爆头 +1 颗头，复活时只有头（跑得最快）
+        this.headShots = 0;  // 子弹爆头次数（对撞不算），用于奖励头命
         this.cause = '';
         this.deathCause = '';
         this.lastSnapshots = []; // 撞杀判定用上一帧头部位置
@@ -3933,9 +3935,10 @@ class Game {
         e.invincible = 0.6;
         if (this.events && this.events.onSpawn) this.events.onSpawn(e);
     }
-    /** 玩家阵亡但有命：从屏幕中央格满血复活（初始长度、短暂无敌），继续本局。 */
-    respawnPlayer() {
+    /** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
+    respawnPlayer(length) {
         const p = this.player;
+        const len = Math.max(1, length || TUNING.initialLength);
         // 屏幕中央格（地图 13×17 -> 中心 (6,8)）；若恰好是墙，就近找最近的开放格。
         const cx = Math.floor(this.maze.cols / 2), cy = Math.floor(this.maze.rows / 2);
         let sx = cx, sy = cy;
@@ -3949,8 +3952,8 @@ class Game {
             if (best) { sx = best[0]; sy = best[1]; }
         }
         const cell = { x: sx, y: sy };
-        p.cells = Array.from({ length: TUNING.initialLength }, () => ({ x: cell.x, y: cell.y }));
-        p.trail = Array.from({ length: TUNING.initialLength + 1 }, () => ({ x: cell.x, y: cell.y }));
+        p.cells = Array.from({ length: len }, () => ({ x: cell.x, y: cell.y }));
+        p.trail = Array.from({ length: len + 1 }, () => ({ x: cell.x, y: cell.y }));
         p.dir = { x: 1, y: 0 };
         p.desiredDir = { x: 1, y: 0 };
         p.moveProgress = 0;
@@ -4357,10 +4360,17 @@ class Game {
                     p.invincible = 0.5;
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
-                        this.lives -= 1;
-                        if (this.lives > 0) {
-                            this.respawnPlayer();
-                            if (this.events && this.events.onRespawn) this.events.onRespawn(this.lives);
+                        // 优先扣奖励头命：用头命复活只有 1 节（最快）；头命用完才扣普通命满血复活
+                        if (this.headLives > 0) {
+                            this.headLives -= 1;
+                            this.respawnPlayer(1);
+                        } else {
+                            this.lives -= 1;
+                            this.respawnPlayer(TUNING.initialLength);
+                        }
+                        const remainLives = this.lives + this.headLives;
+                        if (remainLives > 0) {
+                            if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
                         } else {
                             p.alive = false;
                             this.phase = 'dead';
@@ -4473,6 +4483,7 @@ class Game {
             this.syncTrail(c);
             if (c.kind !== 'player') {
                 this.kills++;
+                this.headShots++; // 子弹爆头次数（对撞不算），每 3 次奖励 1 颗头命
                 this.score += TUNING.headShotScore; // 爆头高分
                 this.addFloatText(headCell.x, headCell.y, '+' + TUNING.headShotScore, '#ffe27a');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位（预警 3 秒在前）
@@ -4569,11 +4580,18 @@ class Game {
             else {
                 this.explodeCreature(this.player);
                 this.burst(playerHead.x, playerHead.y, this.player.color, 20);
-                this.lives -= 1;
-                if (this.lives > 0) {
-                    this.respawnPlayer();
+                // 优先扣奖励头命：用头命复活只有 1 节（最快）；头命用完才扣普通命满血复活
+                if (this.headLives > 0) {
+                    this.headLives -= 1;
+                    this.respawnPlayer(1);
+                } else {
+                    this.lives -= 1;
+                    this.respawnPlayer(TUNING.initialLength);
+                }
+                const remainLives = this.lives + this.headLives;
+                if (remainLives > 0) {
                     this.player.invincible = 2.0;
-                    if (this.events && this.events.onRespawn) this.events.onRespawn(this.lives);
+                    if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
                 } else {
                     this.phase = 'dead';
                     this.cause = t('deathEaten', e.label);
@@ -5064,11 +5082,13 @@ function drawHud(ctx, app) {
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
     text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
-    // 命：一个头 = 一条命（奖励命也是头，出场就是一颗头跑得最快）
+    // 命图标：青色=普通命（满血复活），金色=奖励头命（只有头，跑得最快）
     for (let i = 0; i < TUNING.lifeCap; i++) {
         const hx = VIEW_W - 14 - i * 12;
-        const lit = i < game.lives;
-        ctx.fillStyle = lit ? '#8affdc' : 'rgba(138,255,220,0.16)';
+        const isHeadLife = i < game.headLives;          // 先画头命（金色）
+        const isNormalLife = i >= game.headLives && i < game.headLives + game.lives;
+        const lit = isHeadLife || isNormalLife;
+        ctx.fillStyle = isHeadLife ? '#ffd45c' : (isNormalLife ? '#8affdc' : 'rgba(138,255,220,0.16)');
         ctx.beginPath();
         ctx.arc(hx, 39, 4.5, 0, Math.PI * 2);
         ctx.fill();
@@ -5322,8 +5342,8 @@ function boot() {
     let resultSaved = false;
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
     let totalScore = 0; // 跨关累计分（用于得分加命）
-    let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值
-    let nextKillLifeAt = TUNING.killLifeEvery; // 下一次击杀加命阈值（每杀 3 个头 +1 命）
+    let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值：200→400→800→1600… 翻倍
+    let nextHeadLifeAt = TUNING.killLifeEvery; // 下一次头命阈值（每 3 次爆头 +1 颗头命）
     const hud = {
         time: 0, score: 0, best, kills: 0, length: TUNING.initialLength,
         speed: speedForLength(TUNING.initialLength), mapName: '',
@@ -5359,8 +5379,10 @@ function boot() {
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
     const startLevel = (level) => {
-        // 过关进下一关：命数原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）
+        // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）
         const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 1 ? app.game.lives : null;
+        const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 1 ? app.game.headLives : null;
+        const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level);
         currentTemplate = app.level === LEVELS.length
@@ -5368,6 +5390,14 @@ function boot() {
             : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
         if (carryLives) app.game.lives = carryLives;
+        if (carryHeadLives) app.game.headLives = carryHeadLives;
+        if (carryLength && carryLength !== app.game.player.cells.length) {
+            // 带尾巴长度过关：在出生格把重排到 carryLength 节（trail 同步补齐）
+            const p = app.game.player;
+            const at = p.cells[0];
+            p.cells = Array.from({ length: carryLength }, () => ({ x: at.x, y: at.y }));
+            p.trail = Array.from({ length: carryLength + 1 }, () => ({ x: at.x, y: at.y }));
+        }
         hud.mapName = currentTemplate.name;
         hud.time = 0;
         started = true;
@@ -5569,7 +5599,7 @@ function boot() {
         hud.kills = app.game.kills;
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
-        // 得分加命：跨关累计分每过阈值 +1 命（上限 lifeCap）
+        // 得分加命：跨关累计分每过阈值（200→400→800→1600… 翻倍）+1 命（上限 lifeCap）
         if (app.game.phase === 'playing') {
             const scoreNow = totalScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
@@ -5577,15 +5607,15 @@ function boot() {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
                 }
-                nextLifeAt += TUNING.extraLifeScore;
+                nextLifeAt *= 2; // 阶梯翻倍：200,400,800,1600...
             }
-            // 击杀加命：每击杀 3 个头 +1 命（上限 lifeCap）
-            while (app.game.kills >= nextKillLifeAt) {
-                if (app.game.lives < TUNING.lifeCap) {
-                    app.game.lives += 1;
+            // 爆头加头命：每 3 次子弹爆头 +1 颗「头命」（只有头没尾巴，上限 lifeCap）
+            while (app.game.headShots >= nextHeadLifeAt) {
+                if (app.game.headLives < TUNING.lifeCap) {
+                    app.game.headLives += 1;
                     setBanner(t('killLife3'));
                 }
-                nextKillLifeAt += TUNING.killLifeEvery;
+                nextHeadLifeAt += TUNING.killLifeEvery;
             }
         }
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
