@@ -5401,7 +5401,7 @@ function boot() {
         paused = !paused;
         app.paused = paused;
     };
-    app.restart = restart;
+    app.restart = () => { startLevel(1); }; // 从第一关开始重开游戏（命数、关卡全重置）
     app.togglePause = togglePause;
     app.nextLevel = () => {
         if (app.level >= LEVELS.length) startLevel(1); // 第5关通关 → 回第1关
