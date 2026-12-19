@@ -5102,7 +5102,7 @@ function drawTouchControls(ctx, app) {
     ctx.stroke();
     text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 11, '#8affdc', 'center', '700');
 }
-const LANG_BUTTON = { x: 30, y: HUD_TOP + MAP_ROWS * CELL + 24, w: 40, h: 26 };
+const LANG_BUTTON = { x: VIEW_W / 2, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing')
