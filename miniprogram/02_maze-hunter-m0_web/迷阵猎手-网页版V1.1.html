@@ -23,7 +23,7 @@
 </head>
 <body>
   <canvas id="game" width="312" height="600"></canvas>
-  <div class="tip"><b>蛟龙大战</b> · 手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P</div>
+  <div class="tip" id="tip"></div>
   <script>
 
 
@@ -3109,6 +3109,75 @@
 (function () {
 'use strict';
 
+/* ==== i18n.js ==== */
+const I18N = {
+    zh: {
+        title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', kills: '击败', goal: '目标', best: '最佳',
+        fire: '开火', start: '开始', pause: '暂停', resume: '继续',
+        startTitle: '蛟龙大战', startHint: '点击 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
+        paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',
+        victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
+        playAgain: '再来一局 (R)', tapRestart: '手机端点按任意处重开',
+        nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
+        newRecord: '★ 新纪录 ★', level: '第{0}关',
+        kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
+        loseLife: '损失一条命，还剩 {0} 条！', hit: '命中 {0}，长度 -1',
+        warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
+        tailChase: '{0} 锁定玩家尾巴，{1} 秒追尾射击！',
+        deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
+        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}',
+        lifeBonus: '★ 得分奖励：+1 命！',
+        enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
+        mazeName: '随机迷巢 {0}',
+        tip: '手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P',
+    },
+    en: {
+        title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'Lives', kills: 'Kills', goal: 'Goal', best: 'Best',
+        fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
+        startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
+        paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
+        victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
+        playAgain: 'Play Again (R)', tapRestart: 'Tap anywhere to restart',
+        nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
+        newRecord: '★ NEW RECORD ★', level: 'Level {0}',
+        kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
+        loseLife: 'Lost a life — {0} left!', hit: 'Hit {0}, length -1',
+        warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
+        tailChase: '{0} targets your tail — firing for {1}s!',
+        deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
+        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}',
+        lifeBonus: '★ Score bonus: +1 Life!',
+        enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
+        mazeName: 'Random Maze {0}',
+        tip: 'Mobile: joystick to move / center start-pause / fire button · PC: WASD/Arrows + Space + P',
+    },
+};
+let LANG = 'zh';
+/** 取当前语言字典（自动跟随系统语言，localStorage 手动覆盖）。 */
+function initLang() {
+    let saved = '';
+    try { saved = localStorage.getItem('maze-hunter-lang') || ''; } catch {}
+    if (saved === 'zh' || saved === 'en') { LANG = saved; return; }
+    let sys = '';
+    try { sys = (navigator.language || '').toLowerCase(); } catch {}
+    LANG = sys.indexOf('zh') === 0 ? 'zh' : 'en';
+}
+function setLang(lang) {
+    LANG = lang === 'zh' ? 'zh' : 'en';
+    try { localStorage.setItem('maze-hunter-lang', LANG); } catch {}
+    refreshTip();
+}
+function refreshTip() {
+    try {
+        const el = document.getElementById('tip');
+        if (el) el.innerHTML = '<b>' + t('startTitle') + '</b> · ' + t('tip');
+    } catch {}
+}
+/** 翻译 + 模板参数：t('kill', '幽影游蛇') → '击败 幽影游蛇！' */
+function t(key, a, b) {
+    const s = (I18N[LANG] && I18N[LANG][key]) || I18N.zh[key] || key;
+    return s.replace('{0}', String(a === undefined ? '' : a)).replace('{1}', String(b === undefined ? '' : b));
+}
 /* ==== constants.js ==== */
 /** 网页版单文件真源参数（2026-12-19 合伙人 7 条改进）。 */
 const NPC_BODY = 8; // NPC 初始尾巴长度；玩家尾巴上限跟它一致
@@ -3140,7 +3209,31 @@ const TUNING = {
     respawnInvincible: 1.6,
     tailChaseInterval: 20,  // 玩家满长时每 20 秒检查一次
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒（原 10 秒，翻倍）
+    speedScale: 1,          // 关卡速度倍率（玩家/NPC 同步）
+    extraLifeScore: 200,    // 每累计 200 分 +1 命
+    lifeCap: 5,             // 命数上限（奖励命不无限堆）
 };
+// 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
+const TUNING_DEFAULTS = Object.assign({}, TUNING);
+const LEVELS = [
+    { speedScale: 1.0, chaseRange: 8, chaseChance: 1 / 8, chaseDurationMin: 5, chaseDurationMax: 10, enemyFireMin: 2.0, enemyFireMax: 4.0, tailChaseInterval: 20, tailChaseDuration: 20,
+      palette: { bg: '#07131d', grid: 'rgba(72,229,194,0.06)', border: 'rgba(72,229,194,0.07)', stroke: 'rgba(72,229,194,0.65)', stroke2: 'rgba(72,229,194,0.22)', wall: [17, 38, 57], wallPulse: [8, 14, 20], wallTop: '93,216,255' } },
+    { speedScale: 1.1, chaseRange: 9, chaseChance: 1 / 7, chaseDurationMin: 6, chaseDurationMax: 11, enemyFireMin: 1.7, enemyFireMax: 3.4, tailChaseInterval: 17, tailChaseDuration: 23,
+      palette: { bg: '#0a1f1a', grid: 'rgba(126,230,160,0.07)', border: 'rgba(126,230,160,0.08)', stroke: 'rgba(126,230,160,0.7)', stroke2: 'rgba(126,230,160,0.25)', wall: [18, 55, 42], wallPulse: [8, 20, 14], wallTop: '140,240,178' } },
+    { speedScale: 1.2, chaseRange: 10, chaseChance: 1 / 6, chaseDurationMin: 7, chaseDurationMax: 12, enemyFireMin: 1.4, enemyFireMax: 2.8, tailChaseInterval: 14, tailChaseDuration: 26,
+      palette: { bg: '#1a1630', grid: 'rgba(170,140,255,0.07)', border: 'rgba(170,140,255,0.08)', stroke: 'rgba(170,140,255,0.7)', stroke2: 'rgba(170,140,255,0.25)', wall: [42, 32, 70], wallPulse: [18, 12, 32], wallTop: '190,160,255' } },
+    { speedScale: 1.3, chaseRange: 11, chaseChance: 1 / 5, chaseDurationMin: 8, chaseDurationMax: 13, enemyFireMin: 1.1, enemyFireMax: 2.2, tailChaseInterval: 11, tailChaseDuration: 29,
+      palette: { bg: '#2a160e', grid: 'rgba(255,160,90,0.07)', border: 'rgba(255,160,90,0.08)', stroke: 'rgba(255,160,90,0.7)', stroke2: 'rgba(255,160,90,0.25)', wall: [70, 38, 22], wallPulse: [30, 14, 8], wallTop: '255,180,110' } },
+    { speedScale: 1.4, chaseRange: 12, chaseChance: 1 / 4, chaseDurationMin: 9, chaseDurationMax: 14, enemyFireMin: 0.8, enemyFireMax: 1.6, tailChaseInterval: 8, tailChaseDuration: 32,
+      palette: { bg: '#2a0e18', grid: 'rgba(255,90,130,0.07)', border: 'rgba(255,90,130,0.08)', stroke: 'rgba(255,90,130,0.7)', stroke2: 'rgba(255,90,130,0.25)', wall: [72, 22, 38], wallPulse: [32, 8, 16], wallTop: '255,130,165' } },
+];
+/** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值。 */
+function applyLevel(level) {
+    Object.assign(TUNING, TUNING_DEFAULTS);
+    const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))];
+    Object.assign(TUNING, cfg);
+    return cfg;
+}
 const CELL = 24; // 逻辑格边长（像素）
 const MAP_COLS = 13; // 含边框 13 列（内圈 11）
 const MAP_ROWS = 17; // 含边框 17 行（内圈 15）——竖屏 9:16
@@ -3154,7 +3247,7 @@ function speedForLength(length) {
     // 写死规则：8 节 = 100% 基准速度，每减少一节速度 +20%。
     // 只看节数，与"是否被击中"无关；玩家/NPC 同规则。
     const steps = Math.max(0, TUNING.maxLength - Math.min(TUNING.maxLength, Math.max(1, length)));
-    return TUNING.baseSpeed * (1 + TUNING.speedStep * steps);
+    return TUNING.baseSpeed * (1 + TUNING.speedStep * steps) * TUNING.speedScale;
 }
 function keyOf(x, y) {
     return `${x},${y}`;
@@ -3604,7 +3697,7 @@ function generateMaze(seed) {
     }
     return {
         id: 'maze-' + seedPos.toString(36),
-        name: '随机迷巢 ' + (seedPos % 97),
+        name: t('mazeName', seedPos % 97),
         rows: rows,
         playerSpawn: player,
         enemySpawns,
@@ -3670,9 +3763,9 @@ function openCellCount(maze) {
 /* ==== game/game.js ==== */
 
 const BEHAVIOR_META = {
-    chase: { label: '赤鳞游蛇', color: '#ff5d73', accent: '#ffd0d8' },
-    wander: { label: '金鳞游蛇', color: '#ffcf5a', accent: '#fff3c4' },
-    ambush: { label: '幽影游蛇', color: '#9b7bff', accent: '#e2d8ff' },
+    chase: { label: '赤鳞游蛇', key: 'enemyChase', color: '#ff5d73', accent: '#ffd0d8' },
+    wander: { label: '金鳞游蛇', key: 'enemyWander', color: '#ffcf5a', accent: '#fff3c4' },
+    ambush: { label: '幽影游蛇', key: 'enemyAmbush', color: '#9b7bff', accent: '#e2d8ff' },
 };
 /** 可注入随机源，保证自测可复现。 */
 class Rng {
@@ -3713,7 +3806,7 @@ class Game {
         this.events = events;
         this.spawns = spawns;
         this.player = this.makeCreature('player', spawns.player, { x: 1, y: 0 }, TUNING.initialLength);
-        this.player.label = '白蛟';
+        this.player.label = t('enemyPlayer');
         this.player.color = '#ffffff';
         this.player.accent = '#ffffff';
         // 第 2/3 条：每关 10 个 NPC，从地图四角边框出生（边框格开放），开场 3 个 + 3 秒闪烁预警，杀一个补一个。
@@ -3771,7 +3864,7 @@ class Game {
         const meta = BEHAVIOR_META[behavior];
         const enemy = this.makeCreature(behavior === 'chase' ? 'hunter' : behavior === 'wander' ? 'drifter' : 'ambusher', { x, y }, { x: -1, y: 0 }, TUNING.enemyInitialLength);
         enemy.behavior = behavior;
-        enemy.label = meta.label;
+        enemy.label = t(meta.key);
         enemy.color = meta.color;
         enemy.accent = meta.accent;
         enemy.warning = TUNING.npcSpawnWarning; // >0 = 预警中（不可打、不可碰、不移动）
@@ -4203,7 +4296,7 @@ class Game {
                         } else {
                             p.alive = false;
                             this.phase = 'dead';
-                            this.cause = '生命耗尽，被敌方炮火吞没。';
+                            this.cause = t('deathFire');
                             this.deathCause = '敌方炮火';
                             (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                         }
@@ -4281,13 +4374,13 @@ class Game {
             if (!e.alive)
                 continue;
             if (e.cells.length > plen) {
-                e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = '红蛟';
+                e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = t('enemyChase');
             }
             else if (e.cells.length === plen) {
-                e.color = '#ffcf5a'; e.accent = '#fff3c4'; e.label = '黄蛟';
+                e.color = '#ffcf5a'; e.accent = '#fff3c4'; e.label = t('enemyWander');
             }
             else {
-                e.color = '#5ce08a'; e.accent = '#d4ffdc'; e.label = '绿蛟';
+                e.color = '#5ce08a'; e.accent = '#d4ffdc'; e.label = t('enemyAmbush');
             }
         }
     }
@@ -4397,7 +4490,7 @@ class Game {
                     if (this.events && this.events.onRespawn) this.events.onRespawn(this.lives);
                 } else {
                     this.phase = 'dead';
-                    this.cause = `生命耗尽，被 ${e.label} 吞没。`;
+                    this.cause = t('deathEaten', e.label);
                     this.deathCause = e.label;
                     (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                 }
@@ -4794,11 +4887,12 @@ function drawCreature(ctx, c, time, debug) {
         text(ctx, `${c.label} ${n}节`, (c.cells[0].x + 0.5) * CELL, HUD_TOP + (c.cells[0].y - 0.35) * CELL, 10, c.accent, 'center');
     }
 }
-function drawMaze(ctx, maze, time) {
-    ctx.fillStyle = '#07131d';
+function drawMaze(ctx, maze, time, level) {
+    const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     // 背景星尘网格
-    ctx.strokeStyle = 'rgba(72,229,194,0.06)';
+    ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     for (let x = 0; x <= MAP_COLS; x++) {
         ctx.beginPath();
@@ -4813,7 +4907,7 @@ function drawMaze(ctx, maze, time) {
         ctx.stroke();
     }
     // 边框环：地图边界一圈（边框格开放可通行，NPC 从这圈出现）——淡青底 + 外圈发光描边
-    ctx.fillStyle = 'rgba(72,229,194,0.07)';
+    ctx.fillStyle = pal.border;
     for (let x = 0; x < MAP_COLS; x++) {
         ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL);
         ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL);
@@ -4822,10 +4916,10 @@ function drawMaze(ctx, maze, time) {
         ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL);
         ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL);
     }
-    ctx.strokeStyle = 'rgba(72,229,194,0.65)';
+    ctx.strokeStyle = pal.stroke;
     ctx.lineWidth = 2;
     ctx.strokeRect(1, HUD_TOP + 1, VIEW_W - 2, MAP_ROWS * CELL - 2);
-    ctx.strokeStyle = 'rgba(72,229,194,0.22)';
+    ctx.strokeStyle = pal.stroke2;
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, HUD_TOP + 0.5, VIEW_W - 1, MAP_ROWS * CELL - 1);
     for (let y = 0; y < maze.rows; y++) {
@@ -4835,9 +4929,10 @@ function drawMaze(ctx, maze, time) {
             const px = x * CELL;
             const py = HUD_TOP + y * CELL;
             const pulse = 0.5 + 0.5 * Math.sin(time * 1.7 + x * 0.6 + y * 0.4);
-            ctx.fillStyle = `rgb(${17 + Math.round(pulse * 8)},${38 + Math.round(pulse * 14)},${57 + Math.round(pulse * 20)})`;
+            const w = pal.wall, wp = pal.wallPulse;
+            ctx.fillStyle = `rgb(${w[0] + Math.round(pulse * wp[0])},${w[1] + Math.round(pulse * wp[1])},${w[2] + Math.round(pulse * wp[2])})`;
             ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
-            ctx.fillStyle = `rgba(93,216,255,${0.12 + pulse * 0.12})`;
+            ctx.fillStyle = `rgba(${pal.wallTop},${0.12 + pulse * 0.12})`;
             ctx.fillRect(px + 3, py + 3, CELL - 6, 2);
             ctx.fillStyle = 'rgba(5,12,20,0.6)';
             ctx.fillRect(px + 3, py + CELL - 6, CELL - 6, 3);
@@ -4877,20 +4972,20 @@ function drawHud(ctx, app) {
     ctx.fillRect(0, 0, VIEW_W, HUD_TOP);
     ctx.fillStyle = 'rgba(72,229,194,0.55)';
     ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
-    text(ctx, '蛟龙大战 V1.1', 16, 18, 15, '#e8fff8', 'left', '700');
-    text(ctx, `存活 ${hud.time.toFixed(1)}s`, VIEW_W / 2 + 26, 19, 14, '#b9f4e6', 'center', '700');
-    text(ctx, `得分 ${hud.score}`, VIEW_W - 16, 19, 14, '#ffe27a', 'right', '700');
-    // 第二行：剩余敌龙（左）· 剩余生命（右）
+    text(ctx, t('shortTitle'), 16, 18, 14, '#e8fff8', 'left', '700');
+    text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 16, 18, 14, '#ffe27a', 'right', '700');
+    // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
-    text(ctx, `敌龙 ${remainEnemies}`, 16, 39, 12, '#ff9aaa', 'left', '700');
-    text(ctx, `命 ${game.lives}/${TUNING.maxLives}`, VIEW_W - 16, 39, 12, '#8affdc', 'right', '700');
+    text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
+    text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
+    text(ctx, `${t('lives')} ${game.lives}/${TUNING.maxLives}`, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
     // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
     if (hud.bannerTimer > 0) {
         ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
         text(ctx, hud.banner, VIEW_W / 2, 57, 11, '#ffe9a8', 'center', '700');
         ctx.globalAlpha = 1;
     } else {
-        text(ctx, `击败 ${hud.kills} · 目标 ${TUNING.killsToWin} · 最佳 ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
+        text(ctx, `${t('kills')} ${hud.kills} · ${t('goal')} ${TUNING.killsToWin} · ${t('best')} ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
     }
 }
 function drawTouchControls(ctx, app) {
@@ -4926,7 +5021,7 @@ function drawTouchControls(ctx, app) {
     // 中心按钮三态：开始 → 暂停 → 继续；结算后回到「开始」（点了开始=重开并开跑）
     const { x: px, y: py, r: pr } = PAUSE_BUTTON;
     const over = app.game.phase !== 'playing';
-    const label = over ? '开始' : !app.started ? '开始' : app.paused ? '继续' : '暂停';
+    const label = over ? t('start') : !app.started ? t('start') : app.paused ? t('resume') : t('pause');
     const playState = over || !app.started || app.paused; // 青绿=可开跑/继续；暗色=运行中
     ctx.fillStyle = playState ? '#48e5c2' : '#173a4d';
     ctx.beginPath();
@@ -4952,8 +5047,18 @@ function drawTouchControls(ctx, app) {
         ctx.arc(fireX, fireY, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooling);
         ctx.stroke();
     }
-    text(ctx, '开火', fireX, fireY, 13, '#fff', 'center', '700');
+    text(ctx, t('fire'), fireX, fireY, 13, '#fff', 'center', '700');
+    // 语言切换按钮（底栏左上角）：中文显示 EN，英文显示 中
+    const lg = LANG_BUTTON;
+    ctx.fillStyle = '#1c3a4a';
+    roundedRect(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(138,255,220,0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 11, '#8affdc', 'center', '700');
 }
+const LANG_BUTTON = { x: 30, y: HUD_TOP + MAP_ROWS * CELL + 24, w: 40, h: 26 };
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing')
@@ -4964,25 +5069,38 @@ function drawOverlay(ctx, app) {
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
     const win = game.phase === 'victory';
     ctx.fillStyle = 'rgba(9,28,39,0.94)';
-    roundedRect(ctx, cx - 170, cy - 95, 340, 208, 18);
+    roundedRect(ctx, cx - 170, cy - 110, 340, 250, 18);
     ctx.fill();
     ctx.strokeStyle = win ? '#48e5c2' : '#ff5d73';
     ctx.lineWidth = 2;
     ctx.stroke();
-    text(ctx, win ? '清场胜利' : '猎手阵亡', cx, cy - 58, 30, win ? '#8affdc' : '#ff8fa0', 'center', '700');
-    text(ctx, win ? '10 个 NPC 全部消灭，星巢归于宁静' : game.cause, cx, cy - 20, 12, '#c5deea', 'center');
-    text(ctx, `得分 ${game.score}  ·  击败 ${game.kills}  ·  存活 ${game.elapsed.toFixed(1)}s`, cx, cy + 12, 15, '#ffe27a', 'center', '700');
+    text(ctx, win ? t('victory') : t('defeat'), cx, cy - 76, 28, win ? '#8affdc' : '#ff8fa0', 'center', '700');
+    const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc') : game.cause;
+    text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
+    text(ctx, `${t('score')} ${game.score}  ·  ${t('kills')} ${game.kills}  ·  ${t('time')} ${game.elapsed.toFixed(1)}s`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
     if (game.score > 0 && game.score >= app.hud.best) {
-        text(ctx, '★ 新纪录 ★', cx, cy + 34, 12, '#8affdc', 'center', '700');
+        text(ctx, t('newRecord'), cx, cy + 12, 12, '#8affdc', 'center', '700');
     }
     else {
-        text(ctx, `最佳 ${app.hud.best}`, cx, cy + 34, 11, '#7fa8b8', 'center');
+        text(ctx, `${t('best')} ${app.hud.best}`, cx, cy + 12, 11, '#7fa8b8', 'center');
     }
+    // 主按钮：胜利=下一关（第5关=再来一局回第1关），失败=再来一局
+    const mainLabel = win ? (app.level >= 5 ? t('playAgain') : t('nextLevel')) : t('playAgain');
     ctx.fillStyle = win ? '#48e5c2' : '#ff5d73';
-    roundedRect(ctx, cx - 84, cy + 46, 168, 38, 10);
+    roundedRect(ctx, cx - 84, cy + 30, 168, 38, 10);
     ctx.fill();
-    text(ctx, '再来一局 (R)', cx, cy + 65, 15, '#07131d', 'center', '700');
-    text(ctx, '手机端点按任意处重开', cx, cy + 98, 10, '#6f96a3', 'center');
+    text(ctx, mainLabel, cx, cy + 49, 15, '#07131d', 'center', '700');
+    // 失败时：看广告续命（预留接口）
+    if (!win) {
+        ctx.fillStyle = '#3a2a4a';
+        roundedRect(ctx, cx - 84, cy + 76, 168, 32, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#9b7bff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        text(ctx, t('reviveAd'), cx, cy + 92, 12, '#d2c4ff', 'center', '700');
+    }
+    text(ctx, t('tapRestart'), cx, cy + 130, 10, '#6f96a3', 'center');
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
 function render(ctx, app, options = {}) {
@@ -4995,7 +5113,7 @@ function render(ctx, app, options = {}) {
     if (app.shake > 0.1) {
         ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
     }
-    drawMaze(ctx, game.maze, time);
+    drawMaze(ctx, game.maze, time, app.level);
     if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
     for (const f of game.fruits)
         drawFruit(ctx, f, time);
@@ -5035,13 +5153,13 @@ function drawPauseOverlay(ctx, started) {
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
     if (!started) {
-        text(ctx, '蛟龙大战', cx, cy - 16, 30, '#8affdc', 'center', '700');
-        text(ctx, '点击 ▶ 开始', cx, cy + 18, 16, '#ffd9c4', 'center', '700');
-        text(ctx, '长吃短 · 短躲长 · 打尾减节 · 吃果变长', cx, cy + 42, 12, '#9fc3d1', 'center');
+        text(ctx, t('startTitle'), cx, cy - 16, 30, '#8affdc', 'center', '700');
+        text(ctx, t('startHint'), cx, cy + 18, 16, '#ffd9c4', 'center', '700');
+        text(ctx, t('startTip'), cx, cy + 42, 10, '#9fc3d1', 'center');
     }
     else {
-        text(ctx, '已暂停', cx, cy - 14, 28, '#8affdc', 'center', '700');
-        text(ctx, '按 P / Esc 或点按屏幕继续', cx, cy + 20, 13, '#9fc3d1', 'center');
+        text(ctx, t('paused'), cx, cy - 14, 28, '#8affdc', 'center', '700');
+        text(ctx, t('pauseHint'), cx, cy + 20, 13, '#9fc3d1', 'center');
     }
 }
 /** 建局；供平台层和自测脚本共用。 */
@@ -5077,6 +5195,8 @@ function boot() {
     const ctx = canvas.getContext('2d');
     if (!ctx)
         throw new Error('Canvas 2D 上下文不可用');
+    initLang();
+    refreshTip();
     const sfx = createSfx();
     let best = parseInt(loadString('maze-hunter-best'), 10) || 0;
     let paused = true; // 初始等待「开始」，点按钮/点屏后开跑
@@ -5084,15 +5204,20 @@ function boot() {
     let shake = 0;
     let resultSaved = false;
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
+    let totalScore = 0; // 跨关累计分（用于得分加命）
+    let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值
     const hud = {
         time: 0, score: 0, best, kills: 0, length: TUNING.initialLength,
         speed: speedForLength(TUNING.initialLength), mapName: '',
-        banner: '长吃短 · 短躲长 · 打尾减节 · 吃果变长', bannerTimer: 4,
+        banner: t('startTip'), bannerTimer: 4,
     };
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
-        game: null, hud, control, surface,
-        paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, togglePause: () => { },
+        game: null, hud, control, surface, level: 1,
+        paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
+        setLang: (lang) => setLang(lang),
+        // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
+        provideRevive: (done) => { setBanner(t('adSoon')); done(false); },
     };
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
@@ -5100,20 +5225,23 @@ function boot() {
         onKill: (victim) => {
             sfx.play('kill');
             shake = 8;
-            setBanner(`击败 ${victim.label}！`);
+            setBanner(t('kill', victim.label));
         },
-        onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? `尾巴已满，星果化作星尘 +${TUNING.fruitMaxBonus}` : `吃到星果 +${TUNING.fruitScore}`); },
-        onRespawn: (lives) => { sfx.play('bonus'); setBanner(`损失一条命，还剩 ${lives} 条！`); },
-        onHit: (victim) => { sfx.play('hit'); setBanner(`命中 ${victim.label}，长度 -1`); },
-        onWarn: () => { sfx.play('warn'); setBanner('⚠ 边框出现预警，NPC 即将落地！'); },
+        onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
+        onRespawn: (lives) => { sfx.play('bonus'); setBanner(t('loseLife', lives)); },
+        onHit: (victim) => { sfx.play('hit'); setBanner(t('hit', victim.label)); },
+        onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },
-        onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(`${e.label} 吃到星果，长度 +1`); },
-        onTailChase: (e) => { sfx.play('warn'); setBanner(`${e.label} 锁定玩家尾巴，${TUNING.tailChaseDuration} 秒追尾射击！`); },
+        onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(t('enemyFruit', e.label)); },
+        onTailChase: (e) => { sfx.play('warn'); setBanner(t('tailChase', e.label, TUNING.tailChaseDuration)); },
         onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
-        onVictory: () => { sfx.play('victory'); setBanner('清场完成！10 个 NPC 全部消灭！'); },
+        onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
     });
-    const restart = () => {
+    /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图。 */
+    const startLevel = (level) => {
+        app.level = Math.max(1, Math.min(LEVELS.length, level));
+        applyLevel(app.level);
         currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
         hud.mapName = currentTemplate.name;
@@ -5125,8 +5253,9 @@ function boot() {
         shake = 0;
         app.shake = 0;
         resultSaved = false;
-        setBanner(`新迷巢：${currentTemplate.name}`);
+        setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.level));
     };
+    const restart = () => { startLevel(app.level); }; // 重打本关（同难度）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
@@ -5134,12 +5263,12 @@ function boot() {
     const togglePause = () => {
         // 三态循环：开始 → 暂停 → 继续 →（结算后）开始
         if (app.game.phase !== 'playing') {
-            // 结算页：点中间按钮 = 重开（restart 自动开跑）
-            restart();
+            // 结算页中间按钮：胜利=下一关；失败=重打本关
+            if (app.game.phase === 'victory') app.nextLevel();
+            else restart();
             return;
         }
         if (!started) {
-            // 初始「开始」：开跑
             started = true;
             app.started = true;
             paused = false;
@@ -5151,7 +5280,13 @@ function boot() {
     };
     app.restart = restart;
     app.togglePause = togglePause;
-    app.nextMap = () => { restart(); }; // N 键：再随机一张新图
+    app.nextLevel = () => {
+        if (app.level >= LEVELS.length) startLevel(1); // 第5关通关 → 回第1关
+        else startLevel(app.level + 1);
+    };
+    app.nextMap = () => { startLevel(app.level); }; // N 键：再随机一张同关新图
+    // 初始：第 1 关，暂停等待「开始」
+    applyLevel(1);
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
     hud.mapName = currentTemplate.name;
     app.game = makeGame();
@@ -5186,26 +5321,46 @@ function boot() {
         if (key === ' ' || key === 'j')
             control.fire = false;
     });
-    surface.onPointerDown((x, y) => {
-        sfx.unlock();
-        if (nearPauseButton(x, y)) {
-            togglePause();
-            return;
+    /** 统一点击分发：语言按钮 → 结算页按钮 → 中央按钮 → 开火。 */
+    const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4;
+    // 结算页按钮命中区（与 drawOverlay 对齐）
+    const overlayCy = HUD_TOP + MAP_ROWS * CELL / 2;
+    const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
+    const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
+    const handleTap = (x, y) => {
+        if (nearLangButton(x, y)) {
+            setLang(LANG === 'zh' ? 'en' : 'zh');
+            refreshTip();
+            return true;
         }
         if (app.game.phase !== 'playing') {
-            restart();
-            return;
+            if (inAdButton(x, y) && app.game.phase !== 'victory') {
+                app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
+                return true;
+            }
+            // 结算页任意处 = 主按钮（下一关/再来一局）
+            app.togglePause();
+            return true;
+        }
+        if (nearPauseButton(x, y)) {
+            togglePause();
+            return true;
         }
         if (paused) {
             togglePause();
-            return;
+            return true;
         }
         if (y > VIEW_H - 128 && x > VIEW_W - 100) {
             app.game.shoot();
             control.fire = true;
             setTimeout(() => { control.fire = false; }, 100);
-            return;
+            return true;
         }
+        return false;
+    };
+    surface.onPointerDown((x, y) => {
+        sfx.unlock();
+        handleTap(x, y);
     });
     // 触屏：左下虚拟摇杆 / 左半屏滑动转向；右下开火；暂停键切换暂停；结算页点击重开
     let touchId = -1;
@@ -5214,23 +5369,8 @@ function boot() {
     const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 128;
     surface.onTouchStart((id, x, y) => {
         sfx.unlock();
-        if (nearPauseButton(x, y)) {
-            togglePause();
+        if (handleTap(x, y))
             return;
-        }
-        if (paused) {
-            togglePause();
-            return;
-        }
-        if (app.game.phase !== 'playing') {
-            restart();
-            return;
-        }
-        if (inFire(x, y)) {
-            app.game.shoot();
-            control.fire = true;
-            return;
-        }
         if (inJoystick(x, y) && control.joyId < 0) {
             control.joyId = id;
             control.joyX = 0;
@@ -5305,10 +5445,22 @@ function boot() {
         hud.kills = app.game.kills;
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
+        // 得分加命：跨关累计分每过阈值 +1 命（上限 lifeCap）
+        if (app.game.phase === 'playing') {
+            const scoreNow = totalScore + app.game.score;
+            while (scoreNow >= nextLifeAt) {
+                if (app.game.lives < TUNING.lifeCap) {
+                    app.game.lives += 1;
+                    setBanner(t('lifeBonus'));
+                }
+                nextLifeAt += TUNING.extraLifeScore;
+            }
+        }
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
         // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）
         if (app.game.phase !== 'playing' && !resultSaved) {
             resultSaved = true;
+            totalScore += app.game.score; // 跨关累计分（得分加命用）
             if (app.game.score > best) {
                 best = app.game.score;
                 saveString('maze-hunter-best', String(best));
@@ -5332,7 +5484,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, TUNING, speedForLength, loopify, createGame, createSfx, drawCreature };
+globalThis.__mazeTest = { Game, Maze, generateMaze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, I18N, t, setLang };
 
 })();
 
