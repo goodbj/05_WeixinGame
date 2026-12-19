@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>乘法格斗王 · 西部枪战</title>
+<style>
+/* ============ 全局:禁止滚动、选中,黑底 ============ */
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;
+  font-family:"Microsoft YaHei","PingFang SC","Heiti SC",sans-serif}
+
+/* ============ 舞台:固定 1280x720 内部坐标系,整体缩放/旋转适配 ============ */
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:center center;
+  background:#000;overflow:hidden}
+#cv{position:absolute;left:0;top:0;width:1280px;height:720px}
+
+/* ============ HUD 覆盖层(不拦截点击) ============ */
+#hud{position:absolute;inset:0;pointer-events:none}
+
+/* ---- 血条:深底 + 金描边 + 竖向刻度 + 流动高光 ---- */
+.hpwrap{position:absolute;top:22px;width:380px;height:32px;background:#1c0f06;
+  border:2px solid #d4a017;border-radius:8px;overflow:hidden;
+  box-shadow:0 0 12px rgba(212,160,23,.45),inset 0 2px 6px rgba(0,0,0,.8)}
+#hpPw{left:26px}
+#hpNw{right:26px}
+.hpfill{height:100%;width:100%;transition:width .35s ease;position:relative}
+#hpPf{background:linear-gradient(180deg,#ffd47e 0%,#f59a28 45%,#c96a10 100%)}
+#hpNf{background:linear-gradient(180deg,#ff8a72 0%,#d63426 45%,#8e1410 100%);margin-left:auto}
+.hpticks{position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 17px,rgba(0,0,0,.28) 17px 19px)}
+.hpwrap::after{content:"";position:absolute;top:0;left:-60%;width:45%;height:100%;
+  background:linear-gradient(105deg,transparent,rgba(255,255,255,.42),transparent);
+  animation:sheen 3.2s linear infinite}
+@keyframes sheen{0%{left:-60%}60%{left:120%}100%{left:120%}}
+.hpnum{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  color:#fff;font-size:19px;font-weight:900;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.9)}
+.hptag{position:absolute;top:58px;font-size:16px;font-weight:700;color:#ffdf9e;text-shadow:0 1px 3px #000}
+#tagP{left:28px}
+#tagN{right:28px}
+
+/* ---- 顶部关卡徽章 ---- */
+#badge{position:absolute;top:20px;left:50%;transform:translateX(-50%);
+  background:linear-gradient(180deg,#4a2c10,#2a1808);border:2px solid #d4a017;border-radius:20px;
+  padding:6px 26px;color:#ffd75e;font-size:21px;font-weight:900;letter-spacing:2px;
+  text-shadow:0 0 8px rgba(255,190,60,.7);box-shadow:0 2px 10px rgba(0,0,0,.6);white-space:nowrap}
+
+/* ---- 题目区与倒计时 ---- */
+#qwrap{position:absolute;top:84px;left:50%;transform:translateX(-50%);text-align:center}
+#question{font-size:52px;font-weight:900;color:#fff;letter-spacing:3px;white-space:nowrap;
+  text-shadow:0 3px 0 #5a3208,0 0 18px rgba(255,180,60,.55)}
+#question .ans{color:#5dff8a;text-shadow:0 0 14px rgba(80,255,140,.95),0 0 30px rgba(80,255,140,.6)}
+#tbarWrap{width:440px;height:14px;margin:10px auto 0;background:#1c0f06;border:2px solid #a87a12;
+  border-radius:8px;overflow:hidden}
+#tbar{height:100%;width:100%;background:linear-gradient(90deg,#ffd75e,#f59a28);border-radius:4px}
+#tbar.low{background:linear-gradient(90deg,#ff6a5e,#d61a10);box-shadow:0 0 10px rgba(255,60,40,.8)}
+#combo{margin-top:8px;font-size:30px;font-weight:900;color:#ffdf5e;opacity:0;transition:opacity .2s;
+  text-shadow:0 0 12px rgba(255,190,40,.9),0 2px 0 #7a3a00}
+#combo.show{opacity:1;animation:pop .3s ease}
+@keyframes pop{0%{transform:scale(1.6)}100%{transform:scale(1)}}
+
+/* ---- 底部操作提示 ---- */
+#tip{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);white-space:nowrap;
+  color:rgba(255,235,200,.85);font-size:18px;font-weight:700;text-shadow:0 1px 3px #000;letter-spacing:1px}
+
+/* ---- 音乐开关(右下角) ---- */
+#musicBtn{position:absolute;right:22px;bottom:18px;width:64px;height:64px;border-radius:50%;
+  border:2px solid #d4a017;background:rgba(40,22,8,.85);color:#ffd75e;font-size:28px;font-weight:900;
+  cursor:pointer;pointer-events:auto;box-shadow:0 0 10px rgba(212,160,23,.4)}
+#musicBtn.off{color:#7a6a4a;text-decoration:line-through}
+
+/* ============ 覆盖层:开场 / 胜利 / 失败 ============ */
+#overlay{position:absolute;inset:0;background:rgba(10,4,0,.72);display:flex;
+  align-items:center;justify-content:center;pointer-events:auto;z-index:10}
+#overlay.hide{display:none}
+#panel{text-align:center;padding:40px 70px;background:linear-gradient(180deg,rgba(58,32,10,.95),rgba(30,16,4,.95));
+  border:3px solid #d4a017;border-radius:22px;box-shadow:0 0 40px rgba(255,180,60,.35),inset 0 0 30px rgba(0,0,0,.6);
+  max-width:900px}
+#ovTitle{font-size:76px;font-weight:900;letter-spacing:6px;color:#ffd75e;
+  text-shadow:0 0 20px rgba(255,190,60,.9),0 0 60px rgba(255,150,30,.5),0 4px 0 #6a3a08}
+#ovSub{margin-top:18px;font-size:26px;font-weight:700;color:#ffe9c0;line-height:1.7;text-shadow:0 1px 3px #000}
+#ovBtn{margin-top:34px;padding:16px 60px;font-size:32px;font-weight:900;letter-spacing:3px;color:#3a1e04;
+  background:linear-gradient(180deg,#ffe08a,#e89a20);border:3px solid #8a5a10;border-radius:16px;cursor:pointer;
+  box-shadow:0 4px 0 #6a3a08,0 0 24px rgba(255,190,60,.5);font-family:inherit}
+#ovBtn:active{transform:translateY(3px);box-shadow:0 1px 0 #6a3a08}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1280" height="720"></canvas>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hpwrap" id="hpPw"><div class="hpfill" id="hpPf"></div><div class="hpticks"></div><div class="hpnum" id="hpPn">100</div></div>
+    <div class="hpwrap" id="hpNw"><div class="hpfill" id="hpNf"></div><div class="hpticks"></div><div class="hpnum" id="hpNn">100</div></div>
+    <div class="hptag" id="tagP">🤠 小牛仔</div>
+    <div class="hptag" id="tagN">赏金猎人 👿</div>
+    <div id="badge">第 1 关 · 清晨</div>
+    <div id="qwrap">
+      <div id="question">3 × 4 = ?</div>
+      <div id="tbarWrap"><div id="tbar"></div></div>
+      <div id="combo">连击 ×2 伤害提升!</div>
+    </div>
+    <div id="tip">点击正确答案的数字牌,拔枪击败赏金猎人!</div>
+    <button id="musicBtn">♪</button>
+  </div>
+
+  <!-- 覆盖层 -->
+  <div id="overlay">
+    <div id="panel">
+      <div id="ovTitle">乘法格斗王</div>
+      <div id="ovSub">西 部 枪 战<br>算对乘法题,在数字雨中点出答案,<br>拔枪击倒对面的赏金猎人!</div>
+      <button id="ovBtn">开始游戏</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+ * 乘法格斗王 · 西部枪战 —— 单文件实现
+ * 全部画面 / 音效 / 音乐均由代码现场生成,零外部资源。
+ * ===================================================================== */
+
+/* ---------------- 常量与关卡表(调难度改这里) ---------------- */
+const W = 1280, H = 720;                 // 舞台固定坐标系
+const HP_MAX = 100;                      // 双方血量
+const DMG_BASE = 16, DMG_COMBO = 5, DMG_CAP = 36;  // 答对伤害与连击加成
+const DMG_PLAYER_HIT = 20;               // 玩家中弹伤害
+const REVEAL_HOLD = 1.6;                 // 揭示正确答案停留秒数
+const FALL_ANIM = 1.2;                   // 倒地动画秒数
+
+/* 关卡表:乘数范围 / 方块数 / 下落速度系数 / 答题限时 */
+const LEVELS = [
+  {name:"清晨",   lo:1, hi:3, count:3, speed:0.75, time:7.0},
+  {name:"正午",   lo:1, hi:5, count:4, speed:0.90, time:6.5},
+  {name:"午后",   lo:2, hi:6, count:5, speed:1.05, time:6.0},
+  {name:"傍晚",   lo:2, hi:7, count:6, speed:1.20, time:5.6},
+  {name:"夜晚",   lo:3, hi:8, count:7, speed:1.35, time:5.2},
+  {name:"午夜",   lo:3, hi:9, count:8, speed:1.55, time:4.8},
+  {name:"黎明决战",lo:4, hi:9, count:9, speed:1.75, time:4.4},
+];
+
+/* 七套时段主题:天空渐变 / 星星 / 日月 / 山 / 地面 */
+const THEMES = [
+  {sky:["#1a1033","#5e2a5e","#c85a6a","#ffcf9a"], stars:60,  cel:{type:"sun", x:980,y:500,r:46,c:"#ffd9a0",g:"rgba(255,170,110,.4)"}, mtnFar:"#4a2a5a", mtnNear:"#33193f", ground:["#b06a48","#6e3a2c"], glow:"rgba(255,170,110,.22)", cactus:"#3a2438"},
+  {sky:["#1e5fc0","#4a8de0","#8cc4f4","#ffefc0"], stars:0,   cel:{type:"sun", x:640,y:120,r:52,c:"#fffbe0",g:"rgba(255,250,200,.5)"}, mtnFar:"#5a7aa8", mtnNear:"#3d5678", ground:["#e0b070","#b07840"], glow:"rgba(255,240,190,.25)", cactus:"#2e4a2a"},
+  {sky:["#a86a28","#d99a3e","#f0c46a","#ffe9b0"], stars:0,   cel:{type:"sun", x:300,y:250,r:48,c:"#fff0b0",g:"rgba(255,220,130,.45)"}, mtnFar:"#8a5a30", mtnNear:"#6a3f20", ground:["#d9a058","#a06830"], glow:"rgba(255,210,120,.25)", cactus:"#3a4a20"},
+  {sky:["#3a1030","#8a1e3a","#e04a2a","#ffb050"], stars:14,  cel:{type:"sun", x:340,y:540,r:72,c:"#ff6a3a",g:"rgba(255,90,40,.5)"},  mtnFar:"#5a1830", mtnNear:"#3a0e22", ground:["#9a5038","#5e2c20"], glow:"rgba(255,110,50,.3)", cactus:"#2a1420"},
+  {sky:["#050a2a","#0c1a4a","#16306a","#2a4a8a"], stars:140, cel:{type:"moon",x:900,y:140,r:40,c:"#e8f0ff",g:"rgba(190,210,255,.4)"},mtnFar:"#101c40", mtnNear:"#0a1230", ground:["#4a3a50","#2a2038"], glow:"rgba(150,170,255,.18)", cactus:"#0e1830"},
+  {sky:["#02040f","#060c26","#0c1638","#16264e"], stars:180, cel:{type:"moon",x:400,y:110,r:44,c:"#dfe8ff",g:"rgba(170,190,255,.35)"},mtnFar:"#080e26", mtnNear:"#050918", ground:["#332a40","#1a1428"], glow:"rgba(130,150,230,.14)", cactus:"#080e1e"},
+  {sky:["#3a0e2e","#a02a3a","#f07a30","#ffd060"], stars:26,  cel:{type:"sun", x:640,y:580,r:86,c:"#ffdf80",g:"rgba(255,190,80,.55)"},mtnFar:"#6a2030", mtnNear:"#42121e", ground:["#c07040","#7a3c24"], glow:"rgba(255,170,70,.32)", cactus:"#301820"},
+];
+
+/* ---------------- DOM 引用 ---------------- */
+const stage=document.getElementById("stage"), cv=document.getElementById("cv"), ctx=cv.getContext("2d");
+const hpPf=document.getElementById("hpPf"), hpNf=document.getElementById("hpNf");
+const hpPn=document.getElementById("hpPn"), hpNn=document.getElementById("hpNn");
+const badge=document.getElementById("badge"), questionEl=document.getElementById("question");
+const tbar=document.getElementById("tbar"), comboEl=document.getElementById("combo");
+const overlay=document.getElementById("overlay"), ovTitle=document.getElementById("ovTitle");
+const ovSub=document.getElementById("ovSub"), ovBtn=document.getElementById("ovBtn");
+const musicBtn=document.getElementById("musicBtn");
+
+/* ---------------- 屏幕适配:按宽高比判断横竖屏(不读方向接口) ---------------- */
+let portrait=false, stageScale=1;
+function resize(){
+  const ww=window.innerWidth, wh=window.innerHeight;
+  portrait = wh > ww;                       // 只看宽高比例
+  if(portrait){
+    /* 竖屏:整体旋转 90° 后 cover 铺满,不挤压不黑边 */
+    stageScale = Math.max(wh / W, ww / H);
+    stage.style.transform = "translate(-50%,-50%) rotate(90deg) scale("+stageScale+")";
+  }else{
+    stageScale = Math.max(ww / W, wh / H);  // 横屏:等比放大铺满居中
+    stage.style.transform = "translate(-50%,-50%) scale("+stageScale+")";
+  }
+}
+window.addEventListener("resize",resize);
+window.addEventListener("orientationchange",()=>setTimeout(resize,80));
+resize();
+
+/* 屏幕坐标 → 舞台坐标(与上面变换互逆) */
+function toStage(e){
+  const dx=e.clientX-window.innerWidth/2, dy=e.clientY-window.innerHeight/2;
+  if(portrait) return {x: W/2 + dy/stageScale, y: H/2 - dx/stageScale};
+  return {x: W/2 + dx/stageScale, y: H/2 + dy/stageScale};
+}
+
+/* =====================================================================
+ * 音频:WebAudio 现场合成(枪声/命中/受击/滴答/号角/低音/叮咚 + 口哨BGM)
+ * ===================================================================== */
+let AC=null, master=null, noiseBuf=null;
+let musicOn=true, bgmTimer=null, bgmIdx=0, bgmNext=0, bgmBeat=0;
+const BEAT=0.62; // 口哨曲节奏(秒/拍)
+
+function ensureAudio(){
+  if(!AC){
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    master=AC.createGain(); master.gain.value=0.8; master.connect(AC.destination);
+    /* 噪声缓冲(枪声爆裂用) */
+    noiseBuf=AC.createBuffer(1,Math.floor(AC.sampleRate*0.5),AC.sampleRate);
+    const d=noiseBuf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  }
+  if(AC.state==="suspended") AC.resume();
+}
+function env(g,t,a,peak,dec){ g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(peak,t+a); g.gain.exponentialRampToValueAtTime(0.0001,t+a+dec); }
+function osc(type,f,t0,dur,peak,dest){
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t0);
+  env(g,t0,0.008,peak,dur); o.connect(g);g.connect(dest||master);
+  o.start(t0);o.stop(t0+dur+0.1); return o;
+}
+function noise(t0,dur,peak,fLP){
+  const s=AC.createBufferSource();s.buffer=noiseBuf;
+  const f=AC.createBiquadFilter();f.type="lowpass";f.frequency.value=fLP||3000;
+  const g=AC.createGain();env(g,t0,0.005,peak,dur);
+  s.connect(f);f.connect(g);g.connect(master);s.start(t0);s.stop(t0+dur+0.1);
+}
+/* 枪声:低频轰鸣 + 噪声爆裂 */
+function sfxGun(){ if(!AC)return; const t=AC.currentTime;
+  noise(t,0.16,0.7,4200); osc("sine",90,t,0.22,0.8); osc("sine",55,t,0.3,0.6);
+}
+function sfxHit(){ if(!AC)return; const t=AC.currentTime; noise(t,0.09,0.4,2000); osc("triangle",220,t,0.12,0.4); }
+/* 受击:低沉闷哼 */
+function sfxHurt(){ if(!AC)return; const t=AC.currentTime;
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type="sawtooth";o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(60,t+0.3);
+  env(g,t,0.01,0.35,0.3); o.connect(g);g.connect(master);o.start(t);o.stop(t+0.45);
+  noise(t,0.12,0.3,900);
+}
+function sfxTick(){ if(!AC)return; osc("square",1250,AC.currentTime,0.05,0.16); }
+/* 胜利号角 */
+function sfxWin(){ if(!AC)return; const t=AC.currentTime;
+  [62,66,69,74].forEach((m,i)=>{ const f=440*Math.pow(2,(m-69)/12);
+    osc("square",f,t+i*0.14,0.32,0.14); osc("sine",f,t+i*0.14,0.32,0.2); });
+}
+/* 失败低音 */
+function sfxLose(){ if(!AC)return; const t=AC.currentTime;
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type="sawtooth";o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(55,t+1.1);
+  env(g,t,0.02,0.3,1.15); const f=AC.createBiquadFilter();f.type="lowpass";f.frequency.value=700;
+  o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+1.3);
+}
+/* 揭示答案:轻柔叮咚 */
+function sfxChime(){ if(!AC)return; const t=AC.currentTime;
+  osc("sine",880,t,0.4,0.22); osc("sine",1318.5,t+0.18,0.55,0.18);
+}
+
+/* ---- 西部口哨 BGM:正弦打底 + 高八度轻叠 + 颤音 + 气声起音,四拍拨弦托底 ---- */
+const MEL=[[74,2],[78,1],[76,1],[74,2],[71,2],[69,1],[71,1],[74,3],[0,1],
+           [76,2],[78,1],[81,1],[78,2],[76,1],[74,1],[71,2],[69,2],[0,2],
+           [74,1],[76,1],[78,2],[81,2],[78,1],[76,1],[74,2],[71,1],[69,1],[74,4]];
+const BASSLINE=[38,43,45,43];
+function whistle(f,t,dur){
+  const o1=AC.createOscillator(),o2=AC.createOscillator(),g=AC.createGain(),g2=AC.createGain();
+  const lfo=AC.createOscillator(),lg=AC.createGain();
+  o1.type="sine";o1.frequency.value=f; o2.type="sine";o2.frequency.value=f*2; g2.gain.value=0.22;
+  lfo.type="sine";lfo.frequency.value=5.2; lg.gain.value=f*0.008;   // 缓慢音高颤动
+  lfo.connect(lg);lg.connect(o1.frequency);lg.connect(o2.frequency);
+  o1.connect(g);o2.connect(g2);g2.connect(g);
+  const pk=0.13;
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.linearRampToValueAtTime(pk*0.5,t+0.02);          // 起音带一丝气声
+  g.gain.linearRampToValueAtTime(pk,t+0.09);
+  g.gain.setValueAtTime(pk,t+Math.max(0.1,dur-0.12));
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur+0.08);
+  g.connect(master);
+  [o1,o2,lfo].forEach(o=>{o.start(t);o.stop(t+dur+0.15);});
+}
+function pluck(f,t){
+  const o=AC.createOscillator(),g=AC.createGain(),f2=AC.createBiquadFilter();
+  o.type="triangle";o.frequency.value=f; f2.type="lowpass";f2.frequency.value=520;
+  g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.2,t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.5);
+  o.connect(f2);f2.connect(g);g.connect(master);o.start(t);o.stop(t+0.6);
+}
+function bgmSchedule(){
+  if(!AC||!musicOn) return;
+  while(bgmNext < AC.currentTime + 0.6){
+    const m=MEL[bgmIdx%MEL.length][0], b=MEL[bgmIdx%MEL.length][1], dur=b*BEAT;
+    if(m>0) whistle(440*Math.pow(2,(m-69)/12), bgmNext, dur);
+    if(bgmBeat%4===0) pluck(440*Math.pow(2,(BASSLINE[(bgmBeat/4)%BASSLINE.length]-69)/12), bgmNext);
+    bgmNext+=dur; bgmBeat+=b; bgmIdx++;
+  }
+}
+function startBGM(){ if(!AC||!musicOn)return; stopBGM();
+  bgmNext=AC.currentTime+0.1; bgmIdx=0; bgmBeat=0;
+  bgmTimer=setInterval(bgmSchedule,150); bgmSchedule();
+}
+function stopBGM(){ if(bgmTimer){clearInterval(bgmTimer);bgmTimer=null;} }
+musicBtn.addEventListener("click",()=>{
+  musicOn=!musicOn; musicBtn.classList.toggle("off",!musicOn);
+  if(musicOn){ ensureAudio(); startBGM(); } else stopBGM();
+});
+
+/* =====================================================================
+ * 游戏状态
+ * ===================================================================== */
+const G={
+  state:"start",        // start | playing | success | reveal | down | result
+  level:0,              // 当前关卡下标
+  hpP:HP_MAX, hpN:HP_MAX,
+  combo:0,
+  a:0,b:0,answer:0,
+  blocks:[],            // 数字方块
+  timeLeft:0, lastTick:99,
+  roundToken:0,         // 防止重开局后旧定时器生效
+  shakeT:0, shakeMag:0, // 屏幕震动
+  flashA:0, flashC:"#fff",
+  downWho:null, downT:0,
+  reveal:null,          // 揭示答案动画数据
+  stars:[], tGlobal:0,
+};
+/* 角色动画状态 */
+const P={pose:"idle",poseT:0,recoil:0};   // 玩家
+const N={pose:"idle",poseT:0,recoil:0};   // NPC
+const PX=175, NX=1105, FOOTY=640;         // 角色脚底锚点
+
+let particles=[];   // 粒子(命中飞溅/打碎碎屑)
+
+/* ---------------- 关卡与回合 ---------------- */
+function lvl(){ return LEVELS[G.level]; }
+function rnd(a,b){ return a+Math.floor(Math.random()*(b-a+1)); }
+
+function makeStars(){
+  G.stars=[];
+  const n=THEMES[G.level].stars;
+  for(let i=0;i<n;i++) G.stars.push({x:Math.random()*W,y:Math.random()*420,r:Math.random()*1.6+0.6,p:Math.random()*6.28,s:1+Math.random()*2});
+}
+
+function setBadge(){ badge.textContent="第 "+(G.level+1)+" 关 · "+lvl().name; }
+
+function startRound(){
+  const L=lvl();
+  G.a=rnd(L.lo,L.hi); G.b=rnd(L.lo,L.hi); G.answer=G.a*G.b;
+  /* 干扰项:一半取答案附近±5,一半全表随机;去重、限 1~81、洗牌 */
+  const set=new Set([G.answer]);
+  let guard=0;
+  while(set.size<L.count&&guard++<500){
+    let v;
+    if(set.size<=Math.ceil(L.count/2)){ v=G.answer+rnd(-5,5); } else { v=rnd(1,81); }
+    if(v>=1&&v<=81) set.add(v);
+  }
+  while(set.size<L.count){ let v=rnd(1,81); if(!set.has(v)) set.add(v); }
+  const vals=[...set].sort(()=>Math.random()-0.5);
+  /* 方块布局:只在两角色之间的中央区域;少则松、多则紧凑网格
+     同排同速下落且行列间距大于方块尺寸,天然保证互不重叠 */
+  const count=L.count, rows=count<=3?1:(count<=6?2:3), cols=Math.ceil(count/rows);
+  const cellW=rows===1?175:106, cellH=110, BW=80;
+  G.blocks=[];
+  for(let i=0;i<count;i++){
+    const r=Math.floor(i/cols), c=i%cols;
+    const inRow=Math.min(cols,count-r*cols);
+    const x=W/2+(c-(inRow-1)/2)*cellW + (rows===1?0:rnd(-7,7));
+    const y=-90-r*cellH;
+    G.blocks.push({x,y,w:BW,h:BW,v:vals[i],isAns:vals[i]===G.answer,
+      state:"fall",alpha:1,scale:1,flash:0,shatterT:-1});
+  }
+  G.timeLeft=L.time; G.lastTick=99;
+  questionEl.innerHTML=G.a+" × "+G.b+" = ?";
+  tbar.style.width="100%"; tbar.classList.remove("low");
+  G.state="playing";
+}
+
+function nextRound(delay){
+  const tk=G.roundToken;
+  setTimeout(()=>{ if(tk===G.roundToken && G.state!=="down" && G.state!=="result") startRound(); },delay*1000);
+}
+
+function newGame(levelIdx){
+  G.roundToken++;
+  G.level=levelIdx; G.hpP=HP_MAX; G.hpN=HP_MAX; G.combo=0;
+  G.downWho=null; G.downT=0; G.reveal=null; particles=[];
+  P.pose="idle";P.recoil=0; N.pose="idle";N.recoil=0;
+  updateHP(); setBadge(); makeStars();
+  comboEl.classList.remove("show");
+  overlay.classList.add("hide");
+  startRound();
+  if(musicOn) startBGM();
+}
+
+function updateHP(){
+  hpPf.style.width=(G.hpP/HP_MAX*100)+"%";
+  hpNf.style.width=(G.hpN/HP_MAX*100)+"%";
+  hpPn.textContent=Math.max(0,G.hpP);
+  hpNn.textContent=Math.max(0,G.hpN);
+}
+
+/* ---------------- 特效工具 ---------------- */
+function shake(mag,dur){ G.shakeMag=mag; G.shakeT=dur; }
+function flash(color,a){ G.flashC=color; G.flashA=a; }
+function burst(x,y,colors,n,spd){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2, s=spd*(0.5+Math.random()*0.8);
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-80,g:420,
+      life:0.6+Math.random()*0.5,t:0,size:4+Math.random()*5,
+      c:colors[rnd(0,colors.length-1)],rot:Math.random()*6.28,vr:(Math.random()-0.5)*12});
+  }
+}
+const GOLD=["#ffd75e","#ffed9e","#f5a623","#fff6d0","#e8930c"];
+const REDP=["#ff5e4a","#ff9a7a","#d61a10","#ffb0a0","#8e1410"];
+const DEBRIS=["#ffd75e","#ff8c42","#ff5e5e","#7ee081","#6ec6ff","#e0a3ff","#ffffff","#ffb84d"];
+
+/* ---------------- 答对 ---------------- */
+function onCorrect(blk){
+  G.state="success";
+  sfxGun(); sfxHit();
+  P.pose="shoot"; P.poseT=0.45;
+  blk.state="shatter"; blk.shatterT=0;
+  /* 其余方块快速淡出 */
+  G.blocks.forEach(b=>{ if(b!==blk) b.state="fade"; });
+  /* 连击与伤害 */
+  G.combo++;
+  const dmg=Math.min(DMG_CAP, DMG_BASE+(G.combo-1)*DMG_COMBO);
+  G.hpN=Math.max(0,G.hpN-dmg); updateHP();
+  if(G.combo>=2){ comboEl.textContent="连击 ×"+G.combo+"  伤害提升!";
+    comboEl.classList.remove("show"); void comboEl.offsetWidth; comboEl.classList.add("show"); }
+  /* NPC 中弹演出:后退一格、金色粒子、震动、白闪 */
+  N.pose="hurt"; N.poseT=0.45; N.recoil=52;
+  burst(NX,FOOTY-95,GOLD,16,260);
+  shake(11,0.32); flash("#ffffff",0.55);
+  if(G.hpN<=0){ loseRound("npc"); }
+  else nextRound(0.85);
+}
+
+/* ---------------- 答错 / 超时 ---------------- */
+function onWrong(blk){
+  if(blk){ blk.flash=0.35; }
+  G.state="success";
+  sfxGun(); sfxHurt();
+  N.pose="shoot"; N.poseT=0.45;
+  G.combo=0; comboEl.classList.remove("show");
+  G.hpP=Math.max(0,G.hpP-DMG_PLAYER_HIT); updateHP();
+  /* 玩家中弹演出:后退、红色粒子、震动、红闪 */
+  P.pose="hurt"; P.poseT=0.45; P.recoil=52;
+  burst(PX,FOOTY-95,REDP,16,260);
+  shake(11,0.32); flash("#ff2a1a",0.5);
+  if(G.hpP<=0){ loseRound("player"); }
+  else startReveal();
+}
+
+function onTimeout(){ onWrong(null); }
+
+/* ---------------- 揭示正确答案(核心教学环节) ---------------- */
+function startReveal(){
+  G.state="reveal";
+  const blk=G.blocks.find(b=>b.isAns);
+  const others=G.blocks.filter(b=>b!==blk);
+  G.reveal={t:0,blk,ox:blk.x,oy:blk.y,tx:W/2,ty:330,others};
+  /* 题目区显示完整算式,答案亮绿发光 */
+  questionEl.innerHTML=G.a+" × "+G.b+" = <span class='ans'>"+G.answer+"</span>";
+  sfxChime();
+  const tk=G.roundToken;
+  setTimeout(()=>{ if(tk===G.roundToken && G.state==="reveal") startRound(); },
+    (0.35+REVEAL_HOLD)*1000);
+}
+
+/* ---------------- 倒地与结算 ---------------- */
+function loseRound(who){
+  G.state="down"; G.downWho=who; G.downT=0;
+  const tk=G.roundToken;
+  setTimeout(()=>{ if(tk===G.roundToken) showResult(who==="player"?"lose":"win"); },FALL_ANIM*1000);
+}
+function showResult(kind){
+  G.state="result";
+  overlay.classList.remove("hide");
+  if(kind==="lose"){
+    sfxLose();
+    ovTitle.textContent="决斗失败";
+    ovSub.innerHTML="赏金猎人笑到了最后……<br>再试一次,记住那道乘法题!";
+    ovBtn.textContent="重新挑战本关";
+    ovBtn.onclick=()=>newGame(G.level);
+  }else if(G.level>=LEVELS.length-1){
+    sfxWin();
+    ovTitle.textContent="全部通关!";
+    ovSub.innerHTML="七关赏金猎人全部击倒!<br>你就是传说中的乘法格斗王 🤠";
+    ovBtn.textContent="重新开始";
+    ovBtn.onclick=()=>newGame(0);
+  }else{
+    sfxWin();
+    const nx=LEVELS[G.level+1], cur=lvl();
+    ovTitle.textContent="决斗胜利";
+    ovSub.innerHTML="下一关 · 第 "+(G.level+2)+" 关【"+nx.name+"】<br>"+
+      "乘数范围 "+nx.lo+"~"+nx.hi+"("+cur.lo+"~"+cur.hi+" 变宽)<br>"+
+      "方块 "+cur.count+"→"+nx.count+" 个,下落更快,限时 "+cur.time+"→"+nx.time+" 秒";
+    ovBtn.textContent="进入下一关";
+    ovBtn.onclick=()=>newGame(G.level+1);
+  }
+}
+
+/* ---------------- 输入:点击方块 ---------------- */
+cv.addEventListener("pointerdown",e=>{
+  if(G.state!=="playing") return;
+  const p=toStage(e);
+  for(let i=G.blocks.length-1;i>=0;i--){
+    const b=G.blocks[i];
+    if(b.state!=="fall") continue;
+    if(p.x>=b.x-b.w/2&&p.x<=b.x+b.w/2&&p.y>=b.y-b.h/2&&p.y<=b.y+b.h/2){
+      if(b.isAns) onCorrect(b); else onWrong(b);
+      return;
+    }
+  }
+});
+
+/* 开场按钮 */
+ovBtn.onclick=()=>{ ensureAudio(); newGame(0); };
+
+/* =====================================================================
+ * 像素牛仔绘制(脚底锚点,部位无缝拼接,受击后退/倒地旋转自然)
+ * ===================================================================== */
+function drawCowboy(g,who,t){
+  const st=who==="P"?P:N;
+  const facing=who==="P"?1:-1;                 // 玩家朝右,NPC 朝左
+  const x=(who==="P"?PX:NX)-facing*st.recoil;  // 受击后退(沿背向)
+  const pal=who==="P"
+    ? {hat:"#5b3a1e",band:"#3a2410",shirt:"#e8a33d",vest:"#7a4a21",pants:"#4a3020",boot:"#33200f",skin:"#e6b489",scarf:"#d63426",gun:"#2a2a30"}
+    : {hat:"#33222a",band:"#1e1218",shirt:"#c03434",vest:"#4a2626",pants:"#33222a",boot:"#241418",skin:"#d9a878",scarf:"#2a2a30",gun:"#2a2a30"};
+
+  g.save();
+  /* 倒地:绕脚底旋转 90° 躺平(演完才弹结算) */
+  let ang=0;
+  if(G.state==="down"&&G.downWho===(who==="P"?"player":"npc")){
+    const k=Math.min(1,G.downT/FALL_ANIM), e=k*k; // 加速倒地
+    ang=e*(Math.PI/2);
+  }
+  g.translate(x,FOOTY);
+  g.rotate(ang*-facing);   // 向后倒
+  g.scale(facing,1);
+
+  /* 影子 */
+  g.fillStyle="rgba(0,0,0,.3)";
+  g.beginPath(); g.ellipse(0,4,34,8,0,0,6.29); g.fill();
+
+  const R=(px,py,w,h,c)=>{ g.fillStyle=c; g.fillRect(px,py,w,h); };
+  /* 靴子 + 马刺 */
+  R(-20,-16,18,16,pal.boot); R(2,-16,18,16,pal.boot);
+  g.fillStyle="#d4a017"; g.beginPath(); g.arc(-22,-8,3.5,0,6.29); g.arc(22,-8,3.5,0,6.29); g.fill();
+  /* 腿 */
+  R(-18,-62,14,50,pal.pants); R(4,-62,14,50,pal.pants);
+  /* 腰带 + 皮带扣 */
+  R(-22,-70,44,10,"#54341a"); R(-5,-70,10,10,"#e8b830");
+  /* 躯干:衬衫 + 马甲(左右两片) */
+  R(-22,-112,44,46,pal.shirt);
+  R(-22,-112,13,44,pal.vest); R(9,-112,13,44,pal.vest);
+  /* 领巾 */
+  R(-14,-120,28,11,pal.scarf);
+  /* 头 */
+  R(-14,-148,28,30,pal.skin);
+  R(6,-138,4,4,"#241408");                       // 眼睛(朝向前方)
+  /* 帽子:帽冠 + 帽檐 + 帽带,严丝合缝 */
+  R(-26,-152,52,7,pal.hat);
+  R(-16,-170,32,20,pal.hat);
+  R(-16,-154,32,5,pal.band);
+
+  /* 手臂与枪:三种姿态 */
+  if(st.pose==="shoot"){
+    /* 拔枪前伸 + 枪口火光 */
+    R(16,-104,10,34,pal.shirt);            // 上臂
+    R(20,-100,34,10,pal.skin);             // 前臂(前伸)
+    R(52,-102,20,12,pal.gun);              // 枪
+    R(56,-92,7,10,pal.gun);                // 握把
+    const fl=0.6+Math.random()*0.4;        // 枪口火光闪动
+    g.save(); g.translate(78,-96);
+    g.fillStyle="rgba(255,215,90,"+fl+")";
+    g.beginPath();
+    for(let i=0;i<8;i++){ const r=i%2?6:15, a=i*Math.PI/4;
+      g.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+    g.closePath(); g.fill();
+    g.fillStyle="#fff"; g.beginPath(); g.arc(0,0,5,0,6.29); g.fill();
+    g.restore();
+    /* 后臂收在腰间 */
+    R(-28,-108,10,36,pal.shirt);
+  }else if(st.pose==="hurt"){
+    /* 短臂后缩 */
+    R(-30,-104,10,32,pal.shirt);
+    R(16,-108,10,30,pal.shirt);
+  }else{
+    /* 待机:双臂垂侧,腰间别枪套 */
+    R(-28,-108,10,38,pal.shirt);
+    R(18,-108,10,34,pal.shirt);
+    R(18,-74,13,26,"#4a2c14");             // 枪套
+    R(22,-78,6,8,pal.gun);                 // 枪柄微露
+  }
+  g.restore();
+}
+
+/* =====================================================================
+ * 背景绘制:天空/星空/日月/双层山峦/沙漠地面/仙人掌岩石/柔光
+ * ===================================================================== */
+function drawBG(t){
+  const th=THEMES[G.level];
+  /* 天空渐变 */
+  const sk=ctx.createLinearGradient(0,0,0,560);
+  th.sky.forEach((c,i)=>sk.addColorStop(i/(th.sky.length-1),c));
+  ctx.fillStyle=sk; ctx.fillRect(0,0,W,560);
+  /* 星星闪烁 */
+  for(const s of G.stars){
+    ctx.globalAlpha=0.35+0.65*Math.abs(Math.sin(t*s.s+s.p));
+    ctx.fillStyle="#fff";
+    ctx.fillRect(s.x,s.y,s.r,s.r);
+  }
+  ctx.globalAlpha=1;
+  /* 太阳/月亮 + 光晕 */
+  const c=th.cel;
+  const gr=ctx.createRadialGradient(c.x,c.y,c.r*0.3,c.x,c.y,c.r*4);
+  gr.addColorStop(0,c.g); gr.addColorStop(1,"rgba(0,0,0,0)");
+  ctx.fillStyle=gr; ctx.fillRect(c.x-c.r*4,c.y-c.r*4,c.r*8,c.r*8);
+  ctx.fillStyle=c.c; ctx.beginPath(); ctx.arc(c.x,c.y,c.r,0,6.29); ctx.fill();
+  if(c.type==="moon"){ ctx.fillStyle=th.sky[1]; ctx.beginPath(); ctx.arc(c.x+c.r*0.4,c.y-c.r*0.15,c.r*0.85,0,6.29); ctx.fill(); }
+  /* 远山 / 近山剪影 */
+  ctx.fillStyle=th.mtnFar;
+  ctx.beginPath(); ctx.moveTo(0,560);
+  const far=[[0,470],[140,380],[260,450],[420,340],[560,460],[720,370],[880,460],[1020,390],[1160,460],[1280,420]];
+  far.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.lineTo(W,560); ctx.closePath(); ctx.fill();
+  ctx.fillStyle=th.mtnNear;
+  ctx.beginPath(); ctx.moveTo(0,560);
+  const near=[[0,520],[180,450],[340,520],[520,440],[700,525],[860,460],[1040,530],[1200,470],[1280,520]];
+  near.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.lineTo(W,560); ctx.closePath(); ctx.fill();
+  /* 沙漠地面 */
+  const gd=ctx.createLinearGradient(0,556,0,H);
+  gd.addColorStop(0,th.ground[0]); gd.addColorStop(1,th.ground[1]);
+  ctx.fillStyle=gd; ctx.fillRect(0,556,W,H-556);
+  /* 沙纹 */
+  ctx.strokeStyle="rgba(0,0,0,.14)"; ctx.lineWidth=3;
+  for(let i=0;i<6;i++){
+    ctx.beginPath();
+    const y=585+i*24;
+    ctx.moveTo(0,y);
+    for(let x=0;x<=W;x+=64) ctx.lineTo(x,y+Math.sin(x*0.02+i*2)*4);
+    ctx.stroke();
+  }
+  /* 仙人掌与岩石(剪影感) */
+  ctx.fillStyle=th.cactus;
+  const cac=(x,s)=>{ ctx.fillRect(x-6*s,556-52*s,12*s,52*s);
+    ctx.fillRect(x-24*s,556-42*s,18*s,8*s); ctx.fillRect(x-24*s,556-42*s,8*s,20*s);
+    ctx.fillRect(x+6*s,556-34*s,18*s,8*s); ctx.fillRect(x+16*s,556-34*s,8*s,16*s); };
+  cac(90,1.1); cac(1210,0.9); cac(660,0.7);
+  ctx.fillStyle=th.mtnNear;
+  ctx.beginPath(); ctx.ellipse(300,690,52,20,0,0,6.29); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(950,700,70,24,0,0,6.29); ctx.fill();
+  /* 地面柔光 */
+  const gl=ctx.createLinearGradient(0,540,0,660);
+  gl.addColorStop(0,th.glow); gl.addColorStop(1,"rgba(0,0,0,0)");
+  ctx.fillStyle=gl; ctx.fillRect(0,540,W,120);
+}
+
+/* =====================================================================
+ * 方块绘制与更新
+ * ===================================================================== */
+function rr(g,x,y,w,h,r){ g.beginPath();
+  g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r);
+  g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+
+function drawBlock(b,t){
+  const revealing=G.reveal&&G.reveal.blk===b;
+  ctx.save();
+  ctx.translate(b.x,b.y);
+  let sc=b.scale;
+  if(revealing) sc*=1+0.08*Math.sin(G.reveal.t*9);       // 心跳般脉动
+  ctx.scale(sc,sc);
+  ctx.globalAlpha=Math.max(0,b.alpha);
+  /* 底色:正确牌与干扰牌仅轻微不同,需要动脑分辨 */
+  let c1,c2,border;
+  if(revealing){ c1="#4be26a"; c2="#1f9e3e"; border="#8dffb0"; }
+  else if(b.isAns){ c1="#9a6a33"; c2="#7a4e22"; border="#ffca7a"; }
+  else { c1="#8a5c2c"; c2="#6e4620"; border="#e8b06a"; }
+  const grd=ctx.createLinearGradient(0,-b.h/2,0,b.h/2);
+  grd.addColorStop(0,c1); grd.addColorStop(1,c2);
+  ctx.shadowColor=revealing?"rgba(90,255,140,.9)":"rgba(255,190,90,.55)";
+  ctx.shadowBlur=revealing?26:12;
+  ctx.fillStyle=grd; rr(ctx,-b.w/2,-b.h/2,b.w,b.h,13); ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.lineWidth=3; ctx.strokeStyle=border; ctx.stroke();
+  /* 揭示态:干扰牌褪成灰白 */
+  if(G.reveal&&!revealing){
+    ctx.fillStyle="rgba(200,200,200,.45)"; rr(ctx,-b.w/2,-b.h/2,b.w,b.h,13); ctx.fill();
+  }
+  /* 答错红闪 */
+  if(b.flash>0){ ctx.fillStyle="rgba(255,60,50,"+Math.min(1,b.flash*2)+")"; rr(ctx,-b.w/2,-b.h/2,b.w,b.h,13); ctx.fill(); }
+  /* 数字:canvas 文本基线居中,可靠不飘 */
+  ctx.fillStyle=revealing?"#eafff0":"#2a1604";
+  ctx.font="900 44px 'Microsoft YaHei','PingFang SC',sans-serif";
+  ctx.textAlign="center"; ctx.textBaseline="middle";
+  ctx.fillText(b.v,0,2);
+  ctx.restore();
+}
+
+function updateBlocks(dt){
+  const spd=130*lvl().speed;
+  const frozen=(G.state==="reveal"||G.state==="down"||G.state==="result"||G.state==="success");
+  for(const b of G.blocks){
+    if(b.flash>0) b.flash-=dt;
+    if(b.state==="fall"&&!frozen) b.y+=spd*dt;
+    if(b.state==="fade"){ b.alpha-=dt*4; b.scale-=dt*1.2; }
+    if(b.state==="shatter"){
+      b.shatterT+=dt;
+      if(b.shatterT<0.12){ b.scale=1+b.shatterT*2.6; }   // 先胀大发亮
+      else{
+        if(b.shatterT-dt<0.12) burst(b.x,b.y,DEBRIS,8,240); // 炸裂瞬间八片碎屑
+        b.scale=Math.max(0,1-(b.shatterT-0.12)*4);
+      }
+    }
+  }
+  G.blocks=G.blocks.filter(b=>b.y<H+80&&b.alpha>0&&!(b.state==="shatter"&&b.shatterT>0.4));
+}
+
+/* ---------------- 揭示动画更新 ---------------- */
+function updateReveal(dt){
+  if(!G.reveal) return;
+  G.reveal.t+=dt;
+  const rv=G.reveal, k=Math.min(1,rv.t/0.35), e=1-(1-k)*(1-k);
+  rv.blk.x=rv.ox+(rv.tx-rv.ox)*e;
+  rv.blk.y=rv.oy+(rv.ty-rv.oy)*e;
+  for(const o of rv.others){ o.alpha=Math.max(0.12,o.alpha-dt*2.2); o.scale=Math.max(0.55,o.scale-dt*1.4); }
+}
+
+/* ---------------- 角色状态更新 ---------------- */
+function updateChar(st,dt){
+  if(st.poseT>0){ st.poseT-=dt; if(st.poseT<=0) st.pose="idle"; }
+  st.recoil*=Math.pow(0.002,dt);          // 后退后缓缓弹回
+  if(st.recoil<0.5) st.recoil=0;
+}
+
+/* =====================================================================
+ * 主循环
+ * ===================================================================== */
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now; G.tGlobal+=dt;
+
+  /* --- 逻辑更新 --- */
+  if(G.state==="playing"){
+    G.timeLeft-=dt;
+    const frac=Math.max(0,G.timeLeft/lvl().time);
+    tbar.style.width=(frac*100)+"%";
+    tbar.classList.toggle("low",frac<0.3);
+    const sec=Math.ceil(G.timeLeft);
+    if(frac<0.3&&sec<G.lastTick&&sec>0){ G.lastTick=sec; sfxTick(); }
+    if(G.timeLeft<=0) onTimeout();
+  }
+  if(G.state==="reveal") updateReveal(dt);
+  if(G.state==="down") G.downT+=dt;
+  updateBlocks(dt);
+  updateChar(P,dt); updateChar(N,dt);
+  if(G.shakeT>0) G.shakeT-=dt;
+  if(G.flashA>0) G.flashA=Math.max(0,G.flashA-dt*2.2);
+  /* 粒子 */
+  for(const p of particles){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=p.g*dt; p.rot+=p.vr*dt; }
+  particles=particles.filter(p=>p.t<p.life);
+
+  /* --- 绘制 --- */
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  if(G.shakeT>0){
+    const m=G.shakeMag*(G.shakeT/0.32);
+    ctx.translate((Math.random()-0.5)*2*m,(Math.random()-0.5)*2*m);
+  }
+  drawBG(G.tGlobal);
+  drawCowboy(ctx,"P",G.tGlobal);
+  drawCowboy(ctx,"N",G.tGlobal);
+  for(const b of G.blocks) drawBlock(b,G.tGlobal);
+  /* 粒子(碎屑带旋转淡出) */
+  for(const p of particles){
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha=Math.max(0,1-p.t/p.life);
+    ctx.fillStyle=p.c; ctx.fillRect(-p.size/2,-p.size/2,p.size,p.size);
+    ctx.restore();
+  }
+  ctx.globalAlpha=1;
+  ctx.restore();
+  /* 全屏闪光(白/红) */
+  if(G.flashA>0){ ctx.globalAlpha=G.flashA; ctx.fillStyle=G.flashC; ctx.fillRect(0,0,W,H); ctx.globalAlpha=1; }
+
+  requestAnimationFrame(loop);
+}
+
+/* 初始化 HUD 并启动循环 */
+updateHP(); setBadge(); makeStars();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -2,15 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>乘法格斗王 · 西部枪战</title>
 <style>
 /* ============ 基础 ============ */
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 html,body{width:100%;height:100%;overflow:hidden;background:#07040a;}
 body{
-  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Heiti SC",system-ui,sans-serif;
-  -webkit-user-select:none;user-select:none;touch-action:manipulation;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Heiti SC",sans-serif;
+  -webkit-user-select:none;user-select:none;touch-action:none;
 }
 #stage{
   position:absolute;left:50%;top:50%;
@@ -20,8 +20,247 @@ body{
   overflow:hidden;
   background:#120a12;
 }
-#world{position:absolute;top:0;left:0;bottom:0;right:0;}
-</style></head>
+#world{position:absolute;inset:0;}
+#bg{position:absolute;left:0;top:0;z-index:0;}
+
+/* ============ 角色 ============ */
+.cowboy{
+  position:absolute;width:128px;height:192px;
+  transform-origin:50% 100%;
+  z-index:3;
+  transition:transform .12s ease-out;
+  will-change:transform;
+}
+#playerCowboy{left:86px;bottom:20px;}
+#npcCowboy{left:1066px;bottom:20px;}
+.cowboy canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;}
+.cowboy .gun{
+  position:absolute;width:46px;height:15px;
+  background:linear-gradient(180deg,#a0a0ac 0%,#6a6a74 45%,#3a3a44 100%);
+  border-radius:3px 7px 7px 3px;
+  box-shadow:0 2px 4px rgba(0,0,0,.6);
+  opacity:0;transform:scale(.5);transform-origin:0% 50%;
+  transition:opacity .08s linear,transform .08s cubic-bezier(.2,1.8,.5,1);
+  pointer-events:none;
+}
+.cowboy .gun.on{opacity:1;transform:scale(1);}
+#playerCowboy .gun{left:94px;top:90px;}
+#npcCowboy .gun{right:94px;top:90px;transform-origin:100% 50%;}
+.cowboy .muzzle{
+  position:absolute;width:40px;height:40px;border-radius:50%;
+  background:radial-gradient(circle,#fffbe0 0%,#ffd24a 30%,#ff8a1a 58%,rgba(255,120,20,0) 76%);
+  opacity:0;pointer-events:none;
+}
+#playerCowboy .muzzle{left:130px;top:86px;}
+#npcCowboy .muzzle{right:130px;top:86px;}
+.cowboy .muzzle.on{animation:muzzleFlash .18s ease-out;}
+@keyframes muzzleFlash{
+  0%{opacity:0;transform:scale(.25);}
+  28%{opacity:1;transform:scale(1.25);}
+  100%{opacity:0;transform:scale(1.6);}
+}
+
+/* ============ 数字方块 ============ */
+#blocks{position:absolute;inset:0;z-index:5;}
+.block{position:absolute;left:0;top:0;will-change:transform;}
+.binner{
+  display:flex;align-items:center;justify-content:center;
+  border-radius:16px;
+  font-weight:900;
+  color:#fff4dd;
+  text-shadow:0 2px 0 rgba(58,28,8,.9),0 0 12px rgba(255,200,120,.55);
+  background:linear-gradient(160deg,#9c6631 0%,#835225 48%,#653d1c 100%);
+  border:3px solid rgba(255,205,128,.55);
+  box-shadow:0 0 16px rgba(255,168,66,.55),inset 0 2px 8px rgba(255,225,180,.35),0 7px 16px rgba(0,0,0,.45);
+  cursor:pointer;
+  transition:opacity .28s ease,filter .28s ease,background .28s ease,box-shadow .28s ease;
+  will-change:transform,width,height;
+  overflow:hidden;
+}
+.binner.correctTint{
+  /* 极轻微的色差，避免一眼看穿 */
+  background:linear-gradient(160deg,#a56d35 0%,#8b5a29 48%,#6c4220 100%);
+}
+.binner:active{filter:brightness(1.2);}
+.binner.shatter{animation:shatterAnim .5s cubic-bezier(.3,.8,.4,1) forwards;}
+@keyframes shatterAnim{
+  0%{transform:scale(1);filter:brightness(1);}
+  30%{transform:scale(1.38);filter:brightness(2.1);}
+  100%{transform:scale(0);opacity:0;filter:brightness(3);}
+}
+.binner.errflash{animation:errFlash .36s ease-out;}
+@keyframes errFlash{
+  0%{background:#c0392b;box-shadow:0 0 34px 8px rgba(255,60,60,.95);}
+  60%{background:#c0392b;box-shadow:0 0 26px 6px rgba(255,60,60,.7);}
+  100%{box-shadow:0 0 16px rgba(255,168,66,.55);}
+}
+.binner.pulse{animation:greenPulse 1.05s ease-in-out infinite;}
+@keyframes greenPulse{
+  0%,100%{transform:scale(1);filter:brightness(1);}
+  50%{transform:scale(1.11);filter:brightness(1.28);}
+}
+
+/* ============ 特效层 ============ */
+#fx{position:absolute;left:0;top:0;z-index:8;pointer-events:none;}
+#flash{position:absolute;inset:0;z-index:30;pointer-events:none;opacity:0;}
+#flash.flash-go{animation:flashOut .45s ease-out forwards;}
+@keyframes flashOut{0%{opacity:.8;}100%{opacity:0;}}
+
+/* ============ HUD ============ */
+#hud{position:absolute;inset:0;z-index:10;pointer-events:none;}
+.hpwrap{position:absolute;top:26px;width:380px;}
+.hpwrap.left{left:40px;}
+.hpwrap.right{right:40px;}
+.hplabel{
+  font-size:17px;font-weight:800;letter-spacing:2px;
+  color:#ffe6a8;text-shadow:0 2px 6px rgba(0,0,0,.9);
+  margin-bottom:4px;
+}
+.hpwrap.right .hplabel{text-align:right;}
+.hpbar{
+  position:relative;width:100%;height:30px;border-radius:16px;
+  background:#1a0f0c;
+  border:3px solid #e0b04a;
+  box-shadow:0 0 16px rgba(240,190,70,.35),inset 0 0 14px rgba(0,0,0,.9);
+  overflow:hidden;
+}
+.hpfill{
+  position:absolute;left:0;top:0;bottom:0;width:100%;
+  transition:width .45s cubic-bezier(.25,.9,.35,1);
+  border-radius:12px;
+}
+.hpfill.player{background:linear-gradient(180deg,#ffe1a0 0%,#f5a02a 48%,#c2680a 100%);}
+.hpfill.npc{background:linear-gradient(180deg,#ffb0a0 0%,#e63a2a 48%,#8f0f0f 100%);}
+.hpticks{
+  position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(90deg,rgba(0,0,0,.30) 0px,rgba(0,0,0,.30) 2px,transparent 2px,transparent 15px);
+}
+.hpshine{
+  position:absolute;top:0;bottom:0;left:0;width:150px;pointer-events:none;
+  background:linear-gradient(100deg,transparent 0%,rgba(255,255,255,.42) 42%,rgba(255,255,255,.78) 50%,rgba(255,255,255,.42) 58%,transparent 100%);
+  animation:sweep 2.6s linear infinite;
+}
+@keyframes sweep{from{transform:translateX(-170px);}to{transform:translateX(420px);}}
+.hpnum{
+  position:absolute;right:12px;top:50%;transform:translateY(-50%);
+  font-size:20px;font-weight:900;color:#fff;
+  text-shadow:0 2px 5px rgba(0,0,0,.95);
+  z-index:2;letter-spacing:1px;
+}
+
+/* 关卡徽章 */
+#levelBadge{
+  position:absolute;left:50%;top:24px;transform:translateX(-50%);
+  padding:8px 26px;border-radius:16px;
+  background:linear-gradient(180deg,rgba(74,42,18,.95),rgba(38,20,10,.95));
+  border:3px solid #d9a441;
+  box-shadow:0 0 22px rgba(240,190,70,.45),inset 0 0 18px rgba(0,0,0,.6);
+  text-align:center;white-space:nowrap;
+}
+#levelBadge .lv{font-size:22px;font-weight:900;color:#ffd76a;text-shadow:0 0 14px rgba(255,190,60,.85),0 2px 0 #7a3f0c;letter-spacing:2px;}
+#levelBadge .lvsub{font-size:13px;color:#e6c79a;margin-top:2px;letter-spacing:1px;}
+
+/* 题目区 */
+#question{
+  position:absolute;left:50%;top:76px;transform:translateX(-50%);
+  font-size:52px;font-weight:900;color:#fff6e2;
+  text-shadow:0 0 22px rgba(255,190,70,.85),0 4px 0 #7a3f0c,0 6px 12px rgba(0,0,0,.75);
+  letter-spacing:4px;white-space:nowrap;
+}
+#question .ans-glow{
+  color:#7dffb0;
+  text-shadow:0 0 26px rgba(90,255,160,.95),0 0 60px rgba(60,255,140,.6),0 4px 0 #0b5c31;
+  animation:ansGlow 1.1s ease-in-out infinite;
+}
+@keyframes ansGlow{
+  0%,100%{filter:brightness(1);}
+  50%{filter:brightness(1.35);}
+}
+
+/* 倒计时条 */
+#timerBar{
+  position:absolute;left:50%;top:146px;transform:translateX(-50%);
+  width:440px;height:15px;border-radius:9px;
+  background:rgba(0,0,0,.55);
+  border:2px solid rgba(240,190,70,.75);
+  box-shadow:0 0 14px rgba(240,190,70,.3),inset 0 0 10px rgba(0,0,0,.85);
+  overflow:hidden;
+}
+#timerFill{height:100%;width:100%;border-radius:7px;background:linear-gradient(90deg,#5ee08a,#a8e05e);}
+
+/* 连击 */
+#combo{
+  position:absolute;left:50%;top:170px;transform:translateX(-50%);
+  font-size:32px;font-weight:900;color:#ffd76a;
+  text-shadow:0 0 20px rgba(255,190,60,.95),0 3px 0 #8a4a10,0 4px 10px rgba(0,0,0,.8);
+  opacity:0;pointer-events:none;white-space:nowrap;letter-spacing:2px;
+}
+#combo.show{animation:comboPop .95s ease-out;}
+@keyframes comboPop{
+  0%{opacity:0;transform:translateX(-50%) scale(.4);}
+  18%{opacity:1;transform:translateX(-50%) scale(1.3);}
+  36%{transform:translateX(-50%) scale(1);}
+  100%{opacity:0;transform:translateX(-50%) scale(1.06) translateY(-20px);}
+}
+
+/* 底部提示 */
+#hint{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  font-size:15px;color:rgba(255,226,180,.72);letter-spacing:1px;
+  text-shadow:0 2px 5px rgba(0,0,0,.9);
+}
+
+/* 音乐开关 */
+#musicBtn{
+  position:absolute;right:20px;bottom:16px;z-index:60;
+  width:56px;height:56px;border-radius:50%;
+  background:linear-gradient(180deg,rgba(74,42,18,.95),rgba(34,18,9,.95));
+  border:3px solid #d9a441;
+  box-shadow:0 0 18px rgba(240,190,70,.45),inset 0 0 14px rgba(0,0,0,.6);
+  color:#ffd76a;font-size:26px;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-family:inherit;
+  transition:transform .1s;
+}
+#musicBtn:active{transform:scale(.92);}
+#musicBtn.off{color:#7a5a2a;border-color:#6a5028;box-shadow:0 0 10px rgba(0,0,0,.6),inset 0 0 14px rgba(0,0,0,.7);}
+
+/* ============ 覆盖层 ============ */
+#overlay{
+  position:absolute;inset:0;z-index:40;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(8,4,7,.75);
+  transition:opacity .32s ease;
+}
+#overlay.hidden{opacity:0;pointer-events:none;}
+.panel{
+  width:720px;padding:46px 44px;
+  background:linear-gradient(180deg,rgba(64,38,20,.97),rgba(32,16,9,.99));
+  border:4px solid #d9a441;border-radius:24px;
+  box-shadow:0 0 70px rgba(255,180,60,.35),inset 0 0 48px rgba(0,0,0,.65);
+  text-align:center;
+}
+.panel h1{
+  font-size:54px;font-weight:900;color:#ffd76a;
+  text-shadow:0 0 26px rgba(255,190,60,.95),0 4px 0 #8a4a10,0 8px 16px rgba(0,0,0,.85);
+  letter-spacing:5px;line-height:1.15;
+}
+.panel .sub{
+  margin-top:18px;font-size:20px;color:#e8c9a0;line-height:1.7;letter-spacing:1px;
+}
+.panel button{
+  margin-top:30px;padding:16px 56px;
+  font-size:28px;font-weight:900;font-family:inherit;
+  color:#3a1e08;
+  background:linear-gradient(180deg,#ffe9a0 0%,#e8b040 52%,#b0740f 100%);
+  border:3px solid #fff2c0;border-radius:16px;
+  box-shadow:0 7px 0 #7a4a08,0 0 30px rgba(255,190,60,.75);
+  cursor:pointer;letter-spacing:3px;
+  transition:transform .08s;
+}
+.panel button:active{transform:translateY(5px);box-shadow:0 2px 0 #7a4a08;}
+</style>
+</head>
 <body>
 
 <div id="stage">
@@ -109,6 +348,7 @@ const worldEl = document.getElementById('world');
 
 function layoutStage(){
   const W = window.innerWidth, H = window.innerHeight;
+  // 只看宽高比判断，不读设备方向接口（微信内置浏览器方向值不可靠）
   const portrait = H > W;
   let s;
   if (portrait){
@@ -168,6 +408,7 @@ function hexA(hex, a){
 
 /* ---------------- 牛仔像素画 ---------------- */
 const PX = 8;
+/* 16 列 × 24 行，朝右；NPC 用水平镜像 */
 const COWBOY_GRID = [
   '......BBBB......',
   '.....BBBBBB.....',
@@ -328,7 +569,7 @@ function drawCactus(g, x, baseY, h, color){
   g.fillRect(x-6, baseY-h, 12, h);
   g.fillRect(x-26, baseY-h*0.62, 8, Math.max(20,h*0.28));
   g.fillRect(x-26, baseY-h*0.62 + Math.max(20,h*0.28) - 8, 22, 8);
-  g.fillRect(x+18,  baseY-h*0.50, 8, Math.max(20,h*0.24));
+  g.fillRect(x+18, baseY-h*0.50, 8, Math.max(20,h*0.24));
   g.fillRect(x+4,  baseY-h*0.50 + Math.max(20,h*0.24) - 8, 22, 8);
 }
 
@@ -379,7 +620,7 @@ function drawBackground(t){
   g.closePath(); g.fill();
 
   // 沙漠地面
-  g.fillStyle = th.gndA;
+  g.fillStyle = gndGradCache;
   g.fillRect(0,545,SW,175);
 
   // 沙纹
@@ -515,6 +756,7 @@ function getNoise(){
 function sfxGun(){
   if (!actx) return;
   const t = actx.currentTime;
+  // 噪声爆裂
   const src = actx.createBufferSource();
   src.buffer = getNoise();
   const lp = actx.createBiquadFilter();
@@ -526,6 +768,7 @@ function sfxGun(){
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
   src.connect(lp); lp.connect(g); g.connect(sfxGain);
   src.start(t); src.stop(t + 0.4);
+  // 低频轰鸣
   const osc = actx.createOscillator();
   osc.type = 'sine';
   osc.frequency.setValueAtTime(170, t);
@@ -595,7 +838,7 @@ function sfxDing(){
     g.gain.linearRampToValueAtTime(0.2, st + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, st + 0.95);
     o.connect(g); g.connect(sfxGain);
-    o.start(st); o.stop(t + 1.0);
+    o.start(st); o.stop(st + 1.0);
   });
 }
 
@@ -660,6 +903,7 @@ function playWhistle(freq, t, dur){
   o2.type = 'sine';
   o2.frequency.setValueAtTime(freq*2, t);
 
+  // 缓慢音高颤动（模拟吹口哨的抖劲儿）
   const lfo = actx.createOscillator();
   lfo.type = 'sine';
   lfo.frequency.value = 5.0;
@@ -688,6 +932,7 @@ function playWhistle(freq, t, dur){
 
   g.connect(musicGain);
 
+  // 起音的气声
   const n = actx.createBufferSource();
   n.buffer = getNoise();
   const nf = actx.createBiquadFilter();
@@ -774,6 +1019,7 @@ function bgmTick(){
     const absTime = bgmStartAbs + loop*BGM.total + e.t;
     if (absTime > horizon) break;
     if (absTime >= now - 0.08){
+      const st = Math.max(absTime, now);
       if (e.type === 'mel'){
         if (e.note) playWhistle(NOTE_FREQ[e.note], st, e.dur*0.94);
       } else {
@@ -853,6 +1099,7 @@ function buildQuestion(){
     if (v < 1 || v > 81) continue;
     values.add(v);
   }
+  // 极端情况兜底
   while (values.size < total){
     const v = randInt(1,81);
     values.add(v);
@@ -864,6 +1111,7 @@ function buildQuestion(){
 }
 
 function createBlocks(){
+  // 清空旧方块
   state.blocks.forEach(b => b.el.remove());
   state.blocks = [];
 
@@ -919,6 +1167,7 @@ function updateBlocks(dt){
   for (const b of state.blocks){
     b.y += speed * dt;
     if (b.y > SH + 120){
+      // 掉出屏幕则隐藏（理论上不会发生，保险）
       b.el.style.opacity = '0';
       continue;
     }
@@ -941,21 +1190,26 @@ function handleCorrect(block){
   state.frozen = true;
   state.phase = 'feedback';
 
+  // 方块打碎 + 彩色碎屑
   block.inner.classList.add('shatter');
   const cx = block.x + block.size/2;
   const cy = block.y + block.size/2;
   spawnParticles(cx, cy, 26, ['#ffd76a','#ff9a3a','#ffe9b0','#ff6a4a','#8ce0a0','#8ac6ff'],
     { spread: 420, size: 10, life: 0.85, gravity: 700 });
 
+  // 音效
   sfxGun();
   setTimeout(sfxHit, 70);
 
+  // 玩家射击
   playerShoot();
 
+  // 其余方块淡出
   for (const b of state.blocks){
     if (b !== block) b.el.style.opacity = '0';
   }
 
+  // NPC 中弹
   setTimeout(() => {
     npcBackstep();
     const nx = 1130, ny = 610;
@@ -987,6 +1241,7 @@ function handleWrong(block){
   state.frozen = true;
   state.phase = 'feedback';
 
+  // 错误方块红闪
   block.inner.classList.add('errflash');
   setTimeout(() => block.inner.classList.remove('errflash'), 400);
 
@@ -1001,7 +1256,7 @@ function handleWrong(block){
   }, 430);
 }
 
-/* ---- 倒计时 ---- */
+/* ---- 超时 ---- */
 function onTimeout(){
   if (state.phase !== 'playing' || state.frozen) return;
   state.frozen = true;
@@ -1044,8 +1299,10 @@ function revealAnswer(){
   state.phase = 'reveal';
   const { a, b, ans } = state.q;
 
+  // 题目区展示完整算式，答案亮绿发光
   questionEl.innerHTML = `${a} × ${b} = <span class="ans-glow">${ans}</span>`;
 
+  // 找到正确的方块
   let correctBlock = null;
   for (const bl of state.blocks){
     if (bl.isCorrect){ correctBlock = bl; break; }
@@ -1072,6 +1329,7 @@ function revealAnswer(){
     inner.classList.add('pulse');
   }
 
+  // 其余干扰牌变暗、缩小、褪成灰白
   for (const bl of state.blocks){
     if (bl === correctBlock) continue;
     bl.el.style.transition = 'transform .5s ease, opacity .5s ease';
@@ -1156,16 +1414,19 @@ function endDuel(loser){
   state.phase = 'ending';
   state.frozen = true;
 
+  // 收起剩余方块
   for (const bl of state.blocks){
     bl.el.style.transition = 'opacity .3s';
     bl.el.style.opacity = '0';
   }
 
   if (loser === 'npc'){
+    // NPC 顺时针倒下（向右躺平）
     npcEl.style.transition = 'transform 1.2s cubic-bezier(.62,.04,.72,.1)';
     npcEl.style.transform  = 'rotate(90deg)';
     sfxWin();
   } else {
+    // 玩家逆时针倒下（向左躺平）
     playerEl.style.transition = 'transform 1.2s cubic-bezier(.62,.04,.72,.1)';
     playerEl.style.transform  = 'rotate(-90deg)';
     sfxLose();
@@ -1213,6 +1474,7 @@ function startLevel(idx){
   state.phase = 'playing';
   state.frozen = false;
 
+  // 重置角色姿态
   playerEl.style.transition = 'none';
   playerEl.style.transform  = 'translateX(0)';
   npcEl.style.transition = 'none';
@@ -1222,11 +1484,14 @@ function startLevel(idx){
   playerEl.style.transition = 'transform .12s ease-out';
   npcEl.style.transition    = 'transform .12s ease-out';
 
+  // 清空方块
   state.blocks.forEach(b => b.el.remove());
   state.blocks = [];
 
+  // 清空粒子
   particles.length = 0;
 
+  // 重置连击提示
   comboEl.classList.remove('show');
   comboEl.textContent = '';
 
@@ -1254,6 +1519,7 @@ function updateTimer(dt){
 
   refreshTimerUI();
 
+  // 最后三秒滴答
   const sec = Math.ceil(state.timeLeft);
   if (sec <= 3 && sec > 0 && sec !== state.lastTickSec){
     state.lastTickSec = sec;
@@ -1283,11 +1549,19 @@ function loop(now){
   const dt = lastTime ? Math.min(0.05, t - lastTime) : 0.016;
   lastTime = t;
 
+  // 背景
   drawBackground(t);
+
+  // 方块下落
   updateBlocks(dt);
+
+  // 粒子
   updateParticles(dt);
+
+  // 倒计时
   updateTimer(dt);
 
+  // 屏幕震动
   if (shakeTime > 0){
     shakeTime -= dt;
     const m = shakeMag * Math.max(0, shakeTime / 0.36);
