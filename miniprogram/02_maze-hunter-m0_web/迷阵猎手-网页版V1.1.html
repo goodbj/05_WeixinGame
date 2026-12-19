@@ -3129,6 +3129,7 @@ const I18N = {
         lifeBonus: '★ 得分奖励：+1 命！',
         enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
         mazeName: '随机迷巢 {0}',
+        level5Name: '棋盘死阵',
         tip: '手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P',
     },
     en: {
@@ -3149,6 +3150,7 @@ const I18N = {
         lifeBonus: '★ Score bonus: +1 Life!',
         enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
         mazeName: 'Random Maze {0}',
+        level5Name: 'Checker Trap',
         tip: 'Mobile: joystick to move / center start-pause / fire button · PC: WASD/Arrows + Space + P',
     },
 };
@@ -3698,6 +3700,48 @@ function generateMaze(seed) {
     return {
         id: 'maze-' + seedPos.toString(36),
         name: t('mazeName', seedPos % 97),
+        rows: rows,
+        playerSpawn: player,
+        enemySpawns,
+    };
+}
+
+/** 第5关固定棋盘格地图（老泡儿设计）：
+ * 全图 1x1 墙块按间隔平铺成棋盘格（奇行奇列放墙，四周边框留通路），
+ * 中间四块墙砖夹一格填一块砖，把周围四条支路全堵成死路。 */
+function buildLevel5Maze() {
+    const COLS = 13, ROWS = 17;
+    const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
+    for (let y = 1; y <= ROWS - 2; y++) {
+        if (y % 2 === 0) continue; // 只放奇数行
+        for (let x = 1; x <= COLS - 2; x++) {
+            if (x % 2 === 1) g[y][x] = '#'; // 1x1 墙块间隔平铺
+        }
+    }
+    // 死路：四块墙砖 (5,5)(7,5)(5,7)(7,7) 中间的 (6,6) 填一块砖，
+    // 四邻 (5,6)(7,6)(6,5)(6,7) 各自只剩一个出口 → 死路
+    g[6][6] = '#';
+    const rows = g.map((r) => r.join(''));
+    const isOpenAt = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.';
+    // 玩家出生：屏幕中央 (6,8)
+    const player = [6, 8];
+    // 四角边框出生点（边框全通，每角沿两条边各取 5 格）
+    const enemySpawns = [];
+    const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
+    const onBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
+    for (const [cx, cy] of corners) {
+        const band = [];
+        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+            const x = cx + dx, y = cy + dy;
+            if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+            if (onBorder(x, y) && isOpenAt(x, y)) band.push([x, y]);
+        }
+        if (!band.length) band.push([cx, cy]);
+        enemySpawns.push(band);
+    }
+    return {
+        id: 'maze-level5',
+        name: t('level5Name'),
         rows: rows,
         playerSpawn: player,
         enemySpawns,
@@ -5238,11 +5282,13 @@ function boot() {
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
     });
-    /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图。 */
+    /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
     const startLevel = (level) => {
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level);
-        currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+        currentTemplate = app.level === LEVELS.length
+            ? buildLevel5Maze()
+            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
         hud.mapName = currentTemplate.name;
         hud.time = 0;
@@ -5484,7 +5530,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, I18N, t, setLang };
+globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, I18N, t, setLang };
 
 })();
 
