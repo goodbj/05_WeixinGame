@@ -88,6 +88,8 @@ export function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchStartCbs) cb(t.identifier, p.x, p.y);
+      // 按钮/拖拽/干预统一走 pointer，touch 也转发过去（与微信端一致）
+      for (const cb of mouseDownCbs) cb(p.x, p.y);
     }
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
@@ -95,6 +97,7 @@ export function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchMoveCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of mouseMoveCbs) cb(p.x, p.y);
     }
   }, { passive: false });
   const finishTouch = (e) => {
@@ -102,6 +105,7 @@ export function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchEndCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of mouseUpCbs) cb(p.x, p.y);
     }
   };
   canvas.addEventListener('touchend', finishTouch, { passive: false });

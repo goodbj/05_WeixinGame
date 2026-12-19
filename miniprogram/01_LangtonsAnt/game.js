@@ -430,6 +430,8 @@ function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchStartCbs) cb(t.identifier, p.x, p.y);
+      // 按钮/拖拽/干预统一走 pointer，touch 也转发过去（与微信端一致）
+      for (const cb of mouseDownCbs) cb(p.x, p.y);
     }
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
@@ -437,6 +439,7 @@ function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchMoveCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of mouseMoveCbs) cb(p.x, p.y);
     }
   }, { passive: false });
   const finishTouch = (e) => {
@@ -444,6 +447,7 @@ function createBrowserSurface() {
     for (const t of Array.from(e.changedTouches)) {
       const p = toLocal(t.clientX, t.clientY);
       for (const cb of touchEndCbs) cb(t.identifier, p.x, p.y);
+      for (const cb of mouseUpCbs) cb(p.x, p.y);
     }
   };
   canvas.addEventListener('touchend', finishTouch, { passive: false });
@@ -805,7 +809,7 @@ const HUD_H = 170;
 const BTN_Y = 1210;
 const BTN_H = 88;
 const CELL_MIN = 2, CELL_MAX = 40;
-const SPEEDS = [1, 4, 16, 64, 256, 1024, 4096, 16384];
+const SPEEDS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
 
 const COL = {
   bg: '#080c16', hud: '#0d1424', grid: '#141c30',
@@ -1070,7 +1074,7 @@ let shareText = '';
       case 'ants3': rebuildGame(3); break;
       case 'ants5': rebuildGame(5); break;
       case 'ghost': opts.showGhost = !opts.showGhost; ghostPaths = []; setFlash('预测线' + (opts.showGhost ? '开' : '关')); break;
-      case 'intervene': opts.tapIntervene = !opts.tapIntervene; setFlash('点格干预' + (opts.tapIntervene ? '开：点棋盘翻色' : '关')); break;
+      case 'intervene': opts.tapIntervene = !opts.tapIntervene; panelOpen = false; setFlash('点格干预' + (opts.tapIntervene ? '开：点棋盘翻色' : '关')); break;
       case 'candy': opts.candyMode = !opts.candyMode; rebuildGame(); setFlash('糖粒收集' + (opts.candyMode ? '开：吃到星糖加分' : '关')); break;
       case 'levels': modePanel = !modePanel; panelOpen = false; break;
       case 'trackants':
@@ -1162,8 +1166,17 @@ let shareText = '';
   });
 
   surface.onPointerDown((x, y) => {
+    // 双指捏合由 onTouchMove 处理，pointer 不参与拖拽，避免两套逻辑叠加乱跳
+    if (touches.size >= 2) { mouseDown = false; return; }
     mouseDown = true;
     downPoint = { x, y };
+    // ⚙ 面板按钮：无论 panelOpen 如何，直接 toggle，保证能开 panel
+    if (x >= btnX(5) && x <= btnX(5) + BTN_W && y >= BTN_Y && y <= BTN_Y + BTN_H) {
+      panelOpen = !panelOpen;
+      downPoint = null;
+      mouseDown = false;
+      return;
+    }
     const b = hitAny(x, y);
     if (b) { handleAction(b.act); downPoint = null; mouseDown = false; return; }
     dragging = true; dragged = false;
@@ -1195,32 +1208,19 @@ let shareText = '';
   let pinchStart = null;
   surface.onTouchStart((id, x, y) => {
     touches.set(id, { x, y });
-    if (touches.size === 1) {
-      touchDown = true;
-      const b = hitAny(x, y);
-      if (b) { handleAction(b.act); touches.delete(id); touchDown = false; return; }
-      dragging = true; dragged = false;
-      downPoint = { x, y };
-      dragStart = { x, y, camX, camY };
-    } else if (touches.size === 2) {
+    if (touches.size === 2) {
+      // 双指捏合：此时 pointerDown 已经处理过按下，这里只准备捏合
       dragging = false;
       const [a, b] = [...touches.values()];
       pinchStart = { dist: Math.hypot(a.x - b.x, a.y - b.y), cell, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, camX, camY };
     }
+    // 单指按钮/拖拽全权交给 onPointerDown，这里不再 hitAny，避免微信端重复触发
   });
   surface.onTouchMove((id, x, y) => {
     if (!touches.has(id)) return;
     touches.set(id, { x, y });
-    if (touches.size === 1 && touchDown && dragging) {
-      const dx = x - dragStart.x, dy = y - dragStart.y;
-      if (Math.abs(dx) + Math.abs(dy) > 4) {
-        dragged = true;
-        camX = dragStart.camX - dx / cell;
-        camY = dragStart.camY - dy / cell;
-        followAnt = false;
-        trackAntIndex = null;
-      }
-    } else if (touches.size === 2 && pinchStart && pinchStart.dist > 0) {
+    // 单指拖拽全权交给 pointerMove，这里只保留双指捏合，避免两套逻辑重复平移
+    if (touches.size === 2 && pinchStart && pinchStart.dist > 0) {
       const [a, b] = [...touches.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const next = Math.max(CELL_MIN, Math.min(CELL_MAX, pinchStart.cell * (dist / pinchStart.dist)));
@@ -1234,10 +1234,8 @@ let shareText = '';
     }
   });
   surface.onTouchEnd((id, x, y) => {
-    if (touchDown && touches.size === 1 && dragging && !dragged && downPoint && opts.tapIntervene && !panelOpen && !modePanel && !cleared) {
-      tryIntervene(downPoint.x, downPoint.y);
-    }
-    if (touches.size === 1) { dragging = false; touchDown = false; downPoint = null; }
+    // 单指按钮/拖拽/干预全权交给 pointerUp，这里绝不能清 downPoint/dragging，
+    // 否则微信端 touchEnd 先于 pointerUp 执行，会把干预坐标抹掉导致点桌面无效。
     touches.delete(id);
     if (touches.size < 2) pinchStart = null;
   });
