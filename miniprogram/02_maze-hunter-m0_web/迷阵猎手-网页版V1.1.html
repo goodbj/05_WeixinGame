@@ -5358,12 +5358,15 @@ function boot() {
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
     const startLevel = (level) => {
+        // 过关进下一关：命数原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）
+        const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 1 ? app.game.lives : null;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level);
         currentTemplate = app.level === LEVELS.length
             ? buildLevel5Maze()
             : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
+        if (carryLives) app.game.lives = carryLives;
         hud.mapName = currentTemplate.name;
         hud.time = 0;
         started = true;
