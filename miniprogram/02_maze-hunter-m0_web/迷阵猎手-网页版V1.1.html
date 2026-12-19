@@ -3124,7 +3124,7 @@ const I18N = {
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
         loseLife: '损失一条命，还剩 {0} 条！', hit: '命中 {0}，长度 -1',
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
-        tailChase: '{0} 锁定玩家尾巴，{1} 秒追尾射击！',
+        tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
         victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}',
         lifeBonus: '★ 得分奖励：+1 命！',
@@ -3215,7 +3215,7 @@ const TUNING = {
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒（原 10 秒，翻倍）
     tailHitScore: 2,        // 每打掉一节尾巴的得分（鼓励逐节削）
     headShotScore: 50,      // 子弹打头击杀得分（高分，显示在头消失处）
-    killLifeEvery: 3,       // 每 3 次子弹爆头奖励 1 颗「头命」（只有头没尾巴，跑得最快）
+    killLifeEvery: 2,       // 每 2 次子弹爆头奖励 1 颗「头命」（难度大、命奖励少，3→2 加速补偿）
     speedScale: 1,          // 关卡速度倍率（玩家/NPC 同步）
     extraLifeScore: 200,    // 得分加命阈值：200→400→800→1600… 翻倍涨
     lifeCap: 5,             // 命数上限（奖励命不无限堆）
@@ -4201,12 +4201,14 @@ class Game {
                 return;
             }
         } else { e.deadEndTime = 0; }
-        // 随机追随：头离玩家≤8格时，每秒 1/8 概率触发 5~10 秒追踪；其余时间随机游走。
+        // 随机追随：头离玩家≤chaseRange格时，每秒 chaseChance 概率触发追逐；其余随机游走。
+        // 尾巴追踪目标（tailChaseTarget）：该条 NPC 强制追玩家尾巴，不等随机触发。
+        const tailChaser = this.tailChaseTarget === e && this.tailChaseRemain > 0;
         let chase = this.chaseTimers[index] || 0;
         if (chase > 0) {
             chase -= dt;
             if (chase <= 0) chase = 0;
-        } else {
+        } else if (!tailChaser) {
             const ph = this.player.cells[0];
             const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
             if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
@@ -4214,26 +4216,29 @@ class Game {
             }
         }
         this.chaseTimers[index] = chase;
-        this.aiStates[index] = chase > 0 ? '追踪中' : '游走中';
+        this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
         if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6)
-            this.pickAiDirection(e, index, chase > 0);
+            this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);
         this.updateCreature(e, dt);
     }
     canContinue(e) {
         const h = e.cells[0];
         return this.maze.canStep(h.x, h.y, e.dir.x, e.dir.y);
     }
-    pickAiDirection(e, index, chasing) {
+    pickAiDirection(e, index, chasing, tailMode) {
         const h = e.cells[0];
         const options = DIRECTIONS.filter((d) => this.maze.canStep(h.x, h.y, d.x, d.y) && !(d.x === -e.dir.x && d.y === -e.dir.y));
         if (!options.length)
             return;
         if (chasing) {
             // 追踪模式：选让曼哈顿距离最小的可行方向；平局随机。
-            const ph = this.player.cells[0];
+            // 尾巴追踪（tailMode）瞄玩家尾巴根，普通追击瞄玩家头。
+            const target = tailMode && this.player.cells.length > 1
+                ? this.player.cells[this.player.cells.length - 1]
+                : this.player.cells[0];
             let best = Infinity, candidates = [];
             for (const d of options) {
-                const dist = Math.abs(h.x + d.x - ph.x) + Math.abs(h.y + d.y - ph.y);
+                const dist = Math.abs(h.x + d.x - target.x) + Math.abs(h.y + d.y - target.y);
                 if (dist < best) { best = dist; candidates = [d]; }
                 else if (dist === best) candidates.push(d);
             }
@@ -4397,25 +4402,15 @@ class Game {
     }
     /** 敌方不定时开炮：每条敌蛇按随机间隔出一发，与玩家节奏错开。 */
     updateEnemyFire(dt) {
-        // 玩家满长时，每 20 秒随机选 1 条 NPC 追着玩家尾巴开火，持续 10 秒
+        // 玩家满长时：始终场内保有一条 NPC 追玩家尾巴并密集开火（只有一条，不明显）。
+        const candidates = this.enemies.filter((e) => e.alive && e.warning <= 0 && (e.deadEndTime || 0) <= 0 && e.cells.length);
         if (this.player.cells.length >= TUNING.maxLength) {
-            if (this.tailChaseRemain > 0) {
-                this.tailChaseRemain -= dt;
-                if (this.tailChaseRemain <= 0) {
-                    this.tailChaseRemain = 0;
-                    this.tailChaseTarget = null;
-                    this.tailChaseTimer = TUNING.tailChaseInterval;
-                }
-            } else {
-                this.tailChaseTimer -= dt;
-                if (this.tailChaseTimer <= 0) {
-                    this.tailChaseTimer = TUNING.tailChaseInterval;
-                    const candidates = this.enemies.filter((e) => e.alive && e.warning <= 0 && (e.deadEndTime || 0) <= 0 && e.cells.length);
-                    if (candidates.length) {
-                        this.tailChaseTarget = this.rng.pick(candidates);
-                        this.tailChaseRemain = TUNING.tailChaseDuration;
-                        if (this.events && this.events.onTailChase) this.events.onTailChase(this.tailChaseTarget);
-                    }
+            // 目标死了/没了就立刻重选，保证始终有一条在追尾
+            if (!this.tailChaseTarget || !this.tailChaseTarget.alive || candidates.indexOf(this.tailChaseTarget) < 0) {
+                this.tailChaseTarget = candidates.length ? this.rng.pick(candidates) : null;
+                if (this.tailChaseTarget) {
+                    this.tailChaseRemain = TUNING.tailChaseDuration;
+                    if (this.events && this.events.onTailChase) this.events.onTailChase(this.tailChaseTarget);
                 }
             }
         } else {
@@ -4428,10 +4423,9 @@ class Game {
             if (!e.alive || e.warning > 0 || (e.deadEndTime || 0) > 0)
                 continue; // 预警中 / 困在死胡同即将自爆的 NPC 禁止开火
             this.enemyFireTimers[i] -= dt;
-            if (this.tailChaseTarget === e && this.tailChaseRemain > 0) {
-                // 追尾模式：只朝正前方开火（打得到尾巴才算有效，但子弹飞行照常只认尾巴）
+            // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
+            if (this.tailChaseTarget === e && this.player.cells.length >= TUNING.maxLength)
                 this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);
-            }
             if (this.enemyFireTimers[i] > 0)
                 continue;
             this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
