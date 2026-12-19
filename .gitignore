@@ -1,4 +1,48 @@
-node_modules/
-miniprogram/dist/
+# 依赖目录（任意层级，微信小游戏各子项目的 node_modules 都不能进仓库）
+**/node_modules/
+
+# 构建/缓存临时目录（不 ignore build/ —— 微信小游戏 build/tsc 是运行时代码，必须跟踪）
+**/.cache/
+**/__pycache__/
+**/.parcel-cache/
+**/.vite/
+
+# 日志
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 系统 / 编辑器垃圾
 .DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+*.orig
+*.rej
+.idea/
+.vscode/
+
+# 环境变量 / 密钥凭据（凭据真源在 00_AI_Memory 私有凭据库，绝不入 git）
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.json
+*secret*.json
+
+# 压缩包 / 安装包（大文件不进仓库）
+*.zip
+*.tar.gz
+*.rar
+*.7z
+*.apk
+*.ipa
+
+# 微信开发者工具私有配置（含本地 personal 设置，按项目可酌情保留 project.config.json）
+project.private.config.json
