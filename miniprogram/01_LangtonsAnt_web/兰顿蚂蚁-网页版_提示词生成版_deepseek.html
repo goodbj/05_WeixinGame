@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>兰顿蚂蚁 · 秩序从混沌中长出</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #0a0e14;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      overflow: hidden;
+    }
+    #game-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      max-width: 450px;
+      max-height: 800px;
+      aspect-ratio: 9 / 16;
+      background: #0b0f17;
+      display: flex;
+      flex-direction: column;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+    }
+    @media (max-aspect-ratio: 9/16) {
+      #game-container {
+        width: 100vw;
+        height: 100vh;
+        max-width: none;
+        max-height: none;
+        border-radius: 0;
+      }
+    }
+    #top-info {
+      padding: 12px 16px 6px 16px;
+      color: #e0e8f0;
+      background: linear-gradient(180deg, #0b0f17 0%, #0b0f1700 100%);
+      z-index: 10;
+      flex-shrink: 0;
+    }
+    #title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    #title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: #c8e6ff;
+      text-shadow: 0 0 12px rgba(100, 180, 255, 0.4);
+    }
+    #version {
+      font-size: 11px;
+      color: #6b7f99;
+    }
+    #rule-desc {
+      font-size: 12px;
+      color: #8fa3bc;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+    #stats-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    #step-count {
+      font-size: 28px;
+      font-weight: 800;
+      color: #e6f0ff;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    #sugar-score {
+      font-size: 14px;
+      color: #f0d68a;
+      font-weight: 600;
+    }
+    #status-row {
+      font-size: 12px;
+      color: #7a8fa8;
+      margin-top: 2px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    #mode-bar {
+      display: flex;
+      gap: 8px;
+      padding: 4px 16px 8px 16px;
+      flex-shrink: 0;
+    }
+    .mode-btn {
+      flex: 1;
+      background: #1a2332;
+      border: 1px solid #2d3f54;
+      color: #c0d0e0;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 0;
+      border-radius: 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      letter-spacing: 0.5px;
+    }
+    .mode-btn:active {
+      background: #2a3a50;
+    }
+    #world-wrapper {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #070a0f;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #world-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #zoom-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      z-index: 20;
+    }
+    .zoom-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: #14202ee0;
+      border: 1px solid #2d4055;
+      color: #b0c8e0;
+      font-size: 20px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.15s;
+    }
+    .zoom-btn:active {
+      background: #2a405a;
+    }
+    #zoom-level {
+      font-size: 10px;
+      color: #8aa0b8;
+      background: #14202ecc;
+      padding: 2px 6px;
+      border-radius: 8px;
+      border: 1px solid #2d4055;
+      min-width: 34px;
+      text-align: center;
+      backdrop-filter: blur(6px);
+    }
+    #bottom-bar {
+      padding: 6px 10px 10px 10px;
+      background: #0b0f17;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    #toast-area {
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: #ffd966;
+      transition: opacity 0.4s;
+      opacity: 0;
+      pointer-events: none;
+      text-shadow: 0 0 8px rgba(255, 200, 80, 0.3);
+    }
+    #toast-area.show {
+      opacity: 1;
+    }
+    #btn-row {
+      display: flex;
+      gap: 6px;
+      justify-content: space-between;
+    }
+    .ctrl-btn {
+      flex: 1;
+      background: #182230;
+      border: 1px solid #2d3f54;
+      border-radius: 14px;
+      color: #d0e0f0;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 0 5px 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.12s;
+      min-width: 0;
+      line-height: 1.2;
+      letter-spacing: 0.3px;
+    }
+    .ctrl-btn:active {
+      background: #253a50;
+    }
+    .ctrl-btn .sub {
+      font-size: 9px;
+      font-weight: 500;
+      color: #7a90a8;
+      margin-top: 1px;
+    }
+    .ctrl-btn .sub.orange {
+      color: #e0a060;
+    }
+    #settings-panel {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #0f1622f0;
+      backdrop-filter: blur(12px);
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      border: 1px solid #243447;
+      border-bottom: none;
+      padding: 18px 20px 24px 20px;
+      z-index: 100;
+      transform: translateY(100%);
+      transition: transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
+      color: #d0e0f0;
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.7);
+    }
+    #settings-panel.open {
+      transform: translateY(0);
+    }
+    .panel-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      color: #b8d8f0;
+      letter-spacing: 0.5px;
+    }
+    .setting-group {
+      margin-bottom: 14px;
+    }
+    .setting-label {
+      font-size: 12px;
+      color: #8aa0b8;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .pill-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pill-btn {
+      flex: 1;
+      min-width: 60px;
+      background: #182230;
+      border: 1px solid #2d3f54;
+      border-radius: 12px;
+      color: #c0d0e0;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 4px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .pill-btn:active {
+      background: #253a50;
+    }
+    .pill-btn.active {
+      background: #1e3a4a;
+      border-color: #4a9bb5;
+      color: #a0e0f0;
+    }
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+      font-size: 13px;
+      color: #c0d0e0;
+    }
+    .toggle-switch {
+      width: 44px;
+      height: 24px;
+      background: #2a3a4a;
+      border-radius: 12px;
+      position: relative;
+      cursor: pointer;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .toggle-switch.on {
+      background: #3a8aaa;
+    }
+    .toggle-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 20px;
+      height: 20px;
+      background: #d0e0f0;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+    .toggle-switch.on::after {
+      transform: translateX(20px);
+    }
+    #close-settings {
+      width: 100%;
+      margin-top: 8px;
+      background: #2a3a4a;
+      border: 1px solid #3d5065;
+      border-radius: 14px;
+      color: #d0e0f0;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 0;
+      text-align: center;
+      cursor: pointer;
+    }
+    #close-settings:active {
+      background: #3a4a5a;
+    }
+    #level-panel {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 85%;
+      max-width: 340px;
+      background: #0f1622f8;
+      backdrop-filter: blur(16px);
+      border-radius: 24px;
+      border: 1px solid #2d4055;
+      padding: 20px 18px;
+      z-index: 200;
+      display: none;
+      color: #d0e0f0;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+    }
+    #level-panel.show {
+      display: block;
+    }
+    .level-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: #182230;
+      border-radius: 14px;
+      margin-bottom: 8px;
+      border: 1px solid #2d3f54;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .level-item:active {
+      background: #253a50;
+    }
+    .level-item.locked {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .level-item .stars {
+      color: #ffd966;
+      font-size: 14px;
+      letter-spacing: 2px;
+    }
+    #modal-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.7);
+      z-index: 300;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    #modal-overlay.show {
+      display: flex;
+    }
+    #modal-content {
+      background: #121a26;
+      border: 1px solid #2d4055;
+      border-radius: 24px;
+      padding: 24px 22px;
+      width: 82%;
+      max-width: 320px;
+      color: #d0e0f0;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+    }
+    .rhythm-row {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .rhythm-row .ant-label {
+      font-size: 11px;
+      color: #8aa0b8;
+      width: 40px;
+      flex-shrink: 0;
+    }
+    .rhythm-row .rhythm-group-inner {
+      display: flex;
+      gap: 4px;
+      flex: 1;
+    }
+    .rhythm-row .pill-btn {
+      min-width: 0;
+      padding: 4px 6px;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+<div id="game-container">
+  <div id="top-info">
+    <div id="title-row">
+      <span id="title">兰顿蚂蚁</span>
+      <span id="version">v0.2.0</span>
+    </div>
+    <div id="rule-desc">白右黑左 · 纯白起步 · 1 蚁 · 规则 右左</div>
+    <div id="stats-row">
+      <span id="step-count">0</span>
+      <span id="sugar-score"></span>
+    </div>
+    <div id="status-row">
+      <span id="run-status">运行</span>
+      <span id="speed-status">速度 1/10 档 · 1×</span>
+      <span id="mode-status">自由·收集</span>
+    </div>
+  </div>
+
+  <div id="mode-bar">
+    <div class="mode-btn" id="btn-level">关卡模式</div>
+    <div class="mode-btn" id="btn-follow">跟随:自由</div>
+    <div class="mode-btn" id="btn-daily">每日挑战</div>
+  </div>
+
+  <div id="world-wrapper">
+    <canvas id="world-canvas"></canvas>
+    <div id="zoom-controls">
+      <div class="zoom-btn" id="zoom-in">+</div>
+      <div id="zoom-level">6</div>
+      <div class="zoom-btn" id="zoom-out">−</div>
+    </div>
+  </div>
+
+  <div id="bottom-bar">
+    <div id="toast-area"></div>
+    <div id="btn-row">
+      <div class="ctrl-btn" id="btn-slow">减速<span class="sub" id="slow-sub">1×</span></div>
+      <div class="ctrl-btn" id="btn-pause">⏸<span class="sub">暂停</span></div>
+      <div class="ctrl-btn" id="btn-fast">加速<span class="sub" id="fast-sub">2×</span></div>
+      <div class="ctrl-btn" id="btn-rewind">倒带<span class="sub">一步</span></div>
+      <div class="ctrl-btn" id="btn-reset">重开<span class="sub">重置</span></div>
+      <div class="ctrl-btn" id="btn-settings">⚙<span class="sub">设置</span></div>
+    </div>
+  </div>
+
+  <div id="settings-panel">
+    <div class="panel-title">设置</div>
+    <div class="setting-group">
+      <span class="setting-label">蚂蚁数量</span>
+      <div class="pill-group" id="ant-count-group">
+        <div class="pill-btn active" data-count="1">一蚁</div>
+        <div class="pill-btn" data-count="2">两蚁</div>
+        <div class="pill-btn" data-count="3">三蚁</div>
+        <div class="pill-btn" data-count="5">五蚁</div>
+      </div>
+    </div>
+    <div class="setting-group">
+      <span class="setting-label">蚂蚁节奏（每N拍动一步）</span>
+      <div id="rhythm-group"></div>
+    </div>
+    <div class="setting-group">
+      <div class="toggle-row">
+        <span>预测线</span>
+        <div class="toggle-switch" id="toggle-predict"></div>
+      </div>
+      <div class="toggle-row">
+        <span>点格干预</span>
+        <div class="toggle-switch" id="toggle-intervene"></div>
+      </div>
+      <div class="toggle-row">
+        <span>糖粒收集</span>
+        <div class="toggle-switch" id="toggle-sugar"></div>
+      </div>
+    </div>
+    <div class="setting-group" style="display:flex;gap:8px;">
+      <div class="pill-btn" id="panel-rewind" style="flex:1;">倒带一步</div>
+    </div>
+    <div id="close-settings">关闭面板</div>
+  </div>
+
+  <div id="level-panel">
+    <div class="panel-title" style="margin-bottom:12px;">关卡选择</div>
+    <div id="level-list"></div>
+    <div id="close-level" style="text-align:center;margin-top:12px;color:#8aa0b8;font-size:13px;cursor:pointer;padding:6px;">关闭</div>
+  </div>
+
+  <div id="modal-overlay">
+    <div id="modal-content"></div>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEYS = {
+    PROGRESS: 'langton_progress_v020',
+    DAILY: 'langton_daily_v020',
+    GALLERY: 'langton_gallery_v020'
+  };
+
+  const RULE_STR = '右左';
+  const RULE_LEN = 2;
+  const DIRS = [[1,0],[0,1],[-1,0],[0,-1]];
+  const SPEED_STEPS = [1,2,4,8,16,32,64,128,256,512];
+  const MIN_CELL_SIZE = 2;        // ← 缩得更远
+  const MAX_CELL_SIZE = 48;       // ← 放得更大
+  const DEFAULT_CELL_SIZE = 6;    // ← 默认一屏看到更多格子
+  const ANT_COLORS = ['#ffd966','#4adbb0','#ff8a9e','#7ab8ff','#c79aff'];
+
+  class EvolutionCore {
+    constructor() {
+      this.ants = [];
+      this.grid = new Map();
+      this.stepCount = 0;
+      this.ruleStr = RULE_STR;
+      this.ruleLen = RULE_LEN;
+      this.sugars = new Map();
+      this.sugarScore = 0;
+      this.interventionUsed = 0;
+      this.sugarEnabled = true;
+      this.antRhythm = [];
+      this.antTickCounter = [];
+      this.initialized = false;
+      this.highwayDetected = false;
+      this.trajectoryHistory = [];
+      this._hashSeed = 0;
+    }
+
+    init(antCount = 1) {
+      this.grid.clear();
+      this.ants = [];
+      this.sugars.clear();
+      this.stepCount = 0;
+      this.sugarScore = 0;
+      this.interventionUsed = 0;
+      this.highwayDetected = false;
+      this.trajectoryHistory = [];
+
+      const placements = this._generateAntPlacements(antCount);
+      for (let i = 0; i < antCount; i++) {
+        const [x, y, dir] = placements[i];
+        this.ants.push({ x, y, dir });
+      }
+
+      this.antRhythm = new Array(antCount).fill(1);
+      this.antTickCounter = new Array(antCount).fill(0);
+
+      if (this.sugarEnabled) {
+        this._spawnInitialSugars(8);
+      }
+
+      this.initialized = true;
+    }
+
+    _generateAntPlacements(count) {
+      if (count === 1) return [[0,0,3]];
+      if (count === 2) return [[-2,0,0],[2,0,2]];
+      if (count === 3) return [[0,-2,3],[2,2,1],[-2,2,2]];
+      return [[0,0,3],[3,2,0],[-3,1,1],[2,-3,2],[-2,-2,0]];
+    }
+
+    _spawnInitialSugars(count) {
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + (this._hashSeed * 1.7);
+        const r = 4 + (i % 3);
+        const x = Math.round(Math.cos(angle) * r);
+        const y = Math.round(Math.sin(angle) * r);
+        const key = `${x},${y}`;
+        if (!this.grid.has(key)) {
+          this.sugars.set(key, true);
+        }
+      }
+    }
+
+    _deterministicHash(a, b, c) {
+      let h = (a * 2654435761 + b * 40503 + c * 123457) >>> 0;
+      h = ((h >>> 16) ^ h) * 0x45d9f3b >>> 0;
+      h = ((h >>> 16) ^ h) * 0x45d9f3b >>> 0;
+      return (h >>> 16) ^ h;
+    }
+
+    _replenishSugars() {
+      const target = 8;
+      if (this.sugars.size >= target) return;
+      const ant = this.ants[0];
+      if (!ant) return;
+      let attempts = 0;
+      while (this.sugars.size < target && attempts < 100) {
+        const hash = this._deterministicHash(this.stepCount, this.sugarScore, attempts);
+        const angle = (hash % 360) * Math.PI / 180;
+        const r = 3 + (hash % 5);
+        const x = ant.x + Math.round(Math.cos(angle) * r);
+        const y = ant.y + Math.round(Math.sin(angle) * r);
+        const key = `${x},${y}`;
+        if (!this.grid.has(key) && !this.sugars.has(key)) {
+          this.sugars.set(key, true);
+        }
+        attempts++;
+      }
+    }
+
+    step() {
+      if (!this.initialized) return null;
+
+      const tick = this.stepCount;
+      const changes = {
+        tick,
+        gridChanges: [],
+        antMoves: [],
+        sugarsEaten: [],
+        sugarsAdded: [],
+        scoreDelta: 0
+      };
+
+      for (let i = 0; i < this.ants.length; i++) {
+        const rhythm = this.antRhythm[i] || 1;
+        if (tick % rhythm !== 0) continue;
+
+        const ant = this.ants[i];
+        const key = `${ant.x},${ant.y}`;
+        const colorIdx = this.grid.get(key) || 0;
+        const ruleChar = this.ruleStr[colorIdx % this.ruleLen];
+        const oldX = ant.x, oldY = ant.y, oldDir = ant.dir;
+
+        if (ruleChar === '右') {
+          ant.dir = (ant.dir + 1) % 4;
+        } else {
+          ant.dir = (ant.dir + 3) % 4;
+        }
+
+        const newColor = (colorIdx + 1) % this.ruleLen;
+        if (newColor === 0) {
+          this.grid.delete(key);
+        } else {
+          this.grid.set(key, newColor);
+        }
+        changes.gridChanges.push({ key, oldColor: colorIdx });
+
+        const [dx, dy] = DIRS[ant.dir];
+        ant.x += dx;
+        ant.y += dy;
+
+        const newKey = `${ant.x},${ant.y}`;
+        if (this.sugarEnabled && this.sugars.has(newKey)) {
+          this.sugars.delete(newKey);
+          this.sugarScore += 1;
+          changes.scoreDelta += 1;
+          changes.sugarsEaten.push(newKey);
+        }
+
+        changes.antMoves.push({
+          index: i, oldX, oldY, oldDir,
+          newX: ant.x, newY: ant.y, newDir: ant.dir
+        });
+      }
+
+      if (this.sugarEnabled) {
+        const before = new Set(this.sugars.keys());
+        this._replenishSugars();
+        for (const k of this.sugars.keys()) {
+          if (!before.has(k)) {
+            changes.sugarsAdded.push(k);
+          }
+        }
+      }
+
+      this.stepCount++;
+
+      if (this.ants.length === 1) {
+        this.trajectoryHistory.push({ x: this.ants[0].x, y: this.ants[0].y });
+        if (this.trajectoryHistory.length > 300) {
+          this.trajectoryHistory.shift();
+        }
+      }
+
+      this._checkHighway();
+      return changes;
+    }
+
+    _checkHighway() {
+      if (this.ants.length !== 1 || this.stepCount <= 5000 || this.highwayDetected) return;
+      const hist = this.trajectoryHistory;
+      if (hist.length < 120) return;
+      const recent = hist.slice(-100);
+      const prev = hist.slice(-200, -100);
+      if (recent.length < 100 || prev.length < 100) return;
+
+      const dirFromWindow = (win) => {
+        const dx = win[win.length-1].x - win[0].x;
+        const dy = win[win.length-1].y - win[0].y;
+        if (dx === 0 && dy === 0) return null;
+        if (Math.abs(dx) !== Math.abs(dy)) return null;
+        return { sx: Math.sign(dx), sy: Math.sign(dy) };
+      };
+
+      const d1 = dirFromWindow(prev);
+      const d2 = dirFromWindow(recent);
+      if (d1 && d2 && d1.sx === d2.sx && d1.sy === d2.sy) {
+        this.highwayDetected = true;
+      }
+    }
+
+    intervene(x, y) {
+      const key = `${x},${y}`;
+      const oldColor = this.grid.get(key) || 0;
+      const newColor = (oldColor + 1) % this.ruleLen;
+      if (newColor === 0) {
+        this.grid.delete(key);
+      } else {
+        this.grid.set(key, newColor);
+      }
+      this.interventionUsed++;
+      return { key, oldColor, newColor };
+    }
+
+    rewind(changes) {
+      if (!changes) return;
+      for (const gc of changes.gridChanges) {
+        if (gc.oldColor === 0) {
+          this.grid.delete(gc.key);
+        } else {
+          this.grid.set(gc.key, gc.oldColor);
+        }
+      }
+      for (const am of changes.antMoves) {
+        const ant = this.ants[am.index];
+        if (ant) {
+          ant.x = am.oldX;
+          ant.y = am.oldY;
+          ant.dir = am.oldDir;
+        }
+      }
+      for (const k of changes.sugarsEaten) {
+        this.sugars.set(k, true);
+      }
+      for (const k of changes.sugarsAdded) {
+        this.sugars.delete(k);
+      }
+      this.sugarScore -= changes.scoreDelta;
+      this.stepCount--;
+      if (this.trajectoryHistory.length > 0) {
+        this.trajectoryHistory.pop();
+      }
+    }
+
+    clone() {
+      const c = new EvolutionCore();
+      c.grid = new Map(this.grid);
+      c.ants = this.ants.map(a => ({ x: a.x, y: a.y, dir: a.dir }));
+      c.stepCount = this.stepCount;
+      c.ruleStr = this.ruleStr;
+      c.ruleLen = this.ruleLen;
+      c.sugars = new Map(this.sugars);
+      c.sugarScore = this.sugarScore;
+      c.sugarEnabled = this.sugarEnabled;
+      c.antRhythm = [...this.antRhythm];
+      c.antTickCounter = [...this.antTickCounter];
+      c.initialized = this.initialized;
+      c.highwayDetected = this.highwayDetected;
+      c.trajectoryHistory = this.trajectoryHistory.map(p => ({...p}));
+      c._hashSeed = this._hashSeed;
+      return c;
+    }
+
+    predictTrajectories(steps = 150) {
+      const clone = this.clone();
+      const paths = clone.ants.map(() => []);
+      for (let i = 0; i < clone.ants.length; i++) {
+        paths[i].push({ x: clone.ants[i].x, y: clone.ants[i].y });
+      }
+      for (let s = 0; s < steps; s++) {
+        clone.step();
+        for (let i = 0; i < clone.ants.length; i++) {
+          paths[i].push({ x: clone.ants[i].x, y: clone.ants[i].y });
+        }
+      }
+      return paths;
+    }
+  }
+
+  const core = new EvolutionCore();
+  let isRunning = true;
+  let speedIndex = 0;
+  let cellSize = DEFAULT_CELL_SIZE;
+  let cameraX = 0, cameraY = 0;
+  let followAntIndex = -1;
+  let predictEnabled = false;
+  let interveneEnabled = false;
+  let sugarEnabled = true;
+  let rewindStack = [];
+  let maxRewind = 50;
+  let gameMode = 'free';
+  let currentLevel = -1;
+  let dailyChallenge = null;
+  let highwayNotified = false;
+
+  let rhythmControlsCreated = false;
+  let rhythmControlsAntCount = 0;
+
+  let progress = { unlockedLevels: 1, levelStars: {}, levelInterventionUsed: {} };
+  let dailyRecords = {};
+  let galleryUnlocked = new Set();
+
+  function loadStorage() {
+    try {
+      const p = localStorage.getItem(STORAGE_KEYS.PROGRESS);
+      if (p) progress = JSON.parse(p);
+      const d = localStorage.getItem(STORAGE_KEYS.DAILY);
+      if (d) dailyRecords = JSON.parse(d);
+      const g = localStorage.getItem(STORAGE_KEYS.GALLERY);
+      if (g) {
+        const arr = JSON.parse(g);
+        galleryUnlocked = new Set(arr);
+      }
+    } catch (e) {}
+  }
+  function saveProgress() {
+    try { localStorage.setItem(STORAGE_KEYS.PROGRESS, JSON.stringify(progress)); } catch (e) {}
+  }
+  loadStorage();
+
+  const canvas = document.getElementById('world-canvas');
+  const ctx = canvas.getContext('2d');
+  const stepCountEl = document.getElementById('step-count');
+  const sugarScoreEl = document.getElementById('sugar-score');
+  const runStatusEl = document.getElementById('run-status');
+  const speedStatusEl = document.getElementById('speed-status');
+  const modeStatusEl = document.getElementById('mode-status');
+  const ruleDescEl = document.getElementById('rule-desc');
+  const toastEl = document.getElementById('toast-area');
+  const zoomLevelEl = document.getElementById('zoom-level');
+  const settingsPanel = document.getElementById('settings-panel');
+  const levelPanel = document.getElementById('level-panel');
+  const modalOverlay = document.getElementById('modal-overlay');
+  const modalContent = document.getElementById('modal-content');
+
+  function showToast(msg, duration = 1500) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastEl._timer);
+    toastEl._timer = setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, duration);
+  }
+
+  function formatStep(n) {
+    return n.toLocaleString('en-US');
+  }
+
+  function updateRhythmActiveState(antIndex, activeRhythm) {
+    const row = document.querySelector(`.rhythm-row[data-ant="${antIndex}"]`);
+    if (!row) return;
+    row.querySelectorAll('.pill-btn').forEach(btn => {
+      btn.classList.toggle('active', parseInt(btn.dataset.rhythm) === activeRhythm);
+    });
+  }
+
+  function ensureRhythmControls() {
+    const antCount = core.ants.length;
+    const container = document.getElementById('rhythm-group');
+
+    if (rhythmControlsCreated && rhythmControlsAntCount === antCount) {
+      for (let i = 0; i < antCount; i++) {
+        updateRhythmActiveState(i, core.antRhythm[i] || 1);
+      }
+      return;
+    }
+
+    container.innerHTML = '';
+    for (let i = 0; i < antCount; i++) {
+      const row = document.createElement('div');
+      row.className = 'rhythm-row';
+      row.dataset.ant = i;
+
+      const label = document.createElement('span');
+      label.className = 'ant-label';
+      label.textContent = `蚁${i + 1}`;
+      row.appendChild(label);
+
+      const inner = document.createElement('div');
+      inner.className = 'rhythm-group-inner';
+
+      for (let r = 1; r <= 4; r++) {
+        const btn = document.createElement('div');
+        btn.className = 'pill-btn';
+        btn.textContent = `${r}拍`;
+        btn.dataset.ant = i;
+        btn.dataset.rhythm = r;
+        btn.addEventListener('click', () => {
+          core.antRhythm[i] = r;
+          updateRhythmActiveState(i, r);
+          showToast(`蚁${i + 1} 节奏改为 每${r}拍`);
+        });
+        inner.appendChild(btn);
+      }
+      row.appendChild(inner);
+      container.appendChild(row);
+    }
+
+    rhythmControlsCreated = true;
+    rhythmControlsAntCount = antCount;
+
+    for (let i = 0; i < antCount; i++) {
+      updateRhythmActiveState(i, core.antRhythm[i] || 1);
+    }
+  }
+
+  function updateUI() {
+    stepCountEl.textContent = formatStep(core.stepCount);
+    if (sugarEnabled) {
+      sugarScoreEl.textContent = `🍬 ${core.sugarScore}`;
+    } else {
+      sugarScoreEl.textContent = '';
+    }
+
+    ruleDescEl.textContent = `白右黑左 · 纯白起步 · ${core.ants.length} 蚁 · 规则 ${core.ruleStr}`;
+    runStatusEl.textContent = isRunning ? '运行' : '暂停';
+    speedStatusEl.textContent = `速度 ${speedIndex+1}/10 档 · ${SPEED_STEPS[speedIndex]}×`;
+
+    let modeText = '自由';
+    if (gameMode === 'level') modeText = `关卡${currentLevel+1}`;
+    else if (gameMode === 'daily') modeText = '每日挑战';
+    modeText += sugarEnabled ? '·收集' : '';
+    modeStatusEl.textContent = modeText;
+
+    zoomLevelEl.textContent = cellSize;
+
+    const slowSub = document.getElementById('slow-sub');
+    const fastSub = document.getElementById('fast-sub');
+    if (speedIndex === 0) {
+      slowSub.textContent = '到头了';
+      slowSub.classList.add('orange');
+    } else {
+      slowSub.textContent = `${SPEED_STEPS[speedIndex-1]}×`;
+      slowSub.classList.remove('orange');
+    }
+    if (speedIndex === SPEED_STEPS.length - 1) {
+      fastSub.textContent = '到头了';
+      fastSub.classList.add('orange');
+    } else {
+      fastSub.textContent = `${SPEED_STEPS[speedIndex+1]}×`;
+      fastSub.classList.remove('orange');
+    }
+
+    const followBtn = document.getElementById('btn-follow');
+    if (followAntIndex === -1) {
+      followBtn.textContent = '跟随:自由';
+    } else {
+      followBtn.textContent = `跟随:蚁${followAntIndex+1}`;
+    }
+
+    const pauseBtn = document.getElementById('btn-pause');
+    pauseBtn.innerHTML = isRunning ? '⏸<span class="sub">暂停</span>' : '▶<span class="sub">继续</span>';
+
+    document.getElementById('toggle-sugar').classList.toggle('on', sugarEnabled);
+    document.getElementById('toggle-predict').classList.toggle('on', predictEnabled);
+    document.getElementById('toggle-intervene').classList.toggle('on', interveneEnabled);
+
+    document.querySelectorAll('#ant-count-group .pill-btn').forEach(btn => {
+      btn.classList.toggle('active', parseInt(btn.dataset.count) === core.ants.length);
+    });
+
+    ensureRhythmControls();
+  }
+
+  function resizeCanvas() {
+    const wrapper = document.getElementById('world-wrapper');
+    const rect = wrapper.getBoundingClientRect();
+    canvas.width = rect.width * window.devicePixelRatio;
+    canvas.height = rect.height * window.devicePixelRatio;
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+    ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+  }
+
+  function worldToScreen(wx, wy) {
+    const rect = canvas.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const sx = cx + (wx - cameraX) * cellSize;
+    const sy = cy + (wy - cameraY) * cellSize;
+    return { sx, sy };
+  }
+
+  function screenToWorld(sx, sy) {
+    const rect = canvas.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const wx = cameraX + (sx - cx) / cellSize;
+    const wy = cameraY + (sy - cy) / cellSize;
+    return { wx, wy };
+  }
+
+  function render() {
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = '#070a0f';
+    ctx.fillRect(0, 0, w, h);
+
+    const viewRadiusX = w / (2 * cellSize) + 2;
+    const viewRadiusY = h / (2 * cellSize) + 2;
+    const minX = Math.floor(cameraX - viewRadiusX);
+    const maxX = Math.ceil(cameraX + viewRadiusX);
+    const minY = Math.floor(cameraY - viewRadiusY);
+    const maxY = Math.ceil(cameraY + viewRadiusY);
+
+    ctx.strokeStyle = '#16212e';
+    ctx.lineWidth = 0.5;
+    for (let x = minX; x <= maxX; x++) {
+      const { sx } = worldToScreen(x, 0);
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, h);
+      ctx.stroke();
+    }
+    for (let y = minY; y <= maxY; y++) {
+      const { sy } = worldToScreen(0, y);
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(w, sy);
+      ctx.stroke();
+    }
+
+    for (const [key, colorIdx] of core.grid) {
+      if (colorIdx === 0) continue;
+      const [xs, ys] = key.split(',').map(Number);
+      if (xs < minX || xs > maxX || ys < minY || ys > maxY) continue;
+      const { sx, sy } = worldToScreen(xs, ys);
+      ctx.fillStyle = colorIdx === 1 ? '#1e2d42' : (colorIdx === 2 ? '#3a2a4a' : '#2a3a3a');
+      ctx.fillRect(sx, sy, cellSize, cellSize);
+    }
+
+    if (sugarEnabled) {
+      const t = Date.now() / 1000;
+      const pulse = 0.6 + 0.4 * Math.sin(t * 3);
+      for (const key of core.sugars.keys()) {
+        const [xs, ys] = key.split(',').map(Number);
+        if (xs < minX - 1 || xs > maxX + 1 || ys < minY - 1 || ys > maxY + 1) continue;
+        const { sx, sy } = worldToScreen(xs, ys);
+        const cx = sx + cellSize / 2;
+        const cy = sy + cellSize / 2;
+        const r = cellSize * 0.35;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = `rgba(255, 210, 80, ${0.7 + 0.3 * pulse})`;
+        ctx.shadowColor = '#ffd966';
+        ctx.shadowBlur = 12 * pulse;
+        ctx.fillRect(-r, -r, r*2, r*2);
+        ctx.restore();
+      }
+    }
+
+    if (predictEnabled) {
+      const trajectories = core.predictTrajectories(150);
+      for (let i = 0; i < trajectories.length; i++) {
+        const path = trajectories[i];
+        ctx.beginPath();
+        ctx.strokeStyle = ANT_COLORS[i % ANT_COLORS.length];
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        for (let j = 0; j < path.length; j++) {
+          const { sx, sy } = worldToScreen(path[j].x, path[j].y);
+          if (j === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    for (let i = 0; i < core.ants.length; i++) {
+      const ant = core.ants[i];
+      const { sx, sy } = worldToScreen(ant.x, ant.y);
+      const cx = sx + cellSize / 2;
+      const cy = sy + cellSize / 2;
+      const r = Math.max(3, cellSize * 0.3);
+      const color = ANT_COLORS[i % ANT_COLORS.length];
+
+      ctx.save();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const [dx, dy] = DIRS[ant.dir];
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.moveTo(cx + dx * r * 0.5, cy + dy * r * 0.5);
+      ctx.lineTo(cx + dx * r * 2.2, cy + dy * r * 2.2);
+      ctx.stroke();
+    }
+
+    if (core.highwayDetected && !highwayNotified) {
+      highwayNotified = true;
+      showToast('高速公路出现！秩序从混沌中长出', 3500);
+    }
+  }
+
+  let lastTime = 0;
+  let accumulatedTime = 0;
+  let animationFrameId = null;
+
+  function gameLoop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const delta = Math.min(timestamp - lastTime, 100);
+    lastTime = timestamp;
+
+    if (isRunning) {
+      const speedMult = SPEED_STEPS[speedIndex];
+      const baseStepsPerSec = 8;
+      const stepsPerSec = baseStepsPerSec * speedMult;
+      accumulatedTime += delta;
+      const stepsToRun = Math.floor(accumulatedTime / (1000 / stepsPerSec));
+      if (stepsToRun > 0) {
+        accumulatedTime -= stepsToRun * (1000 / stepsPerSec);
+        for (let i = 0; i < stepsToRun; i++) {
+          const changes = core.step();
+          if (changes) {
+            rewindStack.push(changes);
+            if (rewindStack.length > maxRewind) rewindStack.shift();
+          }
+          checkGoals();
+          if (!isRunning) break;
+        }
+      }
+    }
+
+    if (followAntIndex >= 0 && core.ants[followAntIndex]) {
+      const ant = core.ants[followAntIndex];
+      cameraX = ant.x;
+      cameraY = ant.y;
+    }
+
+    render();
+    updateUI();
+    animationFrameId = requestAnimationFrame(gameLoop);
+  }
+
+  function checkGoals() {
+    if (gameMode === 'level' && currentLevel >= 0) {
+      const goal = LEVELS[currentLevel].goal;
+      if (goal.type === 'steps' && core.stepCount >= goal.count) {
+        if (!LEVELS[currentLevel].completed) {
+          LEVELS[currentLevel].completed = true;
+          onLevelComplete();
+        }
+      } else if (goal.type === 'highway' && core.highwayDetected) {
+        if (!LEVELS[currentLevel].completed) {
+          LEVELS[currentLevel].completed = true;
+          onLevelComplete();
+        }
+      } else if (goal.type === 'ants_steps' && core.ants.length >= goal.ants && core.stepCount >= goal.count) {
+        if (!LEVELS[currentLevel].completed) {
+          LEVELS[currentLevel].completed = true;
+          onLevelComplete();
+        }
+      }
+    }
+    if (gameMode === 'daily' && dailyChallenge && !dailyChallenge.completed) {
+      checkDailyGoal();
+    }
+  }
+
+  function onLevelComplete() {
+    const level = LEVELS[currentLevel];
+    if (!level) return;
+    let stars = 1;
+    if (core.interventionUsed === 0) {
+      stars = 2;
+      if (core.sugarScore >= 3) stars = 3;
+    }
+    progress.levelStars[currentLevel] = Math.max(progress.levelStars[currentLevel] || 0, stars);
+    if (currentLevel + 1 > progress.unlockedLevels) {
+      progress.unlockedLevels = currentLevel + 2;
+    }
+    saveProgress();
+    showLevelResult(stars);
+  }
+
+  function showLevelResult(stars) {
+    modalContent.innerHTML = `
+      <div style="text-align:center;margin-bottom:16px;">
+        <div style="font-size:20px;font-weight:700;color:#b8d8f0;">关卡完成！</div>
+        <div style="font-size:36px;color:#ffd966;letter-spacing:6px;margin:8px 0;">${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</div>
+        <div style="font-size:13px;color:#8aa0b8;">步数 ${formatStep(core.stepCount)} · 收糖 ${core.sugarScore} · 干预 ${core.interventionUsed}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        ${currentLevel < LEVELS.length - 1 ? `<div class="pill-btn" id="modal-next-level" style="padding:10px;">下一关</div>` : ''}
+        <div class="pill-btn" id="modal-stay" style="padding:10px;">留在本关继续看</div>
+        <div class="pill-btn" id="modal-free" style="padding:10px;">回到自由模式</div>
+      </div>
+    `;
+    modalOverlay.classList.add('show');
+    document.getElementById('modal-stay').onclick = () => {
+      modalOverlay.classList.remove('show');
+      level.completed = true;
+    };
+    document.getElementById('modal-free').onclick = () => {
+      modalOverlay.classList.remove('show');
+      gameMode = 'free';
+      currentLevel = -1;
+    };
+    const nextBtn = document.getElementById('modal-next-level');
+    if (nextBtn) {
+      nextBtn.onclick = () => {
+        modalOverlay.classList.remove('show');
+        startLevel(currentLevel + 1);
+      };
+    }
+  }
+
+  const LEVELS = [
+    { name: '初遇混沌', desc: '一只蚂蚁，走到一千步', goal: { type: 'steps', count: 1000 }, completed: false },
+    { name: '秩序涌现', desc: '触发一次高速公路才算赢', goal: { type: 'highway' }, completed: false },
+    { name: '双蚁共舞', desc: '两只蚂蚁共走到三千步', goal: { type: 'ants_steps', ants: 2, count: 3000 }, completed: false },
+    { name: '对称花园', desc: '用四种颜色的规则走到六千步，长出对称花形', goal: { type: 'steps', count: 6000 }, completed: false, ruleOverride: '右左左左' },
+    { name: '三蚁乱舞', desc: '三只蚂蚁共走到四千步', goal: { type: 'ants_steps', ants: 3, count: 4000 }, completed: false }
+  ];
+
+  function startLevel(index) {
+    if (index < 0 || index >= LEVELS.length) return;
+    if (index >= progress.unlockedLevels) {
+      showToast('该关卡尚未解锁');
+      return;
+    }
+    currentLevel = index;
+    gameMode = 'level';
+    const level = LEVELS[index];
+    core.init(level.goal.ants || 1);
+    if (level.ruleOverride) {
+      core.ruleStr = level.ruleOverride;
+      core.ruleLen = level.ruleOverride.length;
+    } else {
+      core.ruleStr = RULE_STR;
+      core.ruleLen = RULE_LEN;
+    }
+    core.highwayDetected = false;
+    level.completed = false;
+    rewindStack = [];
+    isRunning = true;
+    followAntIndex = 0;
+    cameraX = core.ants[0]?.x || 0;
+    cameraY = core.ants[0]?.y || 0;
+    highwayNotified = false;
+    rhythmControlsCreated = false;
+    showToast(`进入关卡：${level.name}`);
+    updateUI();
+  }
+
+  function getDailyDateString() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+
+  function generateDailyChallenge() {
+    const dateStr = getDailyDateString();
+    let hash = 0;
+    for (let i = 0; i < dateStr.length; i++) {
+      hash = ((hash << 5) - hash) + dateStr.charCodeAt(i);
+      hash |= 0;
+    }
+    hash = Math.abs(hash);
+    const templates = [
+      { type: 'steps', count: 500 + (hash % 5) * 100, ants: 1 },
+      { type: 'sugar', count: 3 + (hash % 3), ants: 1 },
+      { type: 'highway', ants: 1 },
+      { type: 'ants_steps', ants: 2 + (hash % 2), count: 800 + (hash % 3) * 200 }
+    ];
+    const tmpl = templates[hash % templates.length];
+    return {
+      date: dateStr,
+      type: tmpl.type,
+      count: tmpl.count,
+      ants: tmpl.ants || 1,
+      seed: hash,
+      completed: false,
+      submitted: false,
+      stars: 0
+    };
+  }
+
+  function startDailyChallenge() {
+    const dateStr = getDailyDateString();
+    if (dailyRecords[dateStr] && dailyRecords[dateStr].submitted) {
+      showToast('今日挑战已提交，明天再来');
+      return;
+    }
+    dailyChallenge = generateDailyChallenge();
+    if (dailyRecords[dateStr]) {
+      dailyChallenge.submitted = dailyRecords[dateStr].submitted;
+    }
+    gameMode = 'daily';
+    currentLevel = -1;
+    core.init(dailyChallenge.ants);
+    core.ruleStr = RULE_STR;
+    core.ruleLen = RULE_LEN;
+    rewindStack = [];
+    isRunning = true;
+    followAntIndex = 0;
+    cameraX = core.ants[0]?.x || 0;
+    cameraY = core.ants[0]?.y || 0;
+    highwayNotified = false;
+    rhythmControlsCreated = false;
+    showToast(`每日挑战：${dailyChallenge.date}`);
+    updateUI();
+  }
+
+  function checkDailyGoal() {
+    if (!dailyChallenge || dailyChallenge.completed) return;
+    let done = false;
+    if (dailyChallenge.type === 'steps' && core.stepCount >= dailyChallenge.count) done = true;
+    else if (dailyChallenge.type === 'sugar' && core.sugarScore >= dailyChallenge.count) done = true;
+    else if (dailyChallenge.type === 'highway' && core.highwayDetected) done = true;
+    else if (dailyChallenge.type === 'ants_steps' && core.ants.length >= dailyChallenge.ants && core.stepCount >= dailyChallenge.count) done = true;
+
+    if (done) {
+      dailyChallenge.completed = true;
+      if (core.interventionUsed === 0) dailyChallenge.stars = 3;
+      else if (core.interventionUsed <= 1) dailyChallenge.stars = 2;
+      else dailyChallenge.stars = 1;
+      showToast('每日挑战达成！可以提交成绩了');
+    }
+  }
+
+  function bindEvents() {
+    document.getElementById('btn-level').onclick = () => {
+      renderLevelList();
+      levelPanel.classList.add('show');
+    };
+    document.getElementById('close-level').onclick = () => {
+      levelPanel.classList.remove('show');
+    };
+    document.getElementById('btn-follow').onclick = () => {
+      if (core.ants.length === 0) return;
+      if (followAntIndex === -1) {
+        followAntIndex = 0;
+      } else if (followAntIndex < core.ants.length - 1) {
+        followAntIndex++;
+      } else {
+        followAntIndex = -1;
+      }
+      updateUI();
+      showToast(followAntIndex === -1 ? '自由视角' : `锁定蚁${followAntIndex+1}`);
+    };
+    document.getElementById('btn-daily').onclick = () => {
+      startDailyChallenge();
+    };
+
+    document.getElementById('zoom-in').onclick = () => {
+      cellSize = Math.min(MAX_CELL_SIZE, cellSize + 2);
+      updateUI();
+    };
+    document.getElementById('zoom-out').onclick = () => {
+      cellSize = Math.max(MIN_CELL_SIZE, cellSize - 2);
+      updateUI();
+    };
+
+    document.getElementById('btn-slow').onclick = () => {
+      if (speedIndex > 0) {
+        speedIndex--;
+        showToast(`减速到 ${SPEED_STEPS[speedIndex]}×`);
+      } else {
+        showToast('已是最低速度');
+      }
+      updateUI();
+    };
+    document.getElementById('btn-fast').onclick = () => {
+      if (speedIndex < SPEED_STEPS.length - 1) {
+        speedIndex++;
+        showToast(`加速到 ${SPEED_STEPS[speedIndex]}×`);
+      } else {
+        showToast('已达最高速度');
+      }
+      updateUI();
+    };
+    document.getElementById('btn-pause').onclick = () => {
+      isRunning = !isRunning;
+      showToast(isRunning ? '继续运行' : '已暂停');
+      updateUI();
+    };
+    document.getElementById('btn-rewind').onclick = () => {
+      if (rewindStack.length > 0) {
+        const changes = rewindStack.pop();
+        core.rewind(changes);
+        showToast('倒带一步');
+        updateUI();
+      } else {
+        showToast('没有可倒带的步骤');
+      }
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      resetGame();
+    };
+    document.getElementById('btn-settings').onclick = () => {
+      settingsPanel.classList.toggle('open');
+    };
+    document.getElementById('close-settings').onclick = () => {
+      settingsPanel.classList.remove('open');
+    };
+
+    document.querySelectorAll('#ant-count-group .pill-btn').forEach(btn => {
+      btn.onclick = () => {
+        const count = parseInt(btn.dataset.count);
+        core.init(count);
+        core.ruleStr = RULE_STR;
+        core.ruleLen = RULE_LEN;
+        rewindStack = [];
+        followAntIndex = 0;
+        cameraX = core.ants[0]?.x || 0;
+        cameraY = core.ants[0]?.y || 0;
+        rhythmControlsCreated = false;
+        showToast(`重新开局：${count}只蚂蚁`);
+        updateUI();
+      };
+    });
+
+    document.getElementById('toggle-predict').onclick = function() {
+      predictEnabled = !predictEnabled;
+      this.classList.toggle('on', predictEnabled);
+      showToast(predictEnabled ? '预测线开' : '预测线关');
+    };
+    document.getElementById('toggle-intervene').onclick = function() {
+      interveneEnabled = !interveneEnabled;
+      this.classList.toggle('on', interveneEnabled);
+      if (interveneEnabled) {
+        settingsPanel.classList.remove('open');
+        showToast('点格干预开：点棋盘翻色');
+      } else {
+        showToast('点格干预关');
+      }
+    };
+    document.getElementById('toggle-sugar').onclick = function() {
+      sugarEnabled = !sugarEnabled;
+      core.sugarEnabled = sugarEnabled;
+      this.classList.toggle('on', sugarEnabled);
+      showToast(sugarEnabled ? '糖粒收集开' : '糖粒收集关');
+      updateUI();
+    };
+    document.getElementById('panel-rewind').onclick = () => {
+      if (rewindStack.length > 0) {
+        const changes = rewindStack.pop();
+        core.rewind(changes);
+        showToast('倒带一步');
+        updateUI();
+      } else {
+        showToast('没有可倒带的步骤');
+      }
+    };
+
+    let isDragging = false;
+    let dragStartX = 0, dragStartY = 0;
+    let dragStartCamX = 0, dragStartCamY = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && e.isPrimary === false) return;
+      isDragging = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragStartCamX = cameraX;
+      dragStartCamY = cameraY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        followAntIndex = -1;
+        cameraX = dragStartCamX - dx / cellSize;
+        cameraY = dragStartCamY - dy / cellSize;
+        updateUI();
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.abs(dx) < 5 && Math.abs(dy) < 5) {
+        if (interveneEnabled) {
+          const rect = canvas.getBoundingClientRect();
+          const sx = e.clientX - rect.left;
+          const sy = e.clientY - rect.top;
+          const { wx, wy } = screenToWorld(sx, sy);
+          const gx = Math.floor(wx);
+          const gy = Math.floor(wy);
+          if (core.interventionUsed < 10) {
+            core.intervene(gx, gy);
+            showToast(`干预：翻转 (${gx},${gy})`);
+            updateUI();
+          } else {
+            showToast('干预次数已用尽');
+          }
+        }
+      }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const { wx, wy } = screenToWorld(sx, sy);
+      if (e.deltaY < 0) {
+        cellSize = Math.min(MAX_CELL_SIZE, cellSize + 2);
+      } else {
+        cellSize = Math.max(MIN_CELL_SIZE, cellSize - 2);
+      }
+      const newCx = wx - (sx - rect.width / 2) / cellSize;
+      const newCy = wy - (sy - rect.height / 2) / cellSize;
+      cameraX = newCx;
+      cameraY = newCy;
+      followAntIndex = -1;
+      updateUI();
+    }, { passive: false });
+
+    let pinchStartDist = 0;
+    let pinchStartSize = cellSize;
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy);
+        pinchStartSize = cellSize;
+        isDragging = false;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (pinchStartDist > 0) {
+          const scale = dist / pinchStartDist;
+          cellSize = Math.max(MIN_CELL_SIZE, Math.min(MAX_CELL_SIZE, Math.round(pinchStartSize * scale)));
+          followAntIndex = -1;
+          updateUI();
+        }
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    });
+  }
+
+  function renderLevelList() {
+    const container = document.getElementById('level-list');
+    container.innerHTML = '';
+    LEVELS.forEach((level, i) => {
+      const unlocked = i < progress.unlockedLevels;
+      const stars = progress.levelStars[i] || 0;
+      const item = document.createElement('div');
+      item.className = 'level-item' + (unlocked ? '' : ' locked');
+      item.innerHTML = `
+        <div>
+          <div style="font-weight:600;font-size:14px;">${i+1}. ${level.name}</div>
+          <div style="font-size:11px;color:#8aa0b8;">${level.desc}</div>
+        </div>
+        <div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3-stars)}</div>
+      `;
+      if (unlocked) {
+        item.onclick = () => {
+          levelPanel.classList.remove('show');
+          startLevel(i);
+        };
+      }
+      container.appendChild(item);
+    });
+  }
+
+  function resetGame() {
+    core.init(core.ants.length || 1);
+    core.ruleStr = RULE_STR;
+    core.ruleLen = RULE_LEN;
+    rewindStack = [];
+    followAntIndex = 0;
+    cameraX = core.ants[0]?.x || 0;
+    cameraY = core.ants[0]?.y || 0;
+    highwayNotified = false;
+    if (gameMode === 'level') {
+      LEVELS[currentLevel].completed = false;
+    }
+    if (gameMode === 'daily') {
+      dailyChallenge.completed = false;
+    }
+    rhythmControlsCreated = false;
+    showToast('已重置');
+    updateUI();
+  }
+
+  function init() {
+    resizeCanvas();
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+    });
+
+    core.init(1);
+    core.sugarEnabled = sugarEnabled;
+    followAntIndex = -1;            // ← 启动默认不跟随
+    cameraX = 0;                    // ← 摄像机停在原点附近
+    cameraY = 0;
+
+    bindEvents();
+    updateUI();
+    animationFrameId = requestAnimationFrame(gameLoop);
+  }
+
+  window.__langtonDebug = { core, startLevel, startDailyChallenge };
+
+  init();
+})();
+</script>
+</body>
+</html>
