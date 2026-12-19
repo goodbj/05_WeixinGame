@@ -1,0 +1,16083 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+  <title>蛟龙大战 V1.1 · 本地试玩</title>
+  <style>
+    html,body { margin:0; padding:0; background:#050d15; color:#cbe9e2; font-family:"Microsoft YaHei",sans-serif; overflow:hidden; }
+    body { min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; }
+    /* 竖屏铺满：画布按视口短边等比放大，保持 408×440 逻辑比例不变；触摸坐标由 game.js 按 CSS 比例换算 */
+    #game {
+      background:#07131d; image-rendering:auto;
+      width:min(100vw, calc(100dvh * 312 / 536));
+      height:auto; aspect-ratio:312 / 536;
+      max-height:100dvh;
+      box-shadow:0 12px 48px rgba(0,0,0,.6); border-radius:8px;
+      touch-action:none; -webkit-user-select:none; user-select:none;
+    }
+    .tip { position:absolute; bottom:2px; left:0; right:0; font-size:10px; color:#557982; text-align:center; padding:0 8px; pointer-events:none; }
+    b { color:#8affdc; }
+    @media (max-height:560px) { .tip { display:none; } }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="312" height="536"></canvas>
+  <div class="tip"><b>蛟龙大战</b> · 手机：左下摇杆移动 / 中间暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P</div>
+  <script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/*
+ * 蛟龙大战 M0 — 构建产物（由 scripts/build-wechat.js 生成，勿手改）
+ * 单文件入口：微信小游戏 game.js / 浏览器 game.js
+ */
+(function () {
+'use strict';
+
+/* ==== constants.js ==== */
+/** 网页版单文件真源参数（2026-12-19 合伙人 7 条改进）。 */
+const NPC_BODY = 8; // NPC 初始尾巴长度；玩家尾巴上限跟它一致
+const TUNING = {
+    initialLength: 7,
+    maxLength: NPC_BODY,        // 玩家尾巴上限 = NPC 初始尾部长度，不无限加长
+    killsToWin: 10,          // 每关击杀 10 个 NPC 才算赢
+    maxLives: 3,             // 玩家每局 3 条命
+    playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
+    npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
+    npcSpawnWarning: 3,      // 秒，出生前闪烁预警
+    hitShrink: 1,
+    fruitScore: 5,      // 吃星果得分（尾巴未满时）
+    fruitMaxBonus: 15,  // 尾巴到上限吃星果：不长节，转加分奖励
+    fruitIntervalMin: 180, // 3 分钟（开场后第一颗、之后每颗都按 3~5 分钟随机）
+    fruitIntervalMax: 300, // 5 分钟
+    baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
+    speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
+    bulletSpeed: 9, // 格/秒，NPC 弹速（保持不变）
+    playerBulletSpeed: 12, // 格/秒，玩家弹速降 50%（原 18，现与 NPC 同）
+    enemyInitialLength: NPC_BODY,
+    chaseRange: 8,       // 敌头距玩家≤8格才可能启动追随
+    chaseChance: 1 / 8,  // 每秒触发概率 1/8
+    chaseDurationMin: 5,
+    chaseDurationMax: 10,
+    enemyFireMin: 2.0,
+    enemyFireMax: 4.0,
+    enemyMinLength: 1,
+    respawnInvincible: 1.6,
+    tailChaseInterval: 20,  // 玩家满长时每 20 秒检查一次
+    tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒（原 10 秒，翻倍）
+};
+const CELL = 24; // 逻辑格边长（像素）
+const MAP_COLS = 13; // 含边框 13 列（内圈 11）
+const MAP_ROWS = 17; // 含边框 17 行（内圈 15）——竖屏 9:16
+const VIEW_W = MAP_COLS * CELL;            // 312
+const VIEW_H = MAP_ROWS * CELL + 64 + 64;  // 408+128=536（顶部 HUD 64px + 底部操作栏 64px）
+const DIRECTIONS = [
+    { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 },
+];
+/** 体型 → 速度：8 节基准 100%，每短一节 +20%（直接写死，与是否被击中无关）。 */
+function speedForLength(length) {
+    // 写死规则：8 节 = 100% 基准速度，每减少一节速度 +20%。
+    // 只看节数，与"是否被击中"无关；玩家/NPC 同规则。
+    const steps = Math.max(0, TUNING.maxLength - Math.min(TUNING.maxLength, Math.max(1, length)));
+    return TUNING.baseSpeed * (1 + TUNING.speedStep * steps);
+}
+function keyOf(x, y) {
+    return `${x},${y}`;
+}
+
+
+/* ==== audio.js ==== */
+function createSfx() {
+    let ctx = null;
+    let failed = false;
+    const ensure = () => {
+        if (failed)
+            return null;
+        try {
+            if (!ctx) {
+                const Ctor = globalThis.AudioContext;
+                if (!Ctor) {
+                    failed = true;
+                    return null;
+                }
+                ctx = new Ctor();
+            }
+            if (ctx.state === 'suspended')
+                void ctx.resume();
+            return ctx;
+        }
+        catch {
+            failed = true;
+            return null;
+        }
+    };
+    const blip = (freq, dur, type, gain, slideTo) => {
+        const ac = ensure();
+        if (!ac)
+            return;
+        try {
+            const osc = ac.createOscillator();
+            const g = ac.createGain();
+            const t0 = ac.currentTime;
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, t0);
+            if (slideTo !== undefined)
+                osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+            g.gain.setValueAtTime(gain, t0);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+            osc.connect(g);
+            g.connect(ac.destination);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.02);
+        }
+        catch { /* 音频失败不影响玩法 */ }
+    };
+    return {
+        unlock() { ensure(); },
+        play(name) {
+            switch (name) {
+                case 'shoot':
+                    blip(880, 0.08, 'square', 0.05, 440);
+                    break;
+                case 'hit':
+                    blip(300, 0.1, 'sawtooth', 0.07, 180);
+                    break;
+                case 'kill':
+                    blip(520, 0.25, 'triangle', 0.09, 130);
+                    break;
+                case 'fruit':
+                    blip(660, 0.12, 'sine', 0.08, 990);
+                    break;
+                case 'bonus':
+                    blip(784, 0.1, 'sine', 0.07, 1174); // 尾巴满级吃果：上行双音加分
+                    blip(1174, 0.14, 'sine', 0.06, 1568);
+                    break;
+                case 'death':
+                    blip(220, 0.6, 'sawtooth', 0.09, 55);
+                    break;
+                case 'victory':
+                    blip(523, 0.4, 'triangle', 0.08, 1046);
+                    break;
+                case 'warn':
+                    blip(330, 0.14, 'square', 0.05, 494); // NPC 出生预警：短促提示
+                    break;
+                case 'spawn':
+                    blip(180, 0.3, 'sawtooth', 0.07, 520); // NPC 落地：低频冲击
+                    break;
+                case 'lose':
+                    blip(160, 0.7, 'sawtooth', 0.1, 40); // 超时/阵亡：低沉长音
+                    break;
+            }
+        },
+    };
+}
+
+
+/* ==== map/maps.js ==== */
+
+/** 墙群模板（坐标相对左上角；拐角=路径转弯次数，端点不计）。 */
+const WALL_TPL = {
+    single: [[0, 0]],
+    double: [[0, 0], [1, 0]],
+    turn1: [[0, 0], [1, 0], [1, 1]],
+    turn2: [[0, 0], [1, 0], [1, 1], [2, 1]],
+    turn3: [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]],
+    // 4 拐长墙：4 次转弯、总长 10 格（段间不贴，保证真拐点）
+    turn4long: [[1, 0], [2, 0], [2, 1], [2, 2], [3, 2], [4, 2], [4, 3], [4, 4], [5, 4], [6, 4]],
+};
+/** 放置配额：4拐长墙≥1、1拐1~5、2拐1~5、3拐0~2；单格/双格不限。 */
+const WALL_PLAN = [['turn4long', 1], ['turn3', 1], ['turn2', 3], ['turn1', 3], ['double', 4], ['single', 6]];
+const WALL_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** 旋转+镜像+归一化墙模板。 */
+function xformWall(cells, rot, mir) {
+    const out = [];
+    for (const c of cells) {
+        let x = c[0], y = c[1];
+        if (mir) x = -x;
+        for (let r = 0; r < rot; r++) { const t = x; x = -y; y = t; }
+        out.push([x, y]);
+    }
+    let mnx = Infinity, mny = Infinity;
+    for (const p of out) { if (p[0] < mnx) mnx = p[0]; if (p[1] < mny) mny = p[1]; }
+    for (const p of out) { p[0] -= mnx; p[1] -= mny; }
+    return out;
+}
+/** 是否存在 2×2 对角错位（田字格 1/4 有墙、2/3 空）。 */
+function hasDiagonal(g) {
+    const H = g.length, W = g[0].length;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const a = g[y][x], b = g[y][x + 1], c = g[y + 1][x], d = g[y + 1][x + 1];
+        if ((a === '#' && d === '#' && b === '.' && c === '.') ||
+            (b === '#' && c === '#' && a === '.' && d === '.')) return true;
+    }
+    return false;
+}
+/** 开放区是否全连通（边框与内圈一并 flood fill）。 */
+function openConnected(g) {
+    const H = g.length, W = g[0].length;
+    const seen = new Set(), q = [[0, 0]];
+    seen.add('0,0');
+    while (q.length) {
+        const [x, y] = q.shift();
+        for (const [dx, dy] of WALL_DIRS) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const k = nx + ',' + ny;
+            if (seen.has(k) || g[ny][nx] === '#') continue;
+            seen.add(k); q.push([nx, ny]);
+        }
+    }
+    let open = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g[y][x] === '.') open++;
+    return seen.size === open;
+}
+
+/** 程序生成随机迷宫（每局不重样）：13×17 含边框；外圈开放（NPC 从边框出生）。
+ *  墙群：单格/双格不限，1拐≥2、2拐≥2、3拐≥1、4拐（不限长）=1；
+ *  另预留一条≥8格无墙双排通道；禁止 3×3 全空场（九宫格）；全连通；死路恰 1 个。 */
+/** 迷宫规格检查：墙型拐角配额 + 死路 + 通道 + 连通 + 九宫格。 */
+function mazeMeetsSpec(g, targets) {
+    const ROWS = g.length, COLS = g[0].length;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const inb = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+    // 连通
+    const seen = new Set(), q = [[0, 0]]; seen.add('0,0');
+    while (q.length) {
+        const [x, y] = q.shift();
+        for (const [dx, dy] of dirs) {
+            const nx = x + dx, ny = y + dy;
+            if (!inb(nx, ny) || seen.has(nx + ',' + ny) || g[ny][nx] === '#') continue;
+            seen.add(nx + ',' + ny); q.push([nx, ny]);
+        }
+    }
+    let open = 0;
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (g[y][x] === '.') open++;
+    if (seen.size !== open) return false;
+    // 死路（内圈开放格出口 ≤1）
+    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+        if (g[y][x] !== '.') continue;
+        const exits = dirs.filter(([dx, dy]) => inb(x + dx, y + dy) && g[y + dy][x + dx] === '.').length;
+        if (exits <= 1) {
+            // 只允许恰好 1 个死端
+            let cnt = 0;
+            for (let yy = 1; yy < ROWS - 1; yy++) for (let xx = 1; xx < COLS - 1; xx++) {
+                if (g[yy][xx] !== '.') continue;
+                const e = dirs.filter(([dx, dy]) => inb(xx + dx, yy + dy) && g[yy + dy][xx + dx] === '.').length;
+                if (e <= 1) cnt++;
+            }
+            if (cnt !== 1) return false;
+            break;
+        }
+    }
+    // 墙型拐角统计
+    const seenW = new Set(), hist = {};
+    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+        if (g[y][x] !== '#' || seenW.has(x + ',' + y)) continue;
+        const cells = [], qw = [[x, y]]; seenW.add(x + ',' + y);
+        while (qw.length) {
+            const [cx, cy] = qw.shift(); cells.push([cx, cy]);
+            for (const [dx, dy] of dirs) {
+                const nx = cx + dx, ny = cy + dy;
+                if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) continue;
+                const k = nx + ',' + ny;
+                if (!seenW.has(k) && g[ny][nx] === '#') { seenW.add(k); qw.push([nx, ny]); }
+            }
+        }
+        const cs = new Set(cells.map((c) => c[0] + ',' + c[1]));
+        let turns = 0;
+        for (const [cx, cy] of cells) {
+            const nb = dirs.map(([dx, dy]) => cs.has((cx + dx) + ',' + (cy + dy)));
+            const n = nb.filter(Boolean).length;
+            if (n === 2 && (nb[0] || nb[1]) && (nb[2] || nb[3])) turns++;
+            else if (n >= 3) turns++;
+        }
+        // 4 拐及以上合并统计（邻接升级也算），且该长墙块总长 ≥8
+        const bucket = turns >= 4 ? 4 : turns;
+        if (bucket === 4 && cells.length < 8) return false;
+        hist[bucket] = (hist[bucket] || 0) + 1;
+    }
+    if (!targets) return false;
+    if ((hist[4] || 0) < 1 || (hist[3] || 0) < targets[3][0] || (hist[3] || 0) > targets[3][1] ||
+        (hist[2] || 0) < targets[2][0] || (hist[2] || 0) > targets[2][1] ||
+        (hist[1] || 0) < targets[1][0] || (hist[1] || 0) > targets[1][1]) return false;
+    // 禁 2×2 对角错位（田字格 1/4 有墙、2/3 空）
+    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+        const a = g[y][x], b = g[y][x + 1], c = g[y + 1][x], d = g[y + 1][x + 1];
+        if ((a === '#' && d === '#' && b === '.' && c === '.') ||
+            (b === '#' && c === '#' && a === '.' && d === '.')) return false;
+    }
+    // 九宫格空场
+    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+        let allOpen = true;
+        for (let dy = -1; dy <= 1 && allOpen; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (g[y + dy][x + dx] !== '.') { allOpen = false; break; }
+        }
+        if (allOpen) return false;
+    }
+    // ≥8 格无墙双排通道
+    let corridor = false;
+    for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 8; x++) {
+        let ok = true;
+        for (let d = 0; d < 8; d++) if (g[y][x + d] !== '.' || g[y + 1][x + d] !== '.') { ok = false; break; }
+        if (ok) { corridor = true; break; }
+    }
+    return corridor;
+}
+
+function generateMaze(seed) {
+    const seedPos = seed >>> 0 || 1;
+    const COLS = 13, ROWS = 17;
+    // 每局随机目标（同 seed 固定）：1拐 1~5、2拐 1~5、3拐 0~2、4拐长墙 ≥1
+    const targetRng = new MazeRng(seedPos ^ 0x27d4eb2f);
+    const targets = {
+        1: [1 + targetRng.int(5), 5],
+        2: [1 + targetRng.int(5), 5],
+        3: [targetRng.int(3), 2],
+    };
+    let best = null, bestScore = -1;
+    // 同一 seed 内确定性重试 N 轮，挑全过的；没全过挑最接近的
+    for (let attempt = 0; attempt < 120; attempt++) {
+        const rng = new MazeRng(seedPos + attempt * 0x9e3779b9);
+        const COLS = 13, ROWS = 17;
+        const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
+        const reserved = {}, corridorCore = {};
+        const corridorY = 3 + rng.int(9), corridorX = 1;
+        for (let x = corridorX; x < corridorX + 10; x++) { reserved[x + ',' + corridorY] = 1; reserved[x + ',' + (corridorY + 1)] = 1; }
+        for (let x = corridorX + 1; x < corridorX + 9; x++) { corridorCore[x + ',' + corridorY] = 1; corridorCore[x + ',' + (corridorY + 1)] = 1; }
+        // 通道两侧 L 挡墙，挡九宫格
+        for (const sideY of [corridorY - 1, corridorY + 2]) {
+            if (sideY < 2 || sideY > ROWS - 2) continue;
+            for (let fx = corridorX + 1; fx < corridorX + 9; fx += 3) {
+                g[sideY][fx] = '#';
+                if (fx + 1 < corridorX + 9) g[sideY][fx + 1] = '#';
+                const otherY = sideY === corridorY - 1 ? sideY - 1 : sideY + 1;
+                if (otherY >= 1 && otherY <= ROWS - 2) g[otherY][fx] = '#';
+            }
+        }
+        const exitsOf = (x, y) => WALL_DIRS.filter(([dx, dy]) => {
+            const nx = x + dx, ny = y + dy;
+            return nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && g[ny][nx] === '.';
+        }).length;
+        const deadCount = () => {
+            let n = 0;
+            for (let y = 1; y <= ROWS - 2; y++) for (let x = 1; x <= COLS - 2; x++) {
+                if (g[y][x] === '.' && exitsOf(x, y) <= 1) n++;
+            }
+            return n;
+        };
+        // ① 清所有死端
+        for (let iter = 0; iter < 200; iter++) {
+            let fixed = false;
+            for (let y = 1; y < ROWS - 1 && !fixed; y++) for (let x = 1; x < COLS - 1; x++) {
+                if (g[y][x] !== '.' || exitsOf(x, y) !== 1) continue;
+                for (const [dx, dy] of WALL_DIRS) {
+                    const nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || g[ny][nx] !== '#') continue;
+                    g[ny][nx] = '.'; fixed = true; break;
+                }
+                if (fixed) break;
+            }
+            if (!fixed) break;
+        }
+        // ② 造唯一死端
+        let deadDone = false;
+        for (let y = ROWS - 3; y >= 1 && !deadDone; y--) for (let x = 1; x <= COLS - 2 && !deadDone; x++) {
+            if (g[y][x] !== '.' || corridorCore[x + ',' + y]) continue;
+            const openDirs = WALL_DIRS.filter(([wx, wy]) => g[y + wy][x + wx] === '.');
+            if (openDirs.length < 2) continue;
+            for (const keep of openDirs) {
+                const walls = openDirs.filter(([wx, wy]) => !(wx === keep[0] && wy === keep[1]));
+                if (!walls.length) continue;
+                let ok = true; const placed = [];
+                for (const [wx, wy] of walls) {
+                    const tx = x + wx, ty = y + wy;
+                    if (tx < 1 || tx > COLS - 2 || ty < 1 || ty > ROWS - 2 || corridorCore[tx + ',' + ty]) { ok = false; break; }
+                    g[ty][tx] = '#'; placed.push([tx, ty]);
+                    if (deadCount() > 1 || !openConnected(g) || hasDiagonal(g)) { ok = false; break; }
+                }
+                if (ok && deadCount() === 1) { deadDone = true; break; }
+                for (const [tx, ty] of placed) g[ty][tx] = '.';
+            }
+        }
+        // ③ 放墙群模板（只验死端与连通、禁对角错位）
+        const plan = [
+            ['turn4long', 1],
+            ['turn3', targets[3][0]],
+            ['turn2', targets[2][0]],
+            ['turn1', targets[1][0]],
+            ['double', 4], ['single', 6],
+        ];
+        for (const [name, want] of plan) {
+            let placed = 0;
+            for (let c = 0; c < want; c++) {
+                for (let att = 0; att < 800 && placed <= c; att++) {
+                    const rot = rng.int(4), mir = rng.int(2);
+                    const cells = xformWall(WALL_TPL[name], rot, mir);
+                    let mw = 0, mh = 0;
+                    for (const q of cells) { if (q[0] > mw) mw = q[0]; if (q[1] > mh) mh = q[1]; }
+                    mw++; mh++;
+                    const ox = 1 + rng.int(12 - mw), oy = 1 + rng.int(16 - mh);
+                    const pts = cells.map((q) => [q[0] + ox, q[1] + oy]);
+                    let fit = true;
+                    for (const [x, y] of pts) {
+                        if (x < 1 || x > 11 || y < 1 || y > 15 || reserved[x + ',' + y] || g[y][x] === '#') { fit = false; break; }
+                        // 长墙允许贴已有墙（形状拐角数不受邻接影响）；其余墙仍留一格间距
+                        if (name !== 'turn4long') {
+                            for (const [dx, dy] of WALL_DIRS) {
+                                const nx = x + dx, ny = y + dy;
+                                if (nx >= 1 && nx <= 11 && ny >= 1 && ny <= 15 && g[ny][nx] === '#') { fit = false; break; }
+                            }
+                        }
+                        if (!fit) break;
+                    }
+                    if (!fit) continue;
+                    for (const [x, y] of pts) g[y][x] = '#';
+                    if (!openConnected(g) || deadCount() !== 1 || hasDiagonal(g)) { for (const [x, y] of pts) g[y][x] = '.'; continue; }
+                    placed++;
+                }
+            }
+        }
+        // ④ 禁九宫格
+        for (let pass = 0; pass < 24; pass++) {
+            let patch = null;
+            for (let y = 1; y < ROWS - 1 && !patch; y++) for (let x = 1; x < COLS - 1; x++) {
+                if (g[y][x] !== '.') continue;
+                let allOpen = true;
+                for (let dy = -1; dy <= 1 && allOpen; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    if (g[y + dy][x + dx] !== '.') { allOpen = false; break; }
+                }
+                if (allOpen) { patch = [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]; break; }
+            }
+            if (!patch) break;
+            let done = false;
+            for (const [px, py] of patch) {
+                if (corridorCore[px + ',' + py] || g[py][px] !== '.') continue;
+                g[py][px] = '#';
+                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) { done = true; break; }
+                g[py][px] = '.';
+            }
+            if (!done) break;
+        }
+        // 评估候选
+        const rows = g.map((r) => r.join(''));
+        if (mazeMeetsSpec(g, targets)) {
+            best = { rows }; break;
+        }
+        // 打分：只记录最佳兜底（结构简单统计）
+        let score = 0;
+        const hist = {};
+        const sw = new Set();
+        for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+            if (g[y][x] !== '#' || sw.has(x + ',' + y)) continue;
+            const cs = [], qw = [[x, y]]; sw.add(x + ',' + y);
+            while (qw.length) {
+                const [cx, cy] = qw.shift(); cs.push([cx, cy]);
+                for (const [dx, dy] of WALL_DIRS) {
+                    const nx = cx + dx, ny = cy + dy;
+                    if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) continue;
+                    const k = nx + ',' + ny;
+                    if (!sw.has(k) && g[ny][nx] === '#') { sw.add(k); qw.push([nx, ny]); }
+                }
+            }
+            const st = new Set(cs.map((c) => c[0] + ',' + c[1]));
+            let t = 0;
+            for (const [cx, cy] of cs) {
+                const nb = WALL_DIRS.map(([dx, dy]) => st.has((cx + dx) + ',' + (cy + dy)));
+                const n = nb.filter(Boolean).length;
+                if (n === 2 && (nb[0] || nb[1]) && (nb[2] || nb[3])) t++;
+                else if (n >= 3) t++;
+            }
+            hist[t] = (hist[t] || 0) + 1;
+        }
+        score = -(Math.max(0, 1 - (hist[4] || 0)) +
+            Math.max(0, targets[3][0] - (hist[3] || 0)) + Math.max(0, (hist[3] || 0) - targets[3][1]) +
+            Math.max(0, targets[2][0] - (hist[2] || 0)) + Math.max(0, (hist[2] || 0) - targets[2][1]) +
+            Math.max(0, targets[1][0] - (hist[1] || 0)) + Math.max(0, (hist[1] || 0) - targets[1][1]) +
+            Math.abs(deadCount() - 1));
+        if (best === null || score > bestScore) { bestScore = score; best = { rows }; }
+    }
+    const rows = best.rows;
+    // 玩家出生：永远取屏幕中央格（地图 13×17 -> 中心 (6,8)）；
+    // 若中心格不合格，只在中心附近由近到远找开放且出口≥2 的格，绝不随机甩到角落。
+    const isOpenAt = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.';
+    const exits2 = ([x, y]) => WALL_DIRS.filter(([dx, dy]) => isOpenAt(x + dx, y + dy)).length;
+    let player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)]; // (6,8) 屏幕正中
+    if (!isOpenAt(player[0], player[1]) || exits2(player) < 2) {
+        const cx = player[0], cy = player[1];
+        let found = null, bestD = Infinity;
+        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+            if (!isOpenAt(x, y) || exits2([x, y]) < 2) continue;
+            const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+            if (d < bestD) { bestD = d; found = [x, y]; }
+        }
+        if (found) player = found;
+    }
+    // 四角边框出生点：每个角沿两条边各取 5 格范围，作为一组；NPC 从随机角组里抽格
+    const enemySpawns = [];
+    const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
+    const onBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
+    for (const [cx, cy] of corners) {
+        const band = [];
+        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+            const x = cx + dx, y = cy + dy;
+            if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+            if (onBorder(x, y) && isOpenAt(x, y)) band.push([x, y]);
+        }
+        if (!band.length) band.push([cx, cy]);
+        enemySpawns.push(band);
+    }
+    return {
+        id: 'maze-' + seedPos.toString(36),
+        name: '随机迷巢 ' + (seedPos % 97),
+        rows: rows,
+        playerSpawn: player,
+        enemySpawns,
+    };
+}
+
+class MazeRng {
+    constructor(seed) { this.seed = seed >>> 0 || 1; }
+    next() {
+        this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
+        return this.seed / 0x100000000;
+    }
+    int(maxExclusive) { return Math.floor(this.next() * maxExclusive); }
+}
+/** 去死路：迭代打通死端墙格，使每个开放格至少 2 个出口（确定性结果，自测可复现）。 */
+function loopify(rows) {
+    // 生成器已保证全连通、无死路、墙块/九宫格/通道达标；此处仅原样返回，避免二次加工破坏墙形。
+    // 入参既可能是 string[]（模板）也可能是 boolean[][]（Maze 构造），原样透传。
+    return rows;
+}
+class Maze {
+    constructor(template) {
+        this.rows = template.rows.length;
+        this.cols = template.rows[0].length;
+        for (const row of template.rows) {
+            if (row.length !== this.cols)
+                throw new Error(`地图 ${template.id} 行宽不一致`);
+        }
+        this.cells = template.rows.map((row) => Array.from(row, (ch) => ch === '#'));
+    }
+    isWall(x, y) {
+        return x < 0 || y < 0 || x >= this.cols || y >= this.rows || this.cells[y][x];
+    }
+    /** 相邻格中心：只允许四向且目标格非墙。 */
+    canStep(fromX, fromY, dirX, dirY) {
+        return !this.isWall(fromX + dirX, fromY + dirY);
+    }
+}
+/**  flood fill：用于地图连通性自测。 */
+function reachableCells(maze, startX, startY) {
+    const seen = new Set();
+    const queue = [[startX, startY]];
+    while (queue.length) {
+        const [x, y] = queue.shift();
+        const key = `${x},${y}`;
+        if (seen.has(key) || maze.isWall(x, y))
+            continue;
+        seen.add(key);
+        queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+    return seen.size;
+}
+function openCellCount(maze) {
+    let n = 0;
+    for (let y = 0; y < maze.rows; y++)
+        for (let x = 0; x < maze.cols; x++)
+            if (!maze.isWall(x, y))
+                n++;
+    return n;
+}
+
+
+/* ==== game/game.js ==== */
+
+const BEHAVIOR_META = {
+    chase: { label: '赤鳞游蛇', color: '#ff5d73', accent: '#ffd0d8' },
+    wander: { label: '金鳞游蛇', color: '#ffcf5a', accent: '#fff3c4' },
+    ambush: { label: '幽影游蛇', color: '#9b7bff', accent: '#e2d8ff' },
+};
+/** 可注入随机源，保证自测可复现。 */
+class Rng {
+    constructor(seed) { this.seed = seed >>> 0 || 1; }
+    next() {
+        this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
+        return this.seed / 0x100000000;
+    }
+    int(maxExclusive) { return Math.floor(this.next() * maxExclusive); }
+    pick(items) { return items[this.int(items.length)]; }
+}
+class Game {
+    constructor(maze, spawns, seed = Date.now(), events = {}) {
+        this.enemies = [];
+        this.bullets = [];
+        this.fruits = [];
+        this.particles = [];
+        this.rings = []; // 断尾冲击光圈
+        this.phase = 'playing';
+        this.elapsed = 0;
+        this.score = 0;
+        this.kills = 0;
+        this.lives = TUNING.maxLives; // 玩家 3 条命
+        this.cause = '';
+        this.deathCause = '';
+        this.lastSnapshots = []; // 撞杀判定用上一帧头部位置
+        this.aiStates = [];
+        this.aiStalls = [];
+        this.chaseTimers = []; // 与 enemies 平行：每条敌蛇剩余追随秒数
+        this.bulletSeq = 0;
+        this.enemyFireTimers = []; // 与 enemies 平行：每条敌蛇的开火倒计时
+        this.tailChaseTimer = TUNING.tailChaseInterval; // 玩家满长时 NPC 追尾开火检查倒计时
+        this.tailChaseTarget = null; // 当前被选中追尾的 NPC
+        this.tailChaseRemain = 0; // 追尾剩余秒数
+        this.maze = maze;
+        this.rng = new Rng(seed);
+        this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场不刷果：3~5 分钟后第一颗
+        this.events = events;
+        this.spawns = spawns;
+        this.player = this.makeCreature('player', spawns.player, { x: 1, y: 0 }, TUNING.initialLength);
+        this.player.label = '白蛟';
+        this.player.color = '#ffffff';
+        this.player.accent = '#ffffff';
+        // 第 2/3 条：每关 10 个 NPC，从地图四角边框出生（边框格开放），开场 3 个 + 3 秒闪烁预警，杀一个补一个。
+        // 候选池来自模板 enemySpawns（四角边框开放格），用完重洗一轮。
+        this.cornerPool = [];
+        this.refillCorners();
+        this.spawnedCount = 0;
+        this.killStreak = 0;
+        this.spawnCooldown = 0; // 杀敌后到下一次预警的间隔
+        // 第 2 条：开场 3 个 NPC 同时从四角边框出现，各带 3 秒闪烁预警。
+        for (let i = 0; i < 3; i++) this.beginSpawnWarning();
+        // 开场不刷果：第一颗由 fruitTimer 在 3~5 分钟后随机出现
+    }
+    /** 从模板 enemySpawns（4 个角组）补满候选池并洗牌。 */
+    refillCorners() {
+        this.cornerPool = [];
+        for (const group of this.spawns.enemySpawns) {
+            const open = [];
+            if (Array.isArray(group[0])) {
+                // 新结构：每组是 [[x,y],...]
+                for (const [ex, ey] of group) if (!this.maze.isWall(ex, ey)) open.push([ex, ey]);
+            } else {
+                // 旧结构兼容：单个 [x,y]
+                if (!this.maze.isWall(group[0], group[1])) open.push([group[0], group[1]]);
+            }
+            // 每组挑一格，组成一组候选（四角各一，组内随机）
+            if (open.length) this.cornerPool.push(open[this.rng.int(open.length)]);
+        }
+        if (!this.cornerPool.length) {
+            // 极端兜底：地图边框上任意开放格
+            for (let x = 0; x < this.maze.cols; x++) {
+                if (!this.maze.isWall(x, 0)) this.cornerPool.push([x, 0]);
+                if (!this.maze.isWall(x, this.maze.rows - 1)) this.cornerPool.push([x, this.maze.rows - 1]);
+            }
+        }
+        if (!this.cornerPool.length) this.cornerPool.push([this.player.cells[0].x, this.player.cells[0].y]);
+        this.shuffleCorners();
+    }
+    /** 洗牌角点，保证连续出场不重复同一角。 */
+    shuffleCorners() {
+        for (let i = this.cornerPool.length - 1; i > 0; i--) {
+            const j = this.rng.int(i + 1);
+            const tmp = this.cornerPool[i]; this.cornerPool[i] = this.cornerPool[j]; this.cornerPool[j] = tmp;
+        }
+    }
+    /** 造一个预警 NPC（闪烁 3 秒后正式落地）。NPC 数量由 spawnedCount 控制，最多 10 个。 */
+    beginSpawnWarning() {
+        if (this.spawnedCount >= TUNING.npcSpawnTotal || this.phase !== 'playing')
+            return;
+        if (!this.cornerPool.length) this.refillCorners();
+        const [x, y] = this.cornerPool.shift();
+        const idx = this.spawnedCount;
+        const behaviors = ['chase', 'wander', 'ambush'];
+        const behavior = behaviors[idx % behaviors.length];
+        const meta = BEHAVIOR_META[behavior];
+        const enemy = this.makeCreature(behavior === 'chase' ? 'hunter' : behavior === 'wander' ? 'drifter' : 'ambusher', { x, y }, { x: -1, y: 0 }, TUNING.enemyInitialLength);
+        enemy.behavior = behavior;
+        enemy.label = meta.label;
+        enemy.color = meta.color;
+        enemy.accent = meta.accent;
+        enemy.warning = TUNING.npcSpawnWarning; // >0 = 预警中（不可打、不可碰、不移动）
+        this.enemies.push(enemy);
+        this.aiStates.push('预警');
+        this.aiStalls.push({ key: '', time: 0 });
+        this.chaseTimers.push(0);
+        this.enemyFireTimers.push(3 + this.rng.next() * 2);
+        this.spawnedCount++;
+        if (this.events && this.events.onWarn) this.events.onWarn(enemy);
+    }
+    /** 预警结束落地：播放音效、吸收到常规敌人池。 */
+    landEnemy(e) {
+        e.warning = 0;
+        e.invincible = 0.6;
+        if (this.events && this.events.onSpawn) this.events.onSpawn(e);
+    }
+    /** 玩家阵亡但有命：从屏幕中央格满血复活（初始长度、短暂无敌），继续本局。 */
+    respawnPlayer() {
+        const p = this.player;
+        // 屏幕中央格（地图 13×17 -> 中心 (6,8)）；若恰好是墙，就近找最近的开放格。
+        const cx = Math.floor(this.maze.cols / 2), cy = Math.floor(this.maze.rows / 2);
+        let sx = cx, sy = cy;
+        if (this.maze.isWall(sx, sy)) {
+            let best = null, bestD = Infinity;
+            for (let y = 0; y < this.maze.rows; y++) for (let x = 0; x < this.maze.cols; x++) {
+                if (this.maze.isWall(x, y)) continue;
+                const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                if (d < bestD) { bestD = d; best = [x, y]; }
+            }
+            if (best) { sx = best[0]; sy = best[1]; }
+        }
+        const cell = { x: sx, y: sy };
+        p.cells = Array.from({ length: TUNING.initialLength }, () => ({ x: cell.x, y: cell.y }));
+        p.trail = Array.from({ length: TUNING.initialLength + 1 }, () => ({ x: cell.x, y: cell.y }));
+        p.dir = { x: 1, y: 0 };
+        p.desiredDir = { x: 1, y: 0 };
+        p.moveProgress = 0;
+        p.alive = true;
+        p.invincible = 2.0;
+    }
+    /** 长度变化后把 trail 裁到 cells.length+1；缺的用现有最后一格补齐。 */
+    syncTrail(c) {
+        const need = c.cells.length + 1;
+        const base = c.cells[c.cells.length - 1] || { x: 0, y: 0 };
+        if (!c.trail) c.trail = [];
+        while (c.trail.length < need) c.trail.push({ x: base.x, y: base.y });
+        if (c.trail.length > need) c.trail.length = need;
+    }
+    /** 造一条 length 节的生物，全部叠在出生格上，随移动拉开。 */
+    makeCreature(kind, cell, dir, length) {
+        return {
+            kind,
+            cells: Array.from({ length: Math.max(1, length) }, () => ({ x: cell.x, y: cell.y })),
+            // 历史轨迹：trail[0]=头当前格，trail[i]=第 i 节上一帧所在格，渲染据此插值，绝不跳节
+            trail: Array.from({ length: Math.max(1, length) + 1 }, () => ({ x: cell.x, y: cell.y })),
+            dir,
+            desiredDir: dir,
+            moveProgress: 0,
+            alive: true,
+            invincible: 0,
+            lastHead: { x: cell.x, y: cell.y }, // 上一帧头部位置（交叉碰撞判定用，随清理不错位）
+            warning: 0,        // >0 = 四角闪烁预警中
+            label: '',
+            color: '#ffffff',
+            accent: '#ffffff',
+        };
+    }
+    /** 玩家在场子弹占比 0~1（HUD 冷却环用：满 2 颗时环满，提示不能再发）。 */
+    get playerBulletLoad() {
+        return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / 2);
+    }
+    snapshot() {
+        return {
+            phase: this.phase,
+            elapsed: this.elapsed,
+            score: this.score,
+            kills: this.kills,
+            lives: this.lives,
+            playerLength: this.player.cells.length,
+            enemyLengths: this.enemies.map((e) => e.cells.length),
+            bulletCount: this.bullets.length,
+            fruits: this.fruits.length,
+            aliveEnemies: this.enemies.filter((e) => e.alive).length,
+            behaviorStates: this.enemies.map((e, i) => ({ behavior: e.behavior, state: this.aiStates[i] })),
+            speed: speedForLength(this.player.cells.length),
+        };
+    }
+    setDirection(dir) {
+        var _a, _b;
+        // 允许随时 180° 掉头：本作无自撞规则，掉头只改变蛇的折叠形态，不会判死。
+        this.player.desiredDir = dir;
+        (_b = (_a = this.events).onTurn) === null || _b === void 0 ? void 0 : _b.call(_a);
+    }
+    shoot() {
+        var _a, _b;
+        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。
+        const inField = this.bullets.filter((b) => b.owner === 'player').length;
+        if (this.phase !== 'playing' || inField >= 2)
+            return;
+        (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
+        const head = this.player.cells[0];
+        const dir = this.player.dir;
+        this.bullets.push({
+            id: ++this.bulletSeq,
+            x: head.x, y: head.y,
+            dir, owner: 'player', life: 1.6,
+        });
+    }
+    update(dt) {
+        var _a, _b;
+        if (this.phase !== 'playing')
+            return;
+        dt = Math.min(dt, 0.05); // 后台切回时不让一帧跳过整局
+        this.elapsed += dt;
+        this.player.invincible = Math.max(0, this.player.invincible - dt);
+        // 预警倒计时 → 落地；落地后尾巴逐节跟进（头先入场）。
+        for (const e of this.enemies) {
+            if (!e.alive) continue;
+            e.invincible = Math.max(0, e.invincible - dt);
+            if (e.warning > 0) {
+                e.warning = Math.max(0, e.warning - dt);
+                if (e.warning === 0) this.landEnemy(e);
+            }
+        }
+        // 杀敌后的补位延迟（预警 3 秒在前，这里只管间隔）。
+        if (this.spawnCooldown > 0) {
+            this.spawnCooldown -= dt;
+            if (this.spawnCooldown <= 0) this.beginSpawnWarning();
+        }
+        // 记录上一帧头部位置（交叉碰撞判定用；每个生物自带，清理数组不错位）。
+        this.lastSnapshots = [];
+        this.lastSnapshots.push({ x: this.player.cells[0].x, y: this.player.cells[0].y });
+        this.player.lastHead = { x: this.player.cells[0].x, y: this.player.cells[0].y };
+        for (const e of this.enemies) {
+            if (e.alive) {
+                e.lastHead = { x: e.cells[0].x, y: e.cells[0].y };
+                this.lastSnapshots.push({ x: e.cells[0].x, y: e.cells[0].y });
+            }
+        }
+        // 第 1 条：玩家同长度速度 ×1.08（NPC 走标准曲线）。
+        this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
+        this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
+            this.updateAi(e, i, dt); });
+        this.updateEnemyFire(dt);
+        this.updateBullets(dt);
+        this.updateFruits(dt);
+        this.updateParticles(dt);
+        this.updateEnemyColors();
+        this.resolveHeadCollisions();
+        // 清理已死 NPC（保留索引平行数组同步；先收存活索引再重建，避免连续多死时 splice 错位）。
+        if (this.enemies.some((e) => !e.alive)) {
+            const keepIdx = [];
+            this.enemies.forEach((e, i) => { if (e.alive) keepIdx.push(i); });
+            this.enemies = keepIdx.map((i) => this.enemies[i]);
+            this.aiStates = keepIdx.map((i) => this.aiStates[i]);
+            this.aiStalls = keepIdx.map((i) => this.aiStalls[i]);
+            this.chaseTimers = keepIdx.map((i) => this.chaseTimers[i]);
+            this.enemyFireTimers = keepIdx.map((i) => this.enemyFireTimers[i]);
+            if (this.tailChaseTarget && !this.tailChaseTarget.alive) {
+                this.tailChaseTarget = null;
+                this.tailChaseRemain = 0;
+                this.tailChaseTimer = TUNING.tailChaseInterval;
+            }
+        }
+        // 第 3 条：杀满 10 个才赢；时间到算失败（超时未清场）。
+        if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
+            this.phase = 'victory';
+            this.score += 300;
+            (_b = (_a = this.events).onVictory) === null || _b === void 0 ? void 0 : _b.call(_a);
+        }
+    }
+    advance(c, dt, speed) {
+        c.moveProgress += dt * speed;
+        while (c.moveProgress >= 1) {
+            c.moveProgress -= 1; // 保留小数部分：渲染插值连续，尾巴不再一抖一抖
+            const head = c.cells[0];
+            // 期望方向是墙时按原方向继续行进（按错方向不该让蛇停下来）；两向皆堵才停。
+            let dir = c.desiredDir;
+            if (!this.maze.canStep(head.x, head.y, dir.x, dir.y)) {
+                dir = c.dir;
+                if (!this.maze.canStep(head.x, head.y, dir.x, dir.y)) {
+                    // 钳在 1（而非清 0）：渲染层据此把蛇停在逻辑格上，避免顶墙时整条蛇回跳一格。
+                    c.moveProgress = 0.999;
+                    // 撞墙即重新决策（AI 会选新方向，玩家需转向）
+                    if (c.kind !== 'player')
+                        this.pickAiDirection(c, this.enemies.indexOf(c));
+                    break;
+                }
+            }
+            c.dir = dir;
+            const newHead = { x: head.x + dir.x, y: head.y + dir.y };
+            c.cells.unshift(newHead);
+            if (c.cells.length > 1)
+                c.cells.pop();
+            // 轨迹同步：新头插到最前，保留 cells.length+1 个历史格供渲染插值
+            c.trail.unshift({ x: newHead.x, y: newHead.y });
+            const keep = c.cells.length + 1;
+            if (c.trail.length > keep) c.trail.length = keep;
+        }
+    }
+    updateCreature(c, dt) {
+        this.advance(c, dt, speedForLength(c.cells.length));
+    }
+    /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
+    retireEnemy(e, cause) {
+        if (!e || !e.alive) return;
+        this.explodeCreature(e);
+        e.alive = false;
+        e.cells = [];
+        this.syncTrail(e);
+        if (this.tailChaseTarget === e) {
+            this.tailChaseTarget = null;
+            this.tailChaseRemain = 0;
+            this.tailChaseTimer = TUNING.tailChaseInterval;
+        }
+        if (e.warning > 0) return; // 预警中的不算击杀，补位仍由原预警流程管
+        this.kills++;
+        this.score += cause === 'deadend' ? 5 : 10;
+        this.spawnCooldown = 0.6;
+        if (this.events && this.events.onKill) this.events.onKill(e, this.player);
+    }
+    /** 死路标志：开放格可走出口 ≤1 的就是死路，在地图上画 ⚠ 标记。 */
+    drawDeadEndMarkers(ctx, time) {
+        for (let y = 0; y < this.maze.rows; y++) {
+            for (let x = 0; x < this.maze.cols; x++) {
+                if (this.maze.isWall(x, y)) continue;
+                let exits = 0;
+                for (const d of DIRECTIONS) {
+                    if (this.maze.canStep(x, y, d.x, d.y)) exits++;
+                }
+                if (exits > 1) continue;
+                const cx = (x + 0.5) * CELL;
+                const cy = HUD_TOP + (y + 0.5) * CELL;
+                const pulse = 0.5 + 0.4 * Math.sin(time * 3 + x + y);
+                ctx.save();
+                ctx.globalAlpha = 0.6 + 0.35 * pulse;
+                ctx.fillStyle = 'rgba(255,93,115,0.22)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, CELL * 0.42, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ff5d73';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.fillStyle = '#ff5d73';
+                ctx.font = '700 15px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('⚠', cx, cy);
+                ctx.restore();
+            }
+        }
+    }
+    updateAi(e, index, dt) {
+        const head = e.cells[0];
+        // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。
+        const stallKey = keyOf(head.x, head.y);
+        const stall = this.aiStalls[index];
+        if (stall.key === stallKey)
+            stall.time += dt;
+        else {
+            stall.key = stallKey;
+            stall.time = 0;
+        }
+        const stuck = stall.time > 1.2;
+        // 死胡同自爆：可走方向 ≤1 且持续 10 秒，自爆消失
+        const openDirs = DIRECTIONS.filter((d) => this.maze.canStep(head.x, head.y, d.x, d.y));
+        if (openDirs.length <= 1) {
+            e.deadEndTime = (e.deadEndTime || 0) + dt;
+            if (e.deadEndTime >= 10) {
+                this.retireEnemy(e, 'deadend'); // 自爆计入击杀 + 补位，游戏不再卡住
+                return;
+            }
+        } else { e.deadEndTime = 0; }
+        // 随机追随：头离玩家≤8格时，每秒 1/8 概率触发 5~10 秒追踪；其余时间随机游走。
+        let chase = this.chaseTimers[index] || 0;
+        if (chase > 0) {
+            chase -= dt;
+            if (chase <= 0) chase = 0;
+        } else {
+            const ph = this.player.cells[0];
+            const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
+            if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
+                chase = TUNING.chaseDurationMin + this.rng.next() * (TUNING.chaseDurationMax - TUNING.chaseDurationMin);
+            }
+        }
+        this.chaseTimers[index] = chase;
+        this.aiStates[index] = chase > 0 ? '追踪中' : '游走中';
+        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6)
+            this.pickAiDirection(e, index, chase > 0);
+        this.updateCreature(e, dt);
+    }
+    canContinue(e) {
+        const h = e.cells[0];
+        return this.maze.canStep(h.x, h.y, e.dir.x, e.dir.y);
+    }
+    pickAiDirection(e, index, chasing) {
+        const h = e.cells[0];
+        const options = DIRECTIONS.filter((d) => this.maze.canStep(h.x, h.y, d.x, d.y) && !(d.x === -e.dir.x && d.y === -e.dir.y));
+        if (!options.length)
+            return;
+        if (chasing) {
+            // 追踪模式：选让曼哈顿距离最小的可行方向；平局随机。
+            const ph = this.player.cells[0];
+            let best = Infinity, candidates = [];
+            for (const d of options) {
+                const dist = Math.abs(h.x + d.x - ph.x) + Math.abs(h.y + d.y - ph.y);
+                if (dist < best) { best = dist; candidates = [d]; }
+                else if (dist === best) candidates.push(d);
+            }
+            e.desiredDir = this.rng.pick(candidates);
+        } else {
+            e.desiredDir = this.rng.pick(options);
+        }
+        void index;
+    }
+    /** 点到线段最短距离²：子弹本帧位移是线段，扫掠判定防快弹穿透尾巴。 */
+    static segDist2(px, py, ax, ay, bx, by) {
+        const abx = bx - ax, aby = by - ay;
+        const apx = px - ax, apy = py - ay;
+        const len2 = abx * abx + aby * aby;
+        let t = len2 > 0 ? (apx * abx + apy * aby) / len2 : 0;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const cx = ax + abx * t - px, cy = ay + aby * t - py;
+        return cx * cx + cy * cy;
+    }
+    /** 尾巴视觉中轴（格坐标）：与 drawCreature 完全同一套 trail 插值——
+     *  尾根=第 n 节的连续位置，锥尖=背离身体再伸 0.55 格。判定打的是画面上那条尾巴，不是它脚下的整数格。 */
+    static tailAxis(c) {
+        const n = c.cells.length;
+        if (!n) return null;
+        const t = Math.min(1, Math.max(0, c.moveProgress || 0));
+        const trail = c.trail || [];
+        const cur = trail[n - 1] || c.cells[n - 1];
+        const prev = trail[n] || cur;
+        const rootX = prev.x + (cur.x - prev.x) * t;
+        const rootY = prev.y + (cur.y - prev.y) * t;
+        let tipX = rootX, tipY = rootY;
+        if (n >= 2) {
+            const c2 = trail[n - 2] || c.cells[n - 2];
+            const p2 = trail[n - 1] || cur;
+            const segX = p2.x + (c2.x - p2.x) * t;
+            const segY = p2.y + (c2.y - p2.y) * t;
+            let dx = rootX - segX, dy = rootY - segY; // 背离身体方向
+            const len = Math.sqrt(dx * dx + dy * dy);
+            if (len > 1e-6) { dx /= len; dy /= len; tipX = rootX + dx * 0.55; tipY = rootY + dy * 0.55; }
+        }
+        return { rootX: rootX, rootY: rootY, tipX: tipX, tipY: tipY };
+    }
+    /** 子弹本帧位移线段是否打中尾巴视觉：沿尾锥中轴取根/中/尖三点，
+     *  半径随锥形渐缩（根=子弹0.15+尾根半宽0.3≈0.42，尖≈子弹半径）。快弹走线段扫掠，不会穿透。 */
+    static bulletHitsTail(x0, y0, x1, y1, c) {
+        const axis = Game.tailAxis(c);
+        if (!axis) return false;
+        if (Game.segDist2(axis.rootX, axis.rootY, x0, y0, x1, y1) < 0.42 * 0.42) return true;
+        if (Game.segDist2((axis.rootX + axis.tipX) * 0.5, (axis.rootY + axis.tipY) * 0.5, x0, y0, x1, y1) < 0.3 * 0.3) return true;
+        if (Game.segDist2(axis.tipX, axis.tipY, x0, y0, x1, y1) < 0.18 * 0.18) return true;
+        return false;
+    }
+    updateBullets(dt) {
+        var _a, _b, _c, _d, _e, _f;
+        for (let i = this.bullets.length - 1; i >= 0; i--) {
+            const b = this.bullets[i];
+            if (!b) continue; // 对消/命中后数组可能缩短，跳过空位
+            const speed = b.owner === 'player' ? TUNING.playerBulletSpeed : TUNING.bulletSpeed;
+            const prevX = b.x, prevY = b.y;
+            b.x += b.dir.x * speed * dt;
+            b.y += b.dir.y * speed * dt;
+            b.life -= dt;
+            // 撞墙按“子弹圆心最接近的格心”判定（round），不用 floor：
+            // 子弹坐标是格心坐标（整数=格中心），x=0.8 时画在 31px、离墙格0还有一段，
+            // floor(0.8)=0 会把它误判成已经进墙 -> 看着像空气墙。round(0.8)=1 才是当前所在格。
+            const wallCellX = Math.round(b.x);
+            const wallCellY = Math.round(b.y);
+            // 飞出地图边界：静默回收，不炸火花（避免边界“空气墙”观感）
+            if (b.x < -0.5 || b.y < -0.5 || b.x > this.maze.cols - 0.5 || b.y > this.maze.rows - 0.5) {
+                this.bullets.splice(i, 1);
+                continue;
+            }
+            if (b.life <= 0 || this.maze.isWall(wallCellX, wallCellY)) {
+                this.burst(b.x, b.y, '#9de8ff', 4);
+                this.bullets.splice(i, 1);
+                continue;
+            }
+            // 子弹对消：同格才消。按真实坐标.round 判定，不用 floor 提前进位（避免隔空对消）。
+            let cancelled = false;
+            for (const bb of this.bullets) {
+                if (bb === b) continue;
+                if (Math.round(bb.x) !== wallCellX || Math.round(bb.y) !== wallCellY) continue;
+                const bi = this.bullets.indexOf(bb);
+                if (bi > -1) this.bullets.splice(bi, 1);
+                cancelled = true;
+                break;
+            }
+            if (cancelled) {
+                this.burst(b.x, b.y, '#ffffff', 6);
+                const bi2 = this.bullets.indexOf(b);
+                if (bi2 > -1) this.bullets.splice(bi2, 1);
+                continue;
+            }
+            // 子弹只认尾巴：打的是画面上插值出来的尾巴（尾根→锥尖），不是整数格——
+            // 格子判定会在 NPC 快走时留残影、隔空吞弹，这套不给它留空子。
+            if (b.owner === 'player') {
+                const victim = this.enemies.find((e) => {
+                    if (!e.alive || e.warning > 0) return false;
+                    return Game.bulletHitsTail(prevX, prevY, b.x, b.y, e);
+                });
+                if (victim) {
+                    this.shrink(victim, TUNING.hitShrink);
+                    this.tailBurst(b.x, b.y, victim.color);
+                    (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim);
+                    this.bullets.splice(i, 1);
+                }
+            }
+            else {
+                const p = this.player;
+                const tailHit = p.alive && Game.bulletHitsTail(prevX, prevY, b.x, b.y, p);
+                if (tailHit) {
+                    this.tailBurst(b.x, b.y, '#ff8a5c');
+                    this.bullets.splice(i, 1);
+                    p.invincible = 0.5;
+                    if (p.cells.length <= 1) {
+                        this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
+                        this.lives -= 1;
+                        if (this.lives > 0) {
+                            this.respawnPlayer();
+                            if (this.events && this.events.onRespawn) this.events.onRespawn(this.lives);
+                        } else {
+                            p.alive = false;
+                            this.phase = 'dead';
+                            this.cause = '生命耗尽，被敌方炮火吞没。';
+                            this.deathCause = '敌方炮火';
+                            (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
+                        }
+                    }
+                    else {
+                        p.cells.length -= 1;
+                        this.syncTrail(p);
+                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
+                    }
+                }
+            }
+        }
+    }
+    /** 敌方不定时开炮：每条敌蛇按随机间隔出一发，与玩家节奏错开。 */
+    updateEnemyFire(dt) {
+        // 玩家满长时，每 20 秒随机选 1 条 NPC 追着玩家尾巴开火，持续 10 秒
+        if (this.player.cells.length >= TUNING.maxLength) {
+            if (this.tailChaseRemain > 0) {
+                this.tailChaseRemain -= dt;
+                if (this.tailChaseRemain <= 0) {
+                    this.tailChaseRemain = 0;
+                    this.tailChaseTarget = null;
+                    this.tailChaseTimer = TUNING.tailChaseInterval;
+                }
+            } else {
+                this.tailChaseTimer -= dt;
+                if (this.tailChaseTimer <= 0) {
+                    this.tailChaseTimer = TUNING.tailChaseInterval;
+                    const candidates = this.enemies.filter((e) => e.alive && e.warning <= 0 && (e.deadEndTime || 0) <= 0 && e.cells.length);
+                    if (candidates.length) {
+                        this.tailChaseTarget = this.rng.pick(candidates);
+                        this.tailChaseRemain = TUNING.tailChaseDuration;
+                        if (this.events && this.events.onTailChase) this.events.onTailChase(this.tailChaseTarget);
+                    }
+                }
+            }
+        } else {
+            this.tailChaseRemain = 0;
+            this.tailChaseTarget = null;
+            this.tailChaseTimer = TUNING.tailChaseInterval;
+        }
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (!e.alive || e.warning > 0 || (e.deadEndTime || 0) > 0)
+                continue; // 预警中 / 困在死胡同即将自爆的 NPC 禁止开火
+            this.enemyFireTimers[i] -= dt;
+            if (this.tailChaseTarget === e && this.tailChaseRemain > 0) {
+                // 追尾模式：只朝正前方开火（打得到尾巴才算有效，但子弹飞行照常只认尾巴）
+                this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);
+            }
+            if (this.enemyFireTimers[i] > 0)
+                continue;
+            this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
+            this.enemyShoot(e);
+        }
+    }
+    enemyShoot(e) {
+        var _a, _b;
+        const head = e.cells[0];
+        // 只准朝正前方开火：前方一旦堵墙就不开枪，绝不回头、绝不随机改向。
+        if (!this.maze.canStep(head.x, head.y, e.dir.x, e.dir.y))
+            return;
+        const dir = e.dir;
+        this.bullets.push({
+            id: ++this.bulletSeq,
+            x: head.x, y: head.y,
+            dir, owner: 'enemy', life: 1.6,
+        });
+        (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
+    }
+    /** NPC 按尾巴长度对玩家的关系动态变色：比玩家长=红，一样长=黄，比玩家短=绿。 */
+    updateEnemyColors() {
+        const plen = this.player.cells.length;
+        for (const e of this.enemies) {
+            if (!e.alive)
+                continue;
+            if (e.cells.length > plen) {
+                e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = '红蛟';
+            }
+            else if (e.cells.length === plen) {
+                e.color = '#ffcf5a'; e.accent = '#fff3c4'; e.label = '黄蛟';
+            }
+            else {
+                e.color = '#5ce08a'; e.accent = '#d4ffdc'; e.label = '绿蛟';
+            }
+        }
+    }
+    /** 射击命中减一节；减到 0 节即消灭，玩家得分 +10。 */
+    shrink(c, amount) {
+        var _a, _b;
+        if (c.cells.length - amount <= 0) {
+            c.alive = false;
+            c.cells = [];
+            this.syncTrail(c);
+            if (c.kind !== 'player') {
+                this.kills++;
+                this.score += 10;
+                this.spawnCooldown = 0.6; // 击杀后延迟补位（预警 3 秒在前）
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, c, this.player);
+            }
+            return;
+        }
+        c.cells.length -= amount;
+        this.syncTrail(c);
+    }
+    updateFruits(dt) {
+        var _a, _b;
+        this.fruitTimer -= dt;
+        if (this.fruitTimer <= 0) {
+            this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);
+            this.spawnFruit();
+        }
+        const eaters = [{ c: this.player, isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
+        for (let i = this.fruits.length - 1; i >= 0; i--) {
+            const f = this.fruits[i];
+            let eaten = null;
+            for (const item of eaters) {
+                const head = item.c.cells[0];
+                if (head && head.x === f.x && head.y === f.y) { eaten = item; break; }
+            }
+            if (!eaten) continue;
+            const c = eaten.c;
+            const atMax = c.cells.length >= TUNING.maxLength;
+            this.burst(f.x, f.y, '#ffdf66', 10);
+            this.fruits.splice(i, 1);
+            // 吃果：未满上限 +1 节；满上限转加分奖励。玩家和 NPC 同规则。
+            if (atMax) {
+                if (eaten.isPlayer) this.score += TUNING.fruitMaxBonus;
+            } else {
+                const last = c.cells[c.cells.length - 1];
+                c.cells.push({ x: last.x, y: last.y });
+                this.syncTrail(c);
+                if (eaten.isPlayer) this.score += TUNING.fruitScore;
+            }
+            if (eaten.isPlayer) {
+                (_b = (_a = this.events).onFruit) === null || _b === void 0 ? void 0 : _b.call(_a, atMax);
+            } else if (this.events && this.events.onEnemyFruit) {
+                this.events.onEnemyFruit(c);
+            }
+        }
+    }
+    spawnFruit() {
+        if (this.fruits.length >= 1) return; // 第 4 条：画面最多同时 1 颗星果
+        for (let tries = 0; tries < 60; tries++) {
+            const x = 1 + this.rng.int(this.maze.cols - 2);
+            const y = 1 + this.rng.int(this.maze.rows - 2);
+            if (this.maze.isWall(x, y))
+                continue;
+            const occupied = [this.player, ...this.enemies].some((c) => c.alive && c.cells.some((p) => p.x === x && p.y === y));
+            if (occupied || this.fruits.some((f) => f.x === x && f.y === y))
+                continue;
+            this.fruits.push({ x, y, kind: this.rng.int(3), born: this.elapsed });
+            return;
+        }
+    }
+    /** 长吃短、短撞长死；头部交错或玩家头撞进敌身即判定。 */
+    resolveHeadCollisions() {
+        var _a, _b, _c, _d;
+        const playerHead = this.player.cells[0];
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (!e.alive || e.warning > 0 || e.invincible > 0 || this.player.invincible > 0)
+                continue;
+            const enemyHead = e.cells[0];
+            // 只判头头：同格或交错；头撞到身体/尾巴一律无感。
+            const headTouch = playerHead.x === enemyHead.x && playerHead.y === enemyHead.y;
+            const cross = e.lastHead
+                && this.player.lastHead.x === enemyHead.x && this.player.lastHead.y === enemyHead.y
+                && e.lastHead.x === playerHead.x && e.lastHead.y === playerHead.y;
+            if (!headTouch && !cross)
+                continue;
+            // 头头相撞：尾巴长的赢（短的死）；一样长 NPC 死。
+            if (this.player.cells.length >= e.cells.length) {
+                this.explodeCreature(e);
+                e.alive = false;
+                e.cells = [];
+                this.syncTrail(e);
+                this.kills++;
+                this.score += 25;
+                this.spawnCooldown = 0.6; // 击杀后延迟补位
+                this.burst(playerHead.x, playerHead.y, e.color, 16);
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player);
+            }
+            else {
+                this.explodeCreature(this.player);
+                this.burst(playerHead.x, playerHead.y, this.player.color, 20);
+                this.lives -= 1;
+                if (this.lives > 0) {
+                    this.respawnPlayer();
+                    this.player.invincible = 2.0;
+                    if (this.events && this.events.onRespawn) this.events.onRespawn(this.lives);
+                } else {
+                    this.phase = 'dead';
+                    this.cause = `生命耗尽，被 ${e.label} 吞没。`;
+                    this.deathCause = e.label;
+                    (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
+                }
+                return;
+            }
+        }
+    }
+    /** 自测/调试钩子：直接把玩家送到某格，用来逐项验证规则。 */
+    debugTeleportPlayer(x, y, keepLength = false) {
+        if (this.maze.isWall(x, y))
+            throw new Error(`目标格是墙: ${x},${y}`);
+        const length = keepLength ? this.player.cells.length : TUNING.initialLength;
+        this.player.cells = [{ x, y }];
+        for (let i = 1; i < length; i++)
+            this.player.cells.push({ x, y });
+        this.player.moveProgress = 0;
+        this.syncTrail(this.player);
+    }
+    debugSetLength(c, length) {
+        const head = c.cells[0];
+        c.cells = Array.from({ length: Math.max(1, length) }, () => ({ x: head.x, y: head.y }));
+        this.syncTrail(c);
+    }
+    debugSpawnFruitAt(x, y) {
+        this.fruits.push({ x, y, kind: 0, born: this.elapsed });
+    }
+    /** 自爆动画：身体从头部开始逐节炸开消失，每节延迟 0.16 秒；残骸留得更久。 */
+    explodeCreature(c) {
+        if (!c || !c.cells || !c.cells.length) return;
+        const cells = c.cells.slice();
+        for (let i = 0; i < cells.length; i++) {
+            const cell = cells[i];
+            for (let k = 0; k < 8; k++) {
+                const a = (k / 8) * Math.PI * 2 + this.rng.next() * 0.3;
+                const s = 0.6 + this.rng.next() * 1.4; // 碎片飞得慢一点，残骸在原地多停留
+                this.particles.push({
+                    x: cell.x, y: cell.y,
+                    vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+                    life: 1.1 + this.rng.next() * 0.6, maxLife: 1.7, // 尸体残骸寿命翻倍，慢慢淡出
+                    color: c.color || '#ffffff', size: 4 + this.rng.int(2),
+                    delay: i * 0.16, // 逐节炸开节奏放慢，看得出整条尸身
+                });
+            }
+        }
+    }
+    /** 断尾特效：大量亮色碎片向外炸 + 扩散冲击光圈，比普通 burst 明显得多。 */
+    tailBurst(x, y, color) {
+        for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * Math.PI * 2 + this.rng.next() * 0.25;
+            const s = 1.2 + this.rng.next() * 2.6;
+            this.particles.push({
+                x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+                life: 0.6 + this.rng.next() * 0.4, maxLife: 1.0,
+                color, size: 4 + this.rng.int(3),
+            });
+        }
+    }
+    burst(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+            const a = this.rng.next() * Math.PI * 2;
+            const s = 0.4 + this.rng.next() * 1.8;
+            this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.4 + this.rng.next() * 0.3, maxLife: 0.7, color });
+        }
+    }
+    updateParticles(dt) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            if (p.delay > 0) { p.delay -= dt; continue; }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            if (p.life <= 0)
+                this.particles.splice(i, 1);
+        }
+        if (this.particles.length > 260)
+            this.particles.splice(0, this.particles.length - 260);
+        for (let i = this.rings.length - 1; i >= 0; i--) {
+            const r = this.rings[i];
+            r.life -= dt;
+            r.r += dt * 6;
+            if (r.life <= 0) this.rings.splice(i, 1);
+        }
+    }
+    get occupiedKeys() {
+        const set = new Set();
+        for (const c of [this.player, ...this.enemies]) {
+            if (!c.alive)
+                continue;
+            for (const cell of c.cells)
+                set.add(keyOf(cell.x, cell.y));
+        }
+        return set;
+    }
+}
+
+
+/* ==== platform.js ==== */
+/** 轻量持久存储：微信走 wx.getStorageSync/setStorageSync，浏览器走 localStorage；失败一律静默。 */
+function loadString(key) {
+    var _a, _b;
+    try {
+        const wx = globalThis.wx;
+        if (wx && typeof wx.getStorageSync === 'function')
+            return String((_a = wx.getStorageSync(key)) !== null && _a !== void 0 ? _a : '');
+        return (_b = localStorage.getItem(key)) !== null && _b !== void 0 ? _b : '';
+    }
+    catch {
+        return '';
+    }
+}
+function saveString(key, value) {
+    try {
+        const wx = globalThis.wx;
+        if (wx && typeof wx.setStorageSync === 'function') {
+            wx.setStorageSync(key, value);
+            return;
+        }
+        localStorage.setItem(key, value);
+    }
+    catch { /* 存储失败不影响玩法 */ }
+}
+/** 构造 Surface；wx 环境走全局 GameGlobal.canvas，浏览器走普通 DOM canvas。 */
+function createSurface() {
+    const wx = globalThis.wx;
+    if (wx && typeof wx.createCanvas === 'function') {
+        return createWechatSurface(wx);
+    }
+    return createBrowserSurface();
+}
+function createWechatSurface(wx) {
+    const canvas = wx.createCanvas();
+    const startHandlers = [];
+    const moveHandlers = [];
+    const endHandlers = [];
+    const visibilityHandlers = [];
+    wx.onTouchStart((e) => {
+        for (const t of e.touches)
+            for (const h of startHandlers)
+                h(t.identifier, t.clientX, t.clientY);
+    });
+    wx.onTouchMove((e) => {
+        for (const t of e.touches)
+            for (const h of moveHandlers)
+                h(t.identifier, t.clientX, t.clientY);
+    });
+    const end = (e) => {
+        for (const t of e.changedTouches)
+            for (const h of endHandlers)
+                h(t.identifier);
+    };
+    wx.onTouchEnd(end);
+    wx.onTouchCancel(end);
+    wx.onShow(() => { for (const h of visibilityHandlers)
+        h(false); });
+    wx.onHide(() => { for (const h of visibilityHandlers)
+        h(true); });
+    return {
+        canvas,
+        get width() { return canvas.width; },
+        get height() { return canvas.height; },
+        onTouchStart(h) { startHandlers.push(h); },
+        onTouchMove(h) { moveHandlers.push(h); },
+        onTouchEnd(h) { endHandlers.push(h); },
+        onKeyDown() { },
+        onKeyUp() { },
+        onPointerDown() { },
+        onVisibilityChange(h) { visibilityHandlers.push(h); },
+        requestFrame(cb) { globalThis.requestAnimationFrame(cb); },
+    };
+}
+function createBrowserSurface() {
+    const canvas = document.getElementById('game');
+    if (!canvas)
+        throw new Error('缺少 #game canvas');
+    const startHandlers = [];
+    const moveHandlers = [];
+    const endHandlers = [];
+    const downHandlers = [];
+    const keyDownHandlers = [];
+    const keyUpHandlers = [];
+    const visibilityHandlers = [];
+    /** touch 后的合成 mousedown 抑制窗口（坑 8：触屏浏览器 pointer 与 touch 双触发按钮）。 */
+    let lastTouchMs = 0;
+    /** 视口坐标 → 画布像素坐标：按 CSS 显示尺寸与画布分辨率的比例换算（页面可能整体缩放）。 */
+    const scale = (client, css, size, cssSize) => Math.round((client - css) * (cssSize > 0 ? size / cssSize : 1));
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        lastTouchMs = Date.now();
+        const rect = canvas.getBoundingClientRect();
+        for (const t of Array.from(e.changedTouches)) {
+            for (const h of startHandlers)
+                h(t.identifier, scale(t.clientX, rect.left, canvas.width, rect.width), scale(t.clientY, rect.top, canvas.height, rect.height));
+        }
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        for (const t of Array.from(e.changedTouches)) {
+            for (const h of moveHandlers)
+                h(t.identifier, scale(t.clientX, rect.left, canvas.width, rect.width), scale(t.clientY, rect.top, canvas.height, rect.height));
+        }
+    }, { passive: false });
+    const touchEnd = (e) => {
+        e.preventDefault();
+        for (const t of Array.from(e.changedTouches))
+            for (const h of endHandlers)
+                h(t.identifier);
+    };
+    canvas.addEventListener('touchend', touchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', touchEnd, { passive: false });
+    canvas.addEventListener('mousedown', (e) => {
+        // 触屏浏览器在 touch 后 500ms 内会派发合成 mousedown，忽略以免按钮执行两遍
+        if (Date.now() - lastTouchMs < 500)
+            return;
+        const rect = canvas.getBoundingClientRect();
+        for (const h of downHandlers)
+            h(scale(e.clientX, rect.left, canvas.width, rect.width), scale(e.clientY, rect.top, canvas.height, rect.height));
+    });
+    window.addEventListener('keydown', (e) => {
+        if (!e.repeat)
+            for (const h of keyDownHandlers)
+                h(e.key.toLowerCase());
+    });
+    window.addEventListener('keyup', (e) => {
+        for (const h of keyUpHandlers)
+            h(e.key.toLowerCase());
+    });
+    document.addEventListener('visibilitychange', () => {
+        for (const h of visibilityHandlers)
+            h(document.hidden);
+    });
+    return {
+        canvas,
+        get width() { return canvas.width; },
+        get height() { return canvas.height; },
+        onTouchStart(h) { startHandlers.push(h); },
+        onTouchMove(h) { moveHandlers.push(h); },
+        onTouchEnd(h) { endHandlers.push(h); },
+        onKeyDown(h) { keyDownHandlers.push(h); },
+        onKeyUp(h) { keyUpHandlers.push(h); },
+        onPointerDown(h) { downHandlers.push(h); },
+        onVisibilityChange(h) { visibilityHandlers.push(h); },
+        requestFrame(cb) { requestAnimationFrame(cb); },
+    };
+}
+
+
+/* ==== render.js ==== */
+
+
+
+const HUD_TOP = 64;
+/** 底栏暂停按钮几何（main.ts 触屏命中判定共用）。 */
+const PAUSE_BUTTON = {
+    x: VIEW_W / 2,
+    y: HUD_TOP + MAP_ROWS * CELL + 32,
+    r: 20,
+};
+/** 虚拟摇杆几何（画在底栏左侧，手机端拇指区）。 */
+const JOYSTICK = {
+    x: 62,
+    y: HUD_TOP + MAP_ROWS * CELL + 28,
+    r: 26,
+    knob: 9,
+};
+/** 自定义圆形/弧线绘制（微信小游戏 Canvas 无 roundRect）。 */
+function roundedRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+}
+function text(ctx, str, x, y, size, color, align = 'left', weight = '600') {
+    ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", sans-serif`;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(str, x, y);
+}
+/** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
+function drawCreature(ctx, c, time, debug) {
+    var _a;
+    if (!c.alive || c.cells.length === 0)
+        return;
+    // 第 2 条：出生预警——四角闪烁的红色虚圈 + 倒计时数字，3 秒后落地。
+    if (c.warning > 0) {
+        const hx = (c.cells[0].x + 0.5) * CELL;
+        const hy = HUD_TOP + (c.cells[0].y + 0.5) * CELL;
+        const blink = 0.35 + 0.65 * Math.abs(Math.sin(time * 9));
+        ctx.save();
+        ctx.globalAlpha = blink;
+        ctx.strokeStyle = c.accent;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.arc(hx, hy, CELL * 0.55, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        text(ctx, Math.ceil(c.warning) + 's', hx, hy, 14, c.accent, 'center', '700');
+        ctx.restore();
+        return;
+    }
+    const n = c.cells.length;
+    const t = Math.min(1, Math.max(0, c.moveProgress));
+    // 每节沿自己的历史轨迹插值：第 i 节从 trail[i+1] 滑到 trail[i]。
+    // 头=trail[0]←trail[1]，第二节=trail[1]←trail[2]，永远跟着头的历史走，绝不跳到脑袋前面。
+    const pts = [];
+    const trail = c.trail || [];
+    for (let i = 0; i < n; i++) {
+        const cur = trail[i] || c.cells[i];
+        const prev = trail[i + 1] || cur;
+        pts.push({
+            x: (prev.x + (cur.x - prev.x) * t + 0.5) * CELL,
+            y: HUD_TOP + (prev.y + (cur.y - prev.y) * t + 0.5) * CELL,
+        });
+    }
+    // 三叉尾：中叉沿背离身体方向直伸，左右两叉外撇——共根于尾节，像把小叉子。
+    const tailEnd = pts[n - 1];
+    const tailPrev = pts[n - 2] || tailEnd;
+    let tx = tailPrev.x - tailEnd.x, ty = tailPrev.y - tailEnd.y;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl; ty /= tl;
+    const backX = -tx, backY = -ty; // 背离身体 = 中叉朝向
+    const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
+    const SPREAD = 0.85; // 左右叉外撇角（弧度 ≈ 49°），分叉更张开更明显（中叉不动，保持命中轴对齐）
+    const cosS = Math.cos(SPREAD), sinS = Math.sin(SPREAD);
+    // 单叉：从尾根（略收向身体）到叉尖，两侧 quadratic 收锥；
+    // 三叉同向缠绕，一次 fill 走 nonzero 并集，重叠根部不打架。
+    const prong = (dirX, dirY, len, w) => {
+        const tipX = tailEnd.x + dirX * len;
+        const tipY = tailEnd.y + dirY * len;
+        const px = -dirY, py = dirX;
+        const rootX = tailEnd.x - dirX * w * 0.5;
+        const rootY = tailEnd.y - dirY * w * 0.5;
+        ctx.moveTo(tipX, tipY);
+        ctx.quadraticCurveTo(tailEnd.x + px * w, tailEnd.y + py * w, rootX, rootY);
+        ctx.quadraticCurveTo(tailEnd.x - px * w, tailEnd.y - py * w, tipX, tipY);
+    };
+    ctx.save();
+    ctx.shadowColor = c.color;
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = c.color;
+    ctx.globalAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55;
+    ctx.beginPath();
+    prong(backX, backY, CELL * 0.55, tailBase * 0.8); // 中叉最长，命中轴与 tailAxis 对齐
+    prong(backX * cosS - backY * sinS, backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58); // 左叉：更长更张开
+    prong(backX * cosS + backY * sinS, -backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58); // 右叉：更长更张开
+    ctx.fill();
+    ctx.restore();
+    // 身段：从尾到头逐节画椭圆，节点随插值连续移动。
+    for (let i = n - 1; i >= 0; i--) {
+        const p = pts[i];
+        const nx = i > 0 ? pts[i - 1] : { x: p.x - c.dir.x * CELL, y: p.y - c.dir.y * CELL };
+        const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
+        const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.shadowColor = c.color;
+        ctx.shadowBlur = i === 0 ? 12 : 6;
+        ctx.fillStyle = c.color;
+        ctx.globalAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size, size * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = c.accent;
+        ctx.globalAlpha *= 0.75;
+        ctx.beginPath();
+        ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (i === 0) {
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = '#08131c';
+            for (const sign of [-1, 1]) {
+                ctx.beginPath();
+                ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            if (c.behavior) {
+                text(ctx, '~', 0, -size - 8, 12, c.accent, 'center', '700'); // 游走标记
+            }
+        }
+        ctx.restore();
+    }
+    if (debug && c.alive) {
+        text(ctx, `${c.label} ${n}节`, (c.cells[0].x + 0.5) * CELL, HUD_TOP + (c.cells[0].y - 0.35) * CELL, 10, c.accent, 'center');
+    }
+}
+function drawMaze(ctx, maze, time) {
+    ctx.fillStyle = '#07131d';
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    // 背景星尘网格
+    ctx.strokeStyle = 'rgba(72,229,194,0.06)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= MAP_COLS; x++) {
+        ctx.beginPath();
+        ctx.moveTo(x * CELL, HUD_TOP);
+        ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL);
+        ctx.stroke();
+    }
+    for (let y = 0; y <= MAP_ROWS; y++) {
+        ctx.beginPath();
+        ctx.moveTo(0, HUD_TOP + y * CELL);
+        ctx.lineTo(VIEW_W, HUD_TOP + y * CELL);
+        ctx.stroke();
+    }
+    // 边框环：地图边界一圈（边框格开放可通行，NPC 从这圈出现）——淡青底 + 外圈发光描边
+    ctx.fillStyle = 'rgba(72,229,194,0.07)';
+    for (let x = 0; x < MAP_COLS; x++) {
+        ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL);
+        ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL);
+    }
+    for (let y = 0; y < MAP_ROWS; y++) {
+        ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL);
+        ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL);
+    }
+    ctx.strokeStyle = 'rgba(72,229,194,0.65)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, HUD_TOP + 1, VIEW_W - 2, MAP_ROWS * CELL - 2);
+    ctx.strokeStyle = 'rgba(72,229,194,0.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, HUD_TOP + 0.5, VIEW_W - 1, MAP_ROWS * CELL - 1);
+    for (let y = 0; y < maze.rows; y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            if (!maze.isWall(x, y))
+                continue;
+            const px = x * CELL;
+            const py = HUD_TOP + y * CELL;
+            const pulse = 0.5 + 0.5 * Math.sin(time * 1.7 + x * 0.6 + y * 0.4);
+            ctx.fillStyle = `rgb(${17 + Math.round(pulse * 8)},${38 + Math.round(pulse * 14)},${57 + Math.round(pulse * 20)})`;
+            ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+            ctx.fillStyle = `rgba(93,216,255,${0.12 + pulse * 0.12})`;
+            ctx.fillRect(px + 3, py + 3, CELL - 6, 2);
+            ctx.fillStyle = 'rgba(5,12,20,0.6)';
+            ctx.fillRect(px + 3, py + CELL - 6, CELL - 6, 3);
+        }
+    }
+}
+function drawFruit(ctx, f, time) {
+    const cx = (f.x + 0.5) * CELL;
+    const cy = HUD_TOP + (f.y + 0.5) * CELL + Math.sin(time * 4 + f.x) * 2;
+    const colors = ['#ffdf66', '#ff8bde', '#8ef2ff'];
+    ctx.save();
+    ctx.shadowColor = colors[f.kind];
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = colors[f.kind];
+    ctx.beginPath();
+    ctx.arc(cx, cy, CELL * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fff8dc';
+    ctx.beginPath();
+    ctx.arc(cx - 3, cy - 3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5fe6a8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - CELL * 0.22);
+    ctx.quadraticCurveTo(cx + 6, cy - CELL * 0.4, cx + 8, cy - CELL * 0.32);
+    ctx.stroke();
+    ctx.restore();
+}
+function drawHud(ctx, app) {
+    const { game, hud } = app;
+    const grad = ctx.createLinearGradient(0, 0, VIEW_W, HUD_TOP);
+    grad.addColorStop(0, '#0b1d2c');
+    grad.addColorStop(1, '#0d2b36');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, VIEW_W, HUD_TOP);
+    ctx.fillStyle = 'rgba(72,229,194,0.55)';
+    ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
+    text(ctx, '蛟龙大战 V1.1', 16, 18, 15, '#e8fff8', 'left', '700');
+    text(ctx, `存活 ${hud.time.toFixed(1)}s`, VIEW_W / 2 + 26, 19, 14, '#b9f4e6', 'center', '700');
+    text(ctx, `得分 ${hud.score}`, VIEW_W - 16, 19, 14, '#ffe27a', 'right', '700');
+    // 第二行：剩余敌龙（左）· 剩余生命（右）
+    const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
+    text(ctx, `敌龙 ${remainEnemies}`, 16, 39, 12, '#ff9aaa', 'left', '700');
+    text(ctx, `命 ${game.lives}/${TUNING.maxLives}`, VIEW_W - 16, 39, 12, '#8affdc', 'right', '700');
+    // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
+    if (hud.bannerTimer > 0) {
+        ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
+        text(ctx, hud.banner, VIEW_W / 2, 57, 11, '#ffe9a8', 'center', '700');
+        ctx.globalAlpha = 1;
+    } else {
+        text(ctx, `击败 ${hud.kills} · 目标 ${TUNING.killsToWin} · 最佳 ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
+    }
+}
+function drawTouchControls(ctx, app) {
+    const y = HUD_TOP + MAP_ROWS * CELL;
+    ctx.fillStyle = '#0a1924';
+    ctx.fillRect(0, y, VIEW_W, 64);
+    ctx.fillStyle = 'rgba(72,229,194,0.18)';
+    ctx.fillRect(0, y, VIEW_W, 2);
+    // 虚拟摇杆：拇指圈 + 方向刻度 + 可拖动旋钮
+    const { x: jx, y: jy, r: jr, knob: jk } = JOYSTICK;
+    const joyActive = app.control.joyId >= 0;
+    ctx.fillStyle = joyActive ? 'rgba(72,229,194,0.16)' : 'rgba(72,229,194,0.08)';
+    ctx.beginPath();
+    ctx.arc(jx, jy, jr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = joyActive ? 'rgba(72,229,194,0.85)' : 'rgba(72,229,194,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(jx, jy, jr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(72,229,194,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(jx - jr + 5, jy);
+    ctx.lineTo(jx + jr - 5, jy);
+    ctx.moveTo(jx, jy - jr + 5);
+    ctx.lineTo(jx, jy + jr - 5);
+    ctx.stroke();
+    ctx.fillStyle = joyActive ? '#8affdc' : '#48e5c2';
+    ctx.beginPath();
+    ctx.arc(jx + app.control.joyX * jr * 0.55, jy + app.control.joyY * jr * 0.55, jk, 0, Math.PI * 2);
+    ctx.fill();
+    // 暂停按钮（冷却中/暂停态变色）
+    const { x: px, y: py, r: pr } = PAUSE_BUTTON;
+    ctx.fillStyle = app.paused ? '#48e5c2' : '#173a4d';
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = app.paused ? '#07131d' : '#9fd8e8';
+    if (app.paused) {
+        ctx.beginPath();
+        ctx.moveTo(px - 5, py - 8);
+        ctx.lineTo(px + 9, py);
+        ctx.lineTo(px - 5, py + 8);
+        ctx.closePath();
+        ctx.fill();
+    }
+    else {
+        ctx.fillRect(px - 7, py - 8, 5, 16);
+        ctx.fillRect(px + 2, py - 8, 5, 16);
+    }
+    // 开火按钮 + 冷却环
+    const fireX = VIEW_W - 56;
+    const fireY = y + 32;
+    const cooling = app.game.playerBulletLoad;
+    ctx.fillStyle = app.control.fire ? '#ff7d8f' : cooling >= 1 ? '#8a4552' : '#ff5d73';
+    ctx.shadowColor = '#ff5d73';
+    ctx.shadowBlur = cooling >= 1 ? 0 : 12;
+    ctx.beginPath();
+    ctx.arc(fireX, fireY, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    if (cooling > 0) {
+        ctx.strokeStyle = '#ffd0d8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(fireX, fireY, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooling);
+        ctx.stroke();
+    }
+    text(ctx, '开火', fireX, fireY, 13, '#fff', 'center', '700');
+}
+function drawOverlay(ctx, app) {
+    const { game } = app;
+    if (game.phase === 'playing')
+        return;
+    ctx.fillStyle = 'rgba(3,10,17,0.78)';
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    const cx = VIEW_W / 2;
+    const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    const win = game.phase === 'victory';
+    ctx.fillStyle = 'rgba(9,28,39,0.94)';
+    roundedRect(ctx, cx - 170, cy - 95, 340, 208, 18);
+    ctx.fill();
+    ctx.strokeStyle = win ? '#48e5c2' : '#ff5d73';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    text(ctx, win ? '清场胜利' : '猎手阵亡', cx, cy - 58, 30, win ? '#8affdc' : '#ff8fa0', 'center', '700');
+    text(ctx, win ? '10 个 NPC 全部消灭，星巢归于宁静' : game.cause, cx, cy - 20, 12, '#c5deea', 'center');
+    text(ctx, `得分 ${game.score}  ·  击败 ${game.kills}  ·  存活 ${game.elapsed.toFixed(1)}s`, cx, cy + 12, 15, '#ffe27a', 'center', '700');
+    if (game.score > 0 && game.score >= app.hud.best) {
+        text(ctx, '★ 新纪录 ★', cx, cy + 34, 12, '#8affdc', 'center', '700');
+    }
+    else {
+        text(ctx, `最佳 ${app.hud.best}`, cx, cy + 34, 11, '#7fa8b8', 'center');
+    }
+    ctx.fillStyle = win ? '#48e5c2' : '#ff5d73';
+    roundedRect(ctx, cx - 84, cy + 46, 168, 38, 10);
+    ctx.fill();
+    text(ctx, '再来一局 (R)', cx, cy + 65, 15, '#07131d', 'center', '700');
+    text(ctx, '手机端点按任意处重开', cx, cy + 98, 10, '#6f96a3', 'center');
+}
+/** 整帧绘制。纯函数式：不推进任何游戏状态。 */
+function render(ctx, app, options = {}) {
+    var _a, _b;
+    const { game, hud } = app;
+    const time = game.elapsed;
+    ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    // 屏幕震动只作用在世界层，HUD 保持稳定
+    ctx.save();
+    if (app.shake > 0.1) {
+        ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
+    }
+    drawMaze(ctx, game.maze, time);
+    if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
+    for (const f of game.fruits)
+        drawFruit(ctx, f, time);
+    for (const b of game.bullets) {
+        const enemyShot = b.owner === 'enemy';
+        ctx.save();
+        ctx.shadowColor = enemyShot ? '#ff8a5c' : '#9de8ff';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = enemyShot ? '#ffd9c4' : '#dff8ff';
+        ctx.beginPath();
+        ctx.arc((b.x + 0.5) * CELL, HUD_TOP + (b.y + 0.5) * CELL, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+    for (const p of game.particles) {
+        if (p.delay > 0) continue;
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        const s = p.size || 3;
+        ctx.fillRect((p.x + 0.5) * CELL - s / 2, HUD_TOP + (p.y + 0.5) * CELL - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+    for (const e of game.enemies)
+        drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
+    drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
+    ctx.restore();
+    drawHud(ctx, app);
+    drawTouchControls(ctx, app);
+    if (app.paused && game.phase === 'playing')
+        drawPauseOverlay(ctx);
+    drawOverlay(ctx, app);
+    void hud;
+}
+function drawPauseOverlay(ctx) {
+    ctx.fillStyle = 'rgba(3,10,17,0.62)';
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    const cx = VIEW_W / 2;
+    const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    text(ctx, '已暂停', cx, cy - 14, 28, '#8affdc', 'center', '700');
+    text(ctx, '按 P / Esc 或点按屏幕继续', cx, cy + 20, 13, '#9fc3d1', 'center');
+}
+/** 建局；供平台层和自测脚本共用。 */
+function createGame(template, seed, events = {}) {
+    const maze = new Maze(template);
+    const player = { x: template.playerSpawn[0], y: template.playerSpawn[1] };
+    return new Game(maze, { player, enemySpawns: template.enemySpawns }, seed, events);
+}
+
+
+/* ==== main.js ==== */
+
+
+
+
+const DIRS = {
+    arrowup: { x: 0, y: -1 }, w: { x: 0, y: -1 },
+    arrowdown: { x: 0, y: 1 }, s: { x: 0, y: 1 },
+    arrowleft: { x: -1, y: 0 }, a: { x: -1, y: 0 },
+    arrowright: { x: 1, y: 0 }, d: { x: 1, y: 0 },
+};
+function boot() {
+    const surface = createSurface();
+    const canvas = surface.canvas;
+    canvas.width = VIEW_W;
+    canvas.height = VIEW_H;
+    try {
+        // 浏览器需要 CSS 尺寸；微信小游戏主屏 canvas 尺寸由 width/height 决定，style 可能不存在
+        canvas.style.width = `${VIEW_W}px`;
+        canvas.style.height = `${VIEW_H}px`;
+    }
+    catch { /* 微信端无 style 时忽略 */ }
+    const ctx = canvas.getContext('2d');
+    if (!ctx)
+        throw new Error('Canvas 2D 上下文不可用');
+    const sfx = createSfx();
+    let best = parseInt(loadString('maze-hunter-best'), 10) || 0;
+    let paused = false;
+    let shake = 0;
+    let resultSaved = false;
+    let currentTemplate = null; // 当前局的地图（每次建局随机生成）
+    const hud = {
+        time: 0, score: 0, best, kills: 0, length: TUNING.initialLength,
+        speed: speedForLength(TUNING.initialLength), mapName: '',
+        banner: '长吃短 · 短躲长 · 打尾减节 · 吃果变长', bannerTimer: 4,
+    };
+    const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
+    const app = {
+        game: null, hud, control, surface,
+        paused: false, shake: 0, restart: () => { }, nextMap: () => { }, togglePause: () => { },
+    };
+    /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
+    const makeGame = () => createGame(currentTemplate, Date.now(), {
+        onShoot: () => sfx.play('shoot'),
+        onKill: (victim) => {
+            sfx.play('kill');
+            shake = 8;
+            setBanner(`击败 ${victim.label}！`);
+        },
+        onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? `尾巴已满，星果化作星尘 +${TUNING.fruitMaxBonus}` : `吃到星果 +${TUNING.fruitScore}`); },
+        onRespawn: (lives) => { sfx.play('bonus'); setBanner(`损失一条命，还剩 ${lives} 条！`); },
+        onHit: (victim) => { sfx.play('hit'); setBanner(`命中 ${victim.label}，长度 -1`); },
+        onWarn: () => { sfx.play('warn'); setBanner('⚠ 边框出现预警，NPC 即将落地！'); },
+        onSpawn: () => { sfx.play('spawn'); },
+        onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(`${e.label} 吃到星果，长度 +1`); },
+        onTailChase: (e) => { sfx.play('warn'); setBanner(`${e.label} 锁定玩家尾巴，${TUNING.tailChaseDuration} 秒追尾射击！`); },
+        onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
+        onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
+        onVictory: () => { sfx.play('victory'); setBanner('清场完成！10 个 NPC 全部消灭！'); },
+    });
+    const restart = () => {
+        currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+        app.game = makeGame();
+        hud.mapName = currentTemplate.name;
+        hud.time = 0;
+        paused = false;
+        app.paused = false;
+        shake = 0;
+        app.shake = 0;
+        resultSaved = false;
+        setBanner(`新迷巢：${currentTemplate.name}`);
+    };
+    const setBanner = (msg) => {
+        hud.banner = msg;
+        hud.bannerTimer = 3;
+    };
+    const togglePause = () => {
+        if (app.game.phase !== 'playing')
+            return;
+        paused = !paused;
+        app.paused = paused;
+    };
+    app.restart = restart;
+    app.togglePause = togglePause;
+    app.nextMap = () => { restart(); }; // N 键：再随机一张新图
+    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+    hud.mapName = currentTemplate.name;
+    app.game = makeGame();
+    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 8;
+    // 键盘
+    surface.onKeyDown((key) => {
+        sfx.unlock();
+        if (key === 'r') {
+            // 游戏中禁止 R 重置；结算后由点击/再来一局按钮重开
+            return;
+        }
+        if (key === 'n') {
+            app.nextMap();
+            return;
+        }
+        if (key === 'p' || key === 'escape') {
+            togglePause();
+            return;
+        }
+        if (paused)
+            return;
+        if (key === ' ' || key === 'j') {
+            control.fire = true;
+            app.game.shoot();
+            return;
+        }
+        const dir = DIRS[key];
+        if (dir)
+            app.game.setDirection(dir);
+    });
+    surface.onKeyUp((key) => {
+        if (key === ' ' || key === 'j')
+            control.fire = false;
+    });
+    surface.onPointerDown((x, y) => {
+        sfx.unlock();
+        if (nearPauseButton(x, y)) {
+            togglePause();
+            return;
+        }
+        if (paused) {
+            togglePause();
+            return;
+        }
+        if (y > VIEW_H - 64 && x > VIEW_W - 100) {
+            app.game.shoot();
+            control.fire = true;
+            setTimeout(() => { control.fire = false; }, 100);
+            return;
+        }
+        if (app.game.phase !== 'playing') {
+            restart();
+            return;
+        }
+    });
+    // 触屏：左下虚拟摇杆 / 左半屏滑动转向；右下开火；暂停键切换暂停；结算页点击重开
+    let touchId = -1;
+    let touchOrigin = { x: 0, y: 0 };
+    const inJoystick = (x, y) => Math.hypot(x - JOYSTICK.x, y - JOYSTICK.y) <= JOYSTICK.r + 12;
+    const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 64;
+    surface.onTouchStart((id, x, y) => {
+        sfx.unlock();
+        if (nearPauseButton(x, y)) {
+            togglePause();
+            return;
+        }
+        if (paused) {
+            togglePause();
+            return;
+        }
+        if (app.game.phase !== 'playing') {
+            restart();
+            return;
+        }
+        if (inFire(x, y)) {
+            app.game.shoot();
+            control.fire = true;
+            return;
+        }
+        if (inJoystick(x, y) && control.joyId < 0) {
+            control.joyId = id;
+            control.joyX = 0;
+            control.joyY = 0;
+            return;
+        }
+        if (x < VIEW_W * 0.6 && touchId < 0) {
+            touchId = id;
+            touchOrigin = { x, y };
+        }
+    });
+    surface.onTouchMove((id, x, y) => {
+        // 摇杆优先：按在摇杆上的触点，偏移驱动四向 + 旋钮绘制
+        if (id === control.joyId) {
+            const dx = x - JOYSTICK.x;
+            const dy = y - JOYSTICK.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = Math.max(-1, Math.min(1, dx / JOYSTICK.r));
+            const ny = Math.max(-1, Math.min(1, dy / JOYSTICK.r));
+            control.joyX = nx;
+            control.joyY = ny;
+            if (len > 10) {
+                if (Math.abs(dx) > Math.abs(dy))
+                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+                else
+                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });
+            }
+            return;
+        }
+        if (id !== touchId)
+            return;
+        const dx = x - touchOrigin.x;
+        const dy = y - touchOrigin.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 14)
+            return;
+        if (Math.abs(dx) > Math.abs(dy))
+            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+        else
+            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });
+        touchOrigin = { x, y };
+    });
+    surface.onTouchEnd((id) => {
+        if (id === touchId)
+            touchId = -1;
+        if (id === control.joyId) {
+            control.joyId = -1;
+            control.joyX = 0;
+            control.joyY = 0;
+        }
+        if (control.fire)
+            control.fire = false;
+    });
+    surface.onVisibilityChange((hidden) => {
+        last = performance.now();
+        // 切后台自动暂停，回到前台不偷跑
+        if (hidden && app.game.phase === 'playing' && !paused) {
+            paused = true;
+            app.paused = true;
+        }
+    });
+    // 主循环
+    let last = performance.now();
+    const loop = (now) => {
+        const dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        if (!paused)
+            app.game.update(dt);
+        shake = Math.max(0, shake - dt * 26);
+        app.shake = shake;
+        hud.time = app.game.elapsed;
+        hud.score = app.game.score;
+        hud.kills = app.game.kills;
+        hud.length = app.game.player.cells.length;
+        hud.speed = speedForLength(hud.length);
+        hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
+        // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）
+        if (app.game.phase !== 'playing' && !resultSaved) {
+            resultSaved = true;
+            if (app.game.score > best) {
+                best = app.game.score;
+                saveString('maze-hunter-best', String(best));
+            }
+            hud.best = best;
+        }
+        render(ctx, app);
+        surface.requestFrame(loop);
+    };
+    surface.requestFrame(loop);
+    // 暴露调试句柄，供浏览器自测脚本读取状态（不影响正式玩法）
+    globalThis.__mazeHunter = app;
+    return app;
+}
+// 双端启动：浏览器有 document，微信小游戏有 wx.createCanvas（无 DOM）。
+// 光认 document 会让微信端永不 boot，白屏。
+const g = globalThis;
+const isWechat = typeof g.wx !== 'undefined' && typeof g.wx.createCanvas === 'function';
+const isBrowser = typeof document !== 'undefined';
+if (isBrowser || isWechat)
+    boot();
+
+// 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
+globalThis.__mazeTest = { Game, Maze, generateMaze, TUNING, speedForLength, loopify, createGame, createSfx, drawCreature };
+
+})();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</script>
+</body>
+</html>
