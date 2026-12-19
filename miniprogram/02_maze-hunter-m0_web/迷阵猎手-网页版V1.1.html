@@ -4044,10 +4044,17 @@ class Game {
                 if (e.warning === 0) this.landEnemy(e);
             }
         }
-        // 杀敌后的补位延迟（预警 3 秒在前，这里只管间隔）。
-        if (this.spawnCooldown > 0) {
-            this.spawnCooldown -= dt;
-            if (this.spawnCooldown <= 0) this.beginSpawnWarning();
+        // 维持场上常驻 3 个 NPC（含预警）：不足就逐个补，间隔 0.6s 避免瞬间全出。
+        // 旧逻辑靠杀敌设一次 cooldown 只补一个——连杀时场上会掉到 1 个不回补。
+        const aliveCount = this.enemies.filter((e) => e.alive).length;
+        if (aliveCount < 3 && this.spawnedCount < TUNING.npcSpawnTotal && this.phase === 'playing') {
+            if (this.spawnCooldown > 0) this.spawnCooldown -= dt;
+            if (this.spawnCooldown <= 0) {
+                this.beginSpawnWarning();
+                this.spawnCooldown = 0.6;
+            }
+        } else if (this.spawnCooldown > 0) {
+            this.spawnCooldown = Math.max(0, this.spawnCooldown - dt);
         }
         // 记录上一帧头部位置（交叉碰撞判定用；每个生物自带，清理数组不错位）。
         this.lastSnapshots = [];
