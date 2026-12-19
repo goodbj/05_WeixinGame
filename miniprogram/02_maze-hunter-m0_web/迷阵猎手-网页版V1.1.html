@@ -4286,26 +4286,42 @@ class Game {
             b.x += b.dir.x * speed * dt;
             b.y += b.dir.y * speed * dt;
             b.life -= dt;
-            // 撞墙按“子弹圆心最接近的格心”判定（round），不用 floor：
-            // 子弹坐标是格心坐标（整数=格中心），x=0.8 时画在 31px、离墙格0还有一段，
-            // floor(0.8)=0 会把它误判成已经进墙 -> 看着像空气墙。round(0.8)=1 才是当前所在格。
-            const wallCellX = Math.round(b.x);
-            const wallCellY = Math.round(b.y);
+            // 撞墙判定：子弹线段细分采样，采样点圆心真正落进墙格才算撞。
+            // 旧 round 判定会在子弹圆心离墙格还有 0.5 格时提前判成“已进墙”打没——
+            // 追尾时子弹贴墙掠飞，全被空气墙吞掉。floor 采样只有圆心真的进墙才消失，
+            // 贴边掠过、擦墙角的子弹不再凭空消失。
+            let hitWall = false;
+            if (b.life > 0) {
+                const segLen = Math.max(Math.abs(b.x - prevX), Math.abs(b.y - prevY));
+                const samples = Math.max(1, Math.ceil(segLen * 4)); // 每 0.25 格采样一次，快弹也不跳格
+                for (let s = 1; s <= samples; s++) {
+                    const sx = prevX + (b.x - prevX) * s / samples;
+                    const sy = prevY + (b.y - prevY) * s / samples;
+                    const gx = Math.floor(sx);
+                    const gy = Math.floor(sy);
+                    if (gx >= 0 && gy >= 0 && gx < this.maze.cols && gy < this.maze.rows && this.maze.isWall(gx, gy)) {
+                        hitWall = true;
+                        break;
+                    }
+                }
+            }
             // 飞出地图边界：静默回收，不炸火花（避免边界“空气墙”观感）
             if (b.x < -0.5 || b.y < -0.5 || b.x > this.maze.cols - 0.5 || b.y > this.maze.rows - 0.5) {
                 this.bullets.splice(i, 1);
                 continue;
             }
-            if (b.life <= 0 || this.maze.isWall(wallCellX, wallCellY)) {
+            if (b.life <= 0 || hitWall) {
                 this.burst(b.x, b.y, '#9de8ff', 4);
                 this.bullets.splice(i, 1);
                 continue;
             }
             // 子弹对消：同格才消。按真实坐标.round 判定，不用 floor 提前进位（避免隔空对消）。
+            const cancelX = Math.round(b.x);
+            const cancelY = Math.round(b.y);
             let cancelled = false;
             for (const bb of this.bullets) {
                 if (bb === b) continue;
-                if (Math.round(bb.x) !== wallCellX || Math.round(bb.y) !== wallCellY) continue;
+                if (Math.round(bb.x) !== cancelX || Math.round(bb.y) !== cancelY) continue;
                 const bi = this.bullets.indexOf(bb);
                 if (bi > -1) this.bullets.splice(bi, 1);
                 cancelled = true;
