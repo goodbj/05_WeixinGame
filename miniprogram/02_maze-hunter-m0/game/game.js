@@ -1258,8 +1258,12 @@ function boot() {
     const canvas = surface.canvas;
     canvas.width = VIEW_W;
     canvas.height = VIEW_H;
-    canvas.style.width = `${VIEW_W}px`;
-    canvas.style.height = `${VIEW_H}px`;
+    try {
+        // 浏览器需要 CSS 尺寸；微信小游戏主屏 canvas 尺寸由 width/height 决定，style 可能不存在
+        canvas.style.width = `${VIEW_W}px`;
+        canvas.style.height = `${VIEW_H}px`;
+    }
+    catch { /* 微信端无 style 时忽略 */ }
     const ctx = canvas.getContext('2d');
     if (!ctx)
         throw new Error('Canvas 2D 上下文不可用');
@@ -1455,7 +1459,12 @@ function boot() {
     globalThis.__mazeHunter = app;
     return app;
 }
-if (typeof document !== 'undefined')
+// 双端启动：浏览器有 document，微信小游戏有 wx.createCanvas（无 DOM）。
+// 光认 document 会让微信端永不 boot，白屏。
+const g = globalThis;
+const isWechat = typeof g.wx !== 'undefined' && typeof g.wx.createCanvas === 'function';
+const isBrowser = typeof document !== 'undefined';
+if (isBrowser || isWechat)
     boot();
 
 

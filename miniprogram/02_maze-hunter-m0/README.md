@@ -17,7 +17,8 @@ maze-hunter-m0/
 │   ├── map/maps.ts           # 三张原创手工地图 + 去死路环路化 + 连通性工具
 │   └── render.ts             # Canvas 绘制 + HUD + 结算页 + 暂停页
 ├── build/tsc/                # tsc 编译产物（中间层）
-├── game/game.js              # 微信小游戏入口（单文件打包）
+├── game.js                   # 微信小游戏根目录入口（构建产物：一行转发到 game/game.js）
+├── game/game.js              # 微信小游戏逻辑本体（单文件打包，由 build-wechat.js 生成）
 ├── browser/                  # 浏览器试玩页 + 同源 game.js + verify.html 交互链路自验页
 ├── scripts/
 │   ├── build-wechat.js       # ESM → 单文件 game.js
@@ -44,7 +45,7 @@ npm run serve          # http://127.0.0.1:4173/
 
 1. 微信开发者工具 → 导入项目 → 项目目录选 `maze-hunter-m0/`。
 2. AppID 选「测试号」（M0 不接真实 AppID、不碰生产）。
-3. 主入口为 `game/game.js`，调试器可直接看 `console`。
+3. 主入口为根目录 `game.js`（构建产物，一行转发到 `game/game.js`），调试器可直接看 `console`。
 4. 编译设置：关闭 ES6 转 ES5（产物已是 ES2019，小游戏基础库 2.x 可直接跑）。
 
 ## 四、操作

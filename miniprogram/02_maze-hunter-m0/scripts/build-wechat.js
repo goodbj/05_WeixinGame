@@ -57,6 +57,10 @@ const bundle = parts.join('');
 fs.mkdirSync(gameDir, { recursive: true });
 const target = path.join(gameDir, 'game.js');
 fs.writeFileSync(target, bundle, 'utf8');
+// 微信小游戏入口固定为根目录 game.js：生成一行转发，把逻辑指到打包产物。
+const entryTarget = path.join(root, 'game.js');
+const entry = `// 微信小游戏入口（构建产物，由 scripts/build-wechat.js 生成，勿手改）\n// 微信要求入口文件在项目根目录，逻辑本体重在 game/game.js。\nrequire('./game/game.js');\n`;
+fs.writeFileSync(entryTarget, entry, 'utf8');
 // browser/index.html 也引用同一份，保证双端跑的是同一构建产物。
 const browserDir = path.join(root, 'browser');
 fs.mkdirSync(browserDir, { recursive: true });
