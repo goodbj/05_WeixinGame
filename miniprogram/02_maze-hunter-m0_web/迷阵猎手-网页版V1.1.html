@@ -3532,7 +3532,7 @@ function generateMaze(seed) {
         const reserved = {}, corridorCore = {};
         const corridorY = 3 + rng.int(9), corridorX = 1;
         for (let x = corridorX; x < corridorX + 10; x++) { reserved[x + ',' + corridorY] = 1; reserved[x + ',' + (corridorY + 1)] = 1; }
-        for (let x = corridorX + 1; x < corridorX + 9; x++) { corridorCore[x + ',' + corridorY] = 1; corridorCore[x + ',' + (corridorY + 1)] = 1; }
+        for (let x = corridorX + 1; x < corridorX + 5; x++) { corridorCore[x + ',' + corridorY] = 1; corridorCore[x + ',' + (corridorY + 1)] = 1; }
         // 通道两侧 L 挡墙，挡九宫格
         for (const sideY of [corridorY - 1, corridorY + 2]) {
             if (sideY < 2 || sideY > ROWS - 2) continue;
@@ -3646,6 +3646,17 @@ function generateMaze(seed) {
                 g[py][px] = '.';
             }
             if (!done) break;
+        }
+        // ⑤ 温和打散 2×2 全空档：只压弱核心，不碰走廊4格核心，每块墙必须过连通/死端/对角规矩。
+        for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 2; x++) {
+            if (g[y][x] !== '.' || g[y][x+1] !== '.' || g[y+1][x] !== '.' || g[y+1][x+1] !== '.') continue;
+            const cand = [[x,y],[x+1,y],[x,y+1],[x+1,y+1]];
+            for (const [px,py] of cand) {
+                if (corridorCore[px+','+py] || g[py][px] !== '.') continue;
+                g[py][px] = '#';
+                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) break;
+                g[py][px] = '.';
+            }
         }
         // 评估候选
         const rows = g.map((r) => r.join(''));
