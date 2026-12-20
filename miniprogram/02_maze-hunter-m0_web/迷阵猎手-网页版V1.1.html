@@ -3126,7 +3126,7 @@ const I18N = {
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
-        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…',
+        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', generatingFail: '地图生成失败',
         lifeBonus: '★ 得分奖励：+1 命！',
         enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
         mazeName: '随机迷巢 {0}',
@@ -3148,7 +3148,7 @@ const I18N = {
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
-        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…',
+        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', generatingFail: 'Maze generation failed',
         lifeBonus: '★ Score bonus: +1 Life!',
         enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
         mazeName: 'Random Maze {0}',
@@ -4075,6 +4075,7 @@ class Game {
             this.player.invincible = Math.max(0, this.player.invincible - dt);
             this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
             this.updateFruits(dt);
+            this.updateBullets(dt);
             this.updateParticles(dt);
             this.updateFloatTexts(dt);
             this.updateEnemyColors();
@@ -5675,6 +5676,9 @@ function boot() {
         setTimeout(() => {
             try {
                 startLevel(level);
+            } catch (e) {
+                console.error('maze generate failed:', e);
+                setBanner(t('generatingFail'));
             } finally {
                 generating = false;
                 app.generating = false;
