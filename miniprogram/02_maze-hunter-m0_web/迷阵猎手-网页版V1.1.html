@@ -5719,7 +5719,7 @@ function boot() {
             }
         }, 32);
     };
-    const restart = () => { app.round = 1; startLevelAsync(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/关卡/命数/尾巴全重置）
+    const restart = () => { bankedHeadLives = 0; app.round = 1; startLevelAsync(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/关卡/命数/尾巴/头命全重置，和刚打开一样）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
