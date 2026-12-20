@@ -4420,12 +4420,15 @@ class Game {
                 this.bullets.splice(i, 1);
                 continue;
             }
-            // 子弹对消：同格才消。按真实坐标.round 判定，不用 floor 提前进位（避免隔空对消）。
+            // 子弹对消：只有敌我子弹迎面撞上才对消；同阵营（两颗玩家弹/两颗NPC弹）互不抵消。
+            // 连发时玩家场上最多 2 颗，后发追上先发、round 到同一格——若按旧逻辑同格就消，
+            // 两颗自己人凭空消失，看着就是「空气墙」。单发不会触发，所以只有连发才犯病。
             const cancelX = Math.round(b.x);
             const cancelY = Math.round(b.y);
             let cancelled = false;
             for (const bb of this.bullets) {
                 if (bb === b) continue;
+                if (bb.owner === b.owner) continue; // 同阵营子弹擦肩而过，不对消
                 if (Math.round(bb.x) !== cancelX || Math.round(bb.y) !== cancelY) continue;
                 const bi = this.bullets.indexOf(bb);
                 if (bi > -1) this.bullets.splice(bi, 1);
