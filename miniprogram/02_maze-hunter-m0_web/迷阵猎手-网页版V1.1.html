@@ -3119,7 +3119,7 @@ const I18N = {
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '手机端点按任意处重开',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
-        newRecord: '★ 新纪录 ★', level: '第{0}关',
+        newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
         loseLife: '损失一条命，还剩 {0} 条整命，{1} 颗头命！', hit: '命中 {0}，长度 -1',
@@ -3141,7 +3141,7 @@ const I18N = {
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap anywhere to restart',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
-        newRecord: '★ NEW RECORD ★', level: 'Level {0}',
+        newRecord: '★ NEW RECORD ★', level: 'Level {0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
         loseLife: 'Lost a life — {0} lives left, {1} head lives!', hit: 'Hit {0}, length -1',
@@ -5143,7 +5143,7 @@ function drawHud(ctx, app) {
     text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 16, 18, 14, '#ffe27a', 'right', '700');
     // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
-    text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
+    text(ctx, t('level', app.round, app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
     text(ctx, '命x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
@@ -5400,7 +5400,7 @@ function boot() {
     };
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
-        game: null, hud, control, surface, level: 1,
+        game: null, hud, control, surface, level: 1, round: 1,
         paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         setLang: (lang) => setLang(lang),
         // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
@@ -5463,9 +5463,9 @@ function boot() {
         shake = 0;
         app.shake = 0;
         resultSaved = false;
-        setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.level));
+        setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
     };
-    const restart = () => { startLevel(1); }; // 命没了重开：从第一关重新开始（关卡/命数/尾巴全重置）
+    const restart = () => { app.round = 1; startLevel(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/关卡/命数/尾巴全重置）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
@@ -5488,10 +5488,13 @@ function boot() {
         paused = !paused;
         app.paused = paused;
     };
-    app.restart = () => { startLevel(1); }; // 从第一关开始重开游戏（命数、关卡全重置）
+    app.restart = () => { app.round = 1; startLevel(1); }; // 从第一轮第一关开始重开游戏（轮次/关卡/命数/尾巴全重置）
     app.togglePause = togglePause;
     app.nextLevel = () => {
-        if (app.level >= LEVELS.length) startLevel(1); // 第5关通关 → 回第1关
+        if (app.level >= LEVELS.length) { // 第5关通关 → 进下一轮第1关（最多到 5-1）
+            if (app.round < 5) app.round++;
+            startLevel(1);
+        }
         else startLevel(app.level + 1);
     };
     app.nextMap = () => { startLevel(app.level); }; // N 键：再随机一张同关新图
