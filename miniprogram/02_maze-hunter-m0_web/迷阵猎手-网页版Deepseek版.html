@@ -1,0 +1,2675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>蛟龙大战</title>
+<style>
+  html,body{
+    margin:0;padding:0;width:100%;height:100%;
+    background:#05090b;
+    overflow:hidden;
+    touch-action:none;
+    -webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  #wrap{
+    position:fixed;left:0;top:0;width:100%;height:100%;
+    display:flex;align-items:center;justify-content:center;
+  }
+  canvas{
+    display:block;
+    border-radius:6px;
+    box-shadow:0 0 40px rgba(0,255,200,0.12),0 0 2px rgba(255,255,255,0.2);
+    image-rendering:auto;
+    touch-action:none;
+  }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<script>
+(function(){
+'use strict';
+
+/* =========================================================
+   常量
+   ========================================================= */
+var CELL = 24;
+var COLS = 13;
+var ROWS = 17;
+var W = 312;
+var H = 600;
+var HUD_H = 64;
+var FIELD_Y = 64;
+var FIELD_H = ROWS * CELL;   // 408
+var CTRL_Y = FIELD_Y + FIELD_H; // 472
+
+var DIRS = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}];
+
+/* =========================================================
+   RNG
+   ========================================================= */
+function makeRng(seed){
+  var s = seed >>> 0;
+  return function(){
+    s = (s + 0x6D2B79F5) >>> 0;
+    var t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* =========================================================
+   Maze
+   ========================================================= */
+function Maze(cols, rows){
+  this.cols = cols;
+  this.rows = rows;
+  this.g = new Uint8Array(cols * rows);
+}
+Maze.prototype.at = function(x, y){
+  if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return 1;
+  return this.g[y * this.cols + x];
+};
+Maze.prototype.set = function(x, y, v){
+  if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
+  this.g[y * this.cols + x] = v;
+};
+Maze.prototype.isWall = function(x, y){ return this.at(x, y) === 1; };
+Maze.prototype.canStep = function(x, y){ return this.at(x, y) === 0; };
+Maze.prototype.clone = function(){
+  var m = new Maze(this.cols, this.rows);
+  m.g = this.g.slice();
+  return m;
+};
+
+function openNeighbors(mz, x, y){
+  var n = 0;
+  for (var i = 0; i < 4; i++){
+    if (mz.at(x + DIRS[i].x, y + DIRS[i].y) === 0) n++;
+  }
+  return n;
+}
+
+function countDeadEnds(mz){
+  var c = 0;
+  for (var y = 1; y <= 15; y++){
+    for (var x = 1; x <= 11; x++){
+      if (mz.at(x, y) === 0 && openNeighbors(mz, x, y) <= 1) c++;
+    }
+  }
+  return c;
+}
+
+function isConnected(mz){
+  var total = 0;
+  for (var i = 0; i < mz.g.length; i++) if (mz.g[i] === 0) total++;
+  var visited = new Uint8Array(mz.cols * mz.rows);
+  var stackX = [0], stackY = [0];
+  visited[0] = 1;
+  var count = 0;
+  while (stackX.length){
+    var x = stackX.pop();
+    var y = stackY.pop();
+    count++;
+    for (var d = 0; d < 4; d++){
+      var nx = x + DIRS[d].x;
+      var ny = y + DIRS[d].y;
+      if (nx < 0 || ny < 0 || nx >= mz.cols || ny >= mz.rows) continue;
+      var id = ny * mz.cols + nx;
+      if (visited[id] || mz.g[id] === 1) continue;
+      visited[id] = 1;
+      stackX.push(nx);
+      stackY.push(ny);
+    }
+  }
+  return count === total;
+}
+
+function hasDiagonalError(mz){
+  for (var y = 0; y < mz.rows - 1; y++){
+    for (var x = 0; x < mz.cols - 1; x++){
+      var a = mz.at(x, y);
+      var b = mz.at(x + 1, y);
+      var c = mz.at(x, y + 1);
+      var d = mz.at(x + 1, y + 1);
+      if (a === 1 && d === 1 && b === 0 && c === 0) return true;
+      if (a === 0 && d === 0 && b === 1 && c === 1) return true;
+    }
+  }
+  return false;
+}
+
+function has3x3Empty(mz){
+  for (var y = 1; y <= 13; y++){
+    for (var x = 1; x <= 9; x++){
+      var ok = true;
+      for (var dy = 0; dy < 3 && ok; dy++){
+        for (var dx = 0; dx < 3; dx++){
+          if (mz.at(x + dx, y + dy) === 1){ ok = false; break; }
+        }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+function hasDoubleRow(mz, minW){
+  for (var y = 1; y <= 14; y++){
+    var run = 0;
+    for (var x = 1; x <= 11; x++){
+      if (mz.at(x, y) === 0 && mz.at(x, y + 1) === 0){
+        run++;
+        if (run >= minW) return true;
+      } else {
+        run = 0;
+      }
+    }
+  }
+  return false;
+}
+
+function verifyMaze(mz){
+  return isConnected(mz) && countDeadEnds(mz) === 1 &&
+         !hasDiagonalError(mz) && !has3x3Empty(mz) &&
+         hasDoubleRow(mz, 8);
+}
+
+function scoreMaze(mz){
+  var s = 0;
+  if (isConnected(mz)) s += 100;
+  if (countDeadEnds(mz) === 1) s += 50;
+  if (!hasDiagonalError(mz)) s += 30;
+  if (!has3x3Empty(mz)) s += 20;
+  if (hasDoubleRow(mz, 8)) s += 40;
+  return s;
+}
+
+/* =========================================================
+   墙体模板
+   ========================================================= */
+var TEMPLATES = {
+  turn1:     [[0,0],[1,0],[0,1]],
+  turn2:     [[0,0],[0,1],[1,1],[2,1],[2,2]],
+  turn3:     [[0,0],[0,1],[1,1],[2,1],[2,2],[3,2]],
+  turn4long: [[0,0],[0,1],[1,1],[2,1],[3,1],[3,2],[3,3],[4,3],[5,3],[5,2]],
+  double:    [[0,0],[1,0]],
+  single:    [[0,0]]
+};
+
+function transformShape(shape, rot, mirror){
+  var out = [];
+  var i;
+  for (i = 0; i < shape.length; i++) out.push([shape[i][0], shape[i][1]]);
+  if (mirror){
+    for (i = 0; i < out.length; i++) out[i][0] = -out[i][0];
+  }
+  for (var r = 0; r < rot; r++){
+    for (i = 0; i < out.length; i++){
+      var nx = -out[i][1];
+      var ny = out[i][0];
+      out[i][0] = nx;
+      out[i][1] = ny;
+    }
+  }
+  var minx = 1e9, miny = 1e9;
+  for (i = 0; i < out.length; i++){
+    if (out[i][0] < minx) minx = out[i][0];
+    if (out[i][1] < miny) miny = out[i][1];
+  }
+  for (i = 0; i < out.length; i++){
+    out[i][0] -= minx;
+    out[i][1] -= miny;
+  }
+  return out;
+}
+
+function canPlaceShape(mz, shape, ox, oy, allowAdjacent, reserved){
+  var i, j;
+  var occupied = {};
+  for (i = 0; i < shape.length; i++){
+    var x = ox + shape[i][0];
+    var y = oy + shape[i][1];
+    if (x < 1 || x > 11 || y < 1 || y > 15) return false;
+    if (mz.at(x, y) === 1) return false;
+    if (reserved[x + ',' + y]) return false;
+    occupied[x + ',' + y] = true;
+  }
+  if (!allowAdjacent){
+    for (i = 0; i < shape.length; i++){
+      var cx = ox + shape[i][0];
+      var cy = oy + shape[i][1];
+      for (var dy = -1; dy <= 1; dy++){
+        for (var dx = -1; dx <= 1; dx++){
+          if (dx === 0 && dy === 0) continue;
+          var nx = cx + dx;
+          var ny = cy + dy;
+          if (nx < 1 || nx > 11 || ny < 1 || ny > 15) continue;
+          if (occupied[nx + ',' + ny]) continue;
+          if (mz.at(nx, ny) === 1) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function tryPlaceTemplate(mz, shape, rand, allowAdjacent, reserved){
+  for (var attempt = 0; attempt < 800; attempt++){
+    var rot = Math.floor(rand() * 4);
+    var mir = rand() < 0.5;
+    var s = transformShape(shape, rot, mir);
+    var ox = 1 + Math.floor(rand() * 11);
+    var oy = 1 + Math.floor(rand() * 15);
+    if (canPlaceShape(mz, s, ox, oy, allowAdjacent, reserved)){
+      for (var i = 0; i < s.length; i++){
+        mz.set(ox + s[i][0], oy + s[i][1], 1);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/* =========================================================
+   迷宫生成（1~4 关）
+   ========================================================= */
+function generateMaze(seed){
+  var rand = makeRng(seed);
+  var mz = new Maze(COLS, ROWS);
+  var IX0 = 1, IX1 = 11, IY0 = 1, IY1 = 15;
+
+  function inInner(x, y){
+    return x >= IX0 && x <= IX1 && y >= IY0 && y <= IY1;
+  }
+
+  /* --- 第 1 步：预留主通道 --- */
+  var corridorY = 3 + Math.floor(rand() * 9); // 3..11
+  if (corridorY > 11) corridorY = 11;
+  if (corridorY < 3) corridorY = 3;
+
+  var reserved = {};
+  for (var ry = corridorY; ry <= corridorY + 1; ry++){
+    for (var rx = 1; rx <= 10; rx++){
+      reserved[rx + ',' + ry] = true;
+      mz.set(rx, ry, 0);
+    }
+  }
+  function isReserved(x, y){ return !!reserved[x + ',' + y]; }
+
+  /* 通道上下两侧 L 形挡墙 */
+  for (var cx = 1; cx <= 10; cx += 3){
+    var ty = corridorY - 1;
+    if (inInner(cx, ty)) mz.set(cx, ty, 1);
+    if (inInner(cx, ty - 1)) mz.set(cx, ty - 1, 1);
+    var by = corridorY + 2;
+    if (inInner(cx + 1, by)) mz.set(cx + 1, by, 1);
+    if (inInner(cx + 1, by + 1)) mz.set(cx + 1, by + 1, 1);
+  }
+
+  /* --- 第 2 步：清理死端 --- */
+  for (var iter = 0; iter < 200; iter++){
+    var changed = false;
+    for (var y = IY0; y <= IY1; y++){
+      for (var x = IX0; x <= IX1; x++){
+        if (mz.at(x, y) !== 0) continue;
+        if (openNeighbors(mz, x, y) <= 1){
+          for (var d = 0; d < 4; d++){
+            var nx = x + DIRS[d].x;
+            var ny = y + DIRS[d].y;
+            if (inInner(nx, ny) && mz.at(nx, ny) === 1){
+              mz.set(nx, ny, 0);
+              changed = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  /* --- 第 3 步：造唯一死路 --- */
+  var madeDeadEnd = false;
+  for (var attempt = 0; attempt < 300 && !madeDeadEnd; attempt++){
+    var tx = IX0 + Math.floor(rand() * (IX1 - IX0 + 1));
+    var tyy = IY0 + Math.floor(rand() * (IY1 - IY0 + 1));
+    if (mz.at(tx, tyy) !== 0) continue;
+    var opens = [];
+    for (var dd = 0; dd < 4; dd++){
+      var ox2 = tx + DIRS[dd].x;
+      var oy2 = tyy + DIRS[dd].y;
+      if (inInner(ox2, oy2) && mz.at(ox2, oy2) === 0) opens.push(dd);
+    }
+    if (opens.length < 2) continue;
+    var keep = opens[Math.floor(rand() * opens.length)];
+    var backup = mz.g.slice();
+    for (var k = 0; k < opens.length; k++){
+      if (opens[k] === keep) continue;
+      var wx = tx + DIRS[opens[k]].x;
+      var wy = tyy + DIRS[opens[k]].y;
+      if (isReserved(wx, wy)) continue;
+      mz.set(wx, wy, 1);
+    }
+    if (countDeadEnds(mz) === 1 && isConnected(mz) && !hasDiagonalError(mz)){
+      madeDeadEnd = true;
+    } else {
+      mz.g = backup;
+    }
+  }
+
+  /* --- 第 4 步：放墙群模板 --- */
+  function placeAndVerify(name, allowAdjacent, count){
+    for (var c = 0; c < count; c++){
+      var backup = mz.g.slice();
+      var ok = tryPlaceTemplate(mz, TEMPLATES[name], rand, allowAdjacent, reserved);
+      if (!ok){
+        mz.g = backup;
+        return;
+      }
+      if (!(isConnected(mz) && countDeadEnds(mz) === 1 && !hasDiagonalError(mz))){
+        mz.g = backup;
+      }
+    }
+  }
+
+  placeAndVerify('turn4long', true, 1);
+  placeAndVerify('turn3', false, Math.floor(rand() * 3));      // 0~2
+  placeAndVerify('turn2', false, 1 + Math.floor(rand() * 5));  // 1~5
+  placeAndVerify('turn1', false, 1 + Math.floor(rand() * 5));  // 1~5
+  placeAndVerify('double', false, 4);
+  placeAndVerify('single', false, 6);
+
+  /* --- 第 5 步：禁九宫格 --- */
+  for (var it2 = 0; it2 < 24; it2++){
+    var found = null;
+    for (var yy = 1; yy <= 13 && !found; yy++){
+      for (var xx = 1; xx <= 9; xx++){
+        var empty = true;
+        for (var dy2 = 0; dy2 < 3 && empty; dy2++){
+          for (var dx2 = 0; dx2 < 3; dx2++){
+            if (mz.at(xx + dx2, yy + dy2) === 1){ empty = false; break; }
+          }
+        }
+        if (empty){ found = [xx, yy]; break; }
+      }
+    }
+    if (!found) break;
+    var cand = [];
+    for (var cy = 0; cy < 3; cy++){
+      for (var cxx = 0; cxx < 3; cxx++){
+        var px = found[0] + cxx;
+        var py = found[1] + cy;
+        if (px >= 1 && px <= 11 && py >= 1 && py <= 15 && !isReserved(px, py)){
+          cand.push([px, py]);
+        }
+      }
+    }
+    var placed = false;
+    for (var t = 0; t < cand.length && !placed; t++){
+      var idx = Math.floor(rand() * cand.length);
+      var p = cand[idx];
+      cand.splice(idx, 1);
+      var bk = mz.g.slice();
+      mz.set(p[0], p[1], 1);
+      if (isConnected(mz) && countDeadEnds(mz) <= 1 && !hasDiagonalError(mz)){
+        placed = true;
+      } else {
+        mz.g = bk;
+      }
+    }
+    if (!placed) break;
+  }
+
+  return mz;
+}
+
+function buildLevel5Maze(){
+  var mz = new Maze(COLS, ROWS);
+  for (var y = 1; y <= 15; y += 2){
+    for (var x = 1; x <= 11; x += 2){
+      mz.set(x, y, 1);
+    }
+  }
+  mz.set(6, 6, 1);
+  return mz;
+}
+
+function makeLevelMaze(level, seed){
+  if (level === 5) return buildLevel5Maze();
+  var best = null;
+  var bestScore = -1;
+  var bestExact = null;
+  for (var i = 0; i < 120; i++){
+    var s = (seed + i * 7919 + level * 131) >>> 0;
+    var mz = generateMaze(s);
+    if (verifyMaze(mz)){
+      bestExact = mz;
+      break;
+    }
+    var sc = scoreMaze(mz);
+    if (sc > bestScore){
+      bestScore = sc;
+      best = mz;
+    }
+  }
+  return bestExact ? bestExact : best;
+}
+
+/* =========================================================
+   主题 / 关卡参数
+   ========================================================= */
+var THEMES = [
+  { bg:'#081713', grid:'#0f2a22', border:'#1c5c4a', wall:'#17473a', wallTop:'#2c7a63', outline:'#040d0a', accent:'#3fe0b0' },
+  { bg:'#08170c', grid:'#102a17', border:'#1f6b32', wall:'#175128', wallTop:'#2e8a46', outline:'#040d07', accent:'#4fe06a' },
+  { bg:'#100a1c', grid:'#1c1230', border:'#4a2a8a', wall:'#38206e', wallTop:'#5c3aad', outline:'#080414', accent:'#a06cff' },
+  { bg:'#1a0f06', grid:'#2a180a', border:'#8a4a14', wall:'#6b3810', wallTop:'#b0601f', outline:'#120a04', accent:'#ff9a3c' },
+  { bg:'#1a0610', grid:'#2a0a1c', border:'#8a1c46', wall:'#6d1538', wallTop:'#b02a5c', outline:'#12040b', accent:'#ff4d8a' }
+];
+
+var LEVELS = [
+  { speedMul:1.0, chaseRange:7,  chaseChance:0.10, chaseDur:[4,8],   fireInt:[2.2,4.2],  tailCheck:25, tailDur:12, theme:0 },
+  { speedMul:1.2, chaseRange:9,  chaseChance:0.20, chaseDur:[7,14],  fireInt:[1.3,2.6],  tailCheck:14, tailDur:22, theme:1 },
+  { speedMul:1.4, chaseRange:11, chaseChance:0.333,chaseDur:[10,20], fireInt:[0.8,1.6],  tailCheck:8,  tailDur:32, theme:2 },
+  { speedMul:1.6, chaseRange:13, chaseChance:0.50, chaseDur:[14,26], fireInt:[0.5,1.0],  tailCheck:5,  tailDur:40, theme:3 },
+  { speedMul:1.8, chaseRange:16, chaseChance:0.625,chaseDur:[18,34], fireInt:[0.35,0.7], tailCheck:3,  tailDur:48, theme:4 }
+];
+
+var TUNING = {
+  PLAYER_START_LEN: 7,
+  MAX_LEN: 8,
+  NPC_LEN: 8,
+  BASE_SPEED: 2.2,
+  PLAYER_SPEED_BONUS: 1.08,
+  BULLET_SPEED_PLAYER: 12,
+  BULLET_SPEED_NPC: 9,
+  BULLET_LIFE: 1.6,
+  RESPAWN_INVULN: 2.0,
+  WARN_TIME: 3.0,
+  LAND_INVULN: 0.6,
+  FRUIT_MIN: 30,
+  FRUIT_MAX: 90,
+  LIFE_CAP: 5,
+  KILLS_TARGET: 10,
+  MAX_NPC_TOTAL: 10,
+  MAX_ON_FIELD: 3,
+  RESPAWN_INTERVAL: 0.6
+};
+
+/* =========================================================
+   音效
+   ========================================================= */
+function createSfx(){
+  var ac = null;
+  var muted = false;
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) ac = new AC();
+  } catch (e){ ac = null; }
+
+  function beep(freq, type, dur, vol, sweepTo){
+    if (!ac || muted) return;
+    try {
+      var t0 = ac.currentTime;
+      var osc = ac.createOscillator();
+      var g = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (sweepTo) osc.frequency.linearRampToValueAtTime(sweepTo, t0 + dur);
+      g.gain.setValueAtTime(vol || 0.07, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    } catch (e){ /* ignore */ }
+  }
+
+  return {
+    resume: function(){
+      if (ac && ac.state === 'suspended'){
+        try { ac.resume(); } catch (e){}
+      }
+    },
+    fire:      function(){ beep(880, 'square',   0.06, 0.045); },
+    hit:       function(){ beep(300, 'sawtooth', 0.08, 0.055); },
+    kill:      function(){ beep(520, 'triangle', 0.28, 0.08, 180); },
+    eat:       function(){ beep(660, 'sine',     0.14, 0.07, 900); },
+    eatFull:   function(){ beep(784, 'sine', 0.10, 0.07); setTimeout(function(){ beep(1174, 'sine', 0.12, 0.07); }, 100); },
+    die:       function(){ beep(220, 'sawtooth', 0.55, 0.09, 80); },
+    win:       function(){ beep(523, 'triangle', 0.16, 0.08); setTimeout(function(){ beep(1046, 'triangle', 0.32, 0.08); }, 160); },
+    warn:      function(){ beep(330, 'square',   0.09, 0.04); },
+    land:      function(){ beep(180, 'sawtooth', 0.18, 0.06, 520); },
+    lose:      function(){ beep(160, 'sawtooth', 0.7, 0.09, 60); }
+  };
+}
+var sfx = createSfx();
+
+/* =========================================================
+   文案
+   ========================================================= */
+var LANG = 'zh';
+var I18N = {
+  zh: {
+    title: '蛟龙大战',
+    score: '得分',
+    level: '关卡',
+    time: '时间',
+    kills: '击败',
+    enemies: '敌龙',
+    paused: '已暂停',
+    tapResume: '点击继续',
+    start: '开始游戏',
+    win: '清场胜利',
+    lose: '猎手阵亡',
+    tapContinue: '点击任意处继续',
+    restart: '重新开始',
+    lang: 'EN',
+    headshot: '爆头',
+    headLife: '头命',
+    normalLife: '普通命',
+    bonusLife: '+1 普通命',
+    bonusHeadLife: '+1 头命',
+    levelClear: '过关！',
+    fruitEat: '吃到星果',
+    npcWarn: '预警',
+    npcChase: '追踪中',
+    npcWander: '游走中',
+    npcAmbush: '埋伏中',
+    npcTail: '追尾中',
+    score100: '清场奖励 +300'
+  },
+  en: {
+    title: 'DRAGON CLASH',
+    score: 'SCORE',
+    level: 'LV',
+    time: 'TIME',
+    kills: 'KILLS',
+    enemies: 'FOES',
+    paused: 'PAUSED',
+    tapResume: 'Tap to resume',
+    start: 'START',
+    win: 'AREA CLEAR',
+    lose: 'HUNTER DOWN',
+    tapContinue: 'Tap anywhere to continue',
+    restart: 'RESTART',
+    lang: '中文',
+    headshot: 'HEADSHOT',
+    headLife: 'Head Life',
+    normalLife: 'Life',
+    bonusLife: '+1 Life',
+    bonusHeadLife: '+1 Head Life',
+    levelClear: 'LEVEL CLEAR',
+    fruitEat: 'ate a star fruit',
+    npcWarn: 'INCOMING',
+    npcChase: 'CHASING',
+    npcWander: 'ROAMING',
+    npcAmbush: 'AMBUSH',
+    npcTail: 'TAIL-HUNT',
+    score100: 'Clear bonus +300'
+  }
+};
+function T(k){ return I18N[LANG][k] || k; }
+
+/* =========================================================
+   Dragon
+   ========================================================= */
+function Dragon(opts){
+  this.hx = opts.x;
+  this.hy = opts.y;
+  this.nx = opts.x;
+  this.ny = opts.y;
+  this.t = 0;
+  this.dir = { x: opts.dir.x, y: opts.dir.y };
+  this.length = opts.length;
+  this.isPlayer = !!opts.isPlayer;
+
+  this.px = opts.x;
+  this.py = opts.y;
+
+  this.path = [];
+  this.headD = 0;
+
+  /* 初始化路径（沿 -dir 铺开） */
+  var pts = [];
+  for (var i = opts.length - 1; i >= 0; i--){
+    pts.push({ x: opts.x - opts.dir.x * i, y: opts.y - opts.dir.y * i, d: 0 });
+  }
+  var acc = 0;
+  for (var j = 0; j < pts.length; j++){
+    if (j > 0){
+      acc += Math.hypot(pts[j].x - pts[j-1].x, pts[j].y - pts[j-1].y);
+    }
+    pts[j].d = acc;
+  }
+  this.path = pts;
+  this.headD = acc;
+
+  this.alive = true;
+  this.invuln = 0;
+  this.warn = 0;
+
+  /* AI */
+  this.aiType = opts.aiType || 'wander';
+  this.aiName = opts.aiName || '';
+  this.aiTarget = null;
+  this.chaseTimer = 0;
+  this.chaseCheckTimer = 0;
+  this.fireTimer = 1.5;
+  this.isTailHunter = false;
+  this.tailHunterTimer = 0;
+
+  /* 卡墙 */
+  this.stuckTimer = 0;
+  this.cellTimer = 0;
+  this.lastCellX = opts.x;
+  this.lastCellY = opts.y;
+
+  /* 玩家专用 */
+  this.wantDir = opts.wantDir ? { x: opts.wantDir.x, y: opts.wantDir.y } : { x: opts.dir.x, y: opts.dir.y };
+  this.fireCooldown = 0;
+
+  this.nodes = this.sampleNodes();
+}
+
+Dragon.prototype.sampleAt = function(d){
+  var p = this.path;
+  if (p.length === 0) return { x: this.hx, y: this.hy };
+  if (d <= p[0].d) return { x: p[0].x, y: p[0].y };
+  var last = p[p.length - 1];
+  if (d >= last.d) return { x: last.x, y: last.y };
+  for (var i = p.length - 1; i > 0; i--){
+    if (p[i-1].d <= d && d <= p[i].d){
+      var seg = p[i].d - p[i-1].d;
+      var u = seg > 1e-9 ? (d - p[i-1].d) / seg : 0;
+      return {
+        x: p[i-1].x + (p[i].x - p[i-1].x) * u,
+        y: p[i-1].y + (p[i].y - p[i-1].y) * u
+      };
+    }
+  }
+  return { x: p[0].x, y: p[0].y };
+};
+
+Dragon.prototype.sampleNodes = function(){
+  var out = [];
+  for (var k = 0; k < this.length; k++){
+    out.push(this.sampleAt(this.headD - k));
+  }
+  return out;
+};
+
+Dragon.prototype.updatePath = function(px, py){
+  var p = this.path;
+  var last = p[p.length - 1];
+  var dd = Math.hypot(px - last.x, py - last.y);
+  if (dd > 1e-4){
+    this.headD = last.d + dd;
+    p.push({ x: px, y: py, d: this.headD });
+  } else {
+    this.headD = last.d;
+  }
+  var minD = this.headD - this.length - 2;
+  while (p.length > 2 && p[1].d < minD){
+    p.shift();
+  }
+};
+
+Dragon.prototype.pickDir = function(maze){
+  var i;
+  if (this.isPlayer){
+    var want = this.wantDir;
+    if (want){
+      if (!(want.x === -this.dir.x && want.y === -this.dir.y)){
+        if (!maze.isWall(this.hx + want.x, this.hy + want.y)) return want;
+      }
+    }
+    if (!maze.isWall(this.hx + this.dir.x, this.hy + this.dir.y)) return this.dir;
+    return null;
+  }
+
+  /* NPC */
+  var opts = [];
+  for (i = 0; i < 4; i++){
+    var d = DIRS[i];
+    if (maze.isWall(this.hx + d.x, this.hy + d.y)) continue;
+    opts.push(d);
+  }
+  if (opts.length === 0) return null;
+
+  /* 卡墙兜底：同格滞留过久强制换方向 */
+  if (this.cellTimer > 1.2){
+    this.cellTimer = 0;
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
+
+  if (this.aiTarget){
+    var best = null;
+    var bestD = 1e9;
+    for (i = 0; i < opts.length; i++){
+      var o = opts[i];
+      var nx = this.hx + o.x;
+      var ny = this.hy + o.y;
+      var dd = Math.hypot(nx - this.aiTarget.x, ny - this.aiTarget.y);
+      if (dd < bestD){ bestD = dd; best = o; }
+    }
+    if (Math.random() < 0.08 && opts.length > 1){
+      return opts[Math.floor(Math.random() * opts.length)];
+    }
+    return best;
+  }
+
+  return opts[Math.floor(Math.random() * opts.length)];
+};
+
+Dragon.prototype.tick = function(dt, maze, speed){
+  var dist = speed * dt;
+  var guard = 0;
+
+  while (dist > 1e-6 && guard++ < 40){
+    if (this.t <= 0){
+      var d = this.pickDir(maze);
+      if (!d) break;
+      this.dir = d;
+      this.nx = this.hx + d.x;
+      this.ny = this.hy + d.y;
+    }
+    var rem = 1 - this.t;
+    var st = dist < rem ? dist : rem;
+    this.t += st;
+    dist -= st;
+    if (this.t >= 1 - 1e-9){
+      this.hx = this.nx;
+      this.hy = this.ny;
+      this.t = 0;
+    }
+  }
+
+  this.px = this.hx + (this.nx - this.hx) * this.t;
+  this.py = this.hy + (this.ny - this.hy) * this.t;
+
+  this.updatePath(this.px, this.py);
+  this.nodes = this.sampleNodes();
+
+  /* 卡死检测 */
+  if (this.hx === this.lastCellX && this.hy === this.lastCellY){
+    this.cellTimer += dt;
+  } else {
+    this.lastCellX = this.hx;
+    this.lastCellY = this.hy;
+    this.cellTimer = 0;
+  }
+
+  var free = 0;
+  for (var k = 0; k < 4; k++){
+    if (!maze.isWall(this.hx + DIRS[k].x, this.hy + DIRS[k].y)) free++;
+  }
+  if (free <= 1) this.stuckTimer += dt;
+  else this.stuckTimer = 0;
+};
+
+Dragon.prototype.speed = function(levelMul){
+  var base = TUNING.BASE_SPEED;
+  var len = this.length;
+  var sp = len >= 8 ? base : base * (1 + 0.2 * (8 - len));
+  if (this.isPlayer) sp *= TUNING.PLAYER_SPEED_BONUS;
+  else sp *= levelMul;
+  return sp;
+};
+
+/* =========================================================
+   工具函数
+   ========================================================= */
+function segPointDist(x1, y1, x2, y2, px, py){
+  var dx = x2 - x1;
+  var dy = y2 - y1;
+  var l2 = dx * dx + dy * dy;
+  var t = 0;
+  if (l2 > 1e-12){
+    t = ((px - x1) * dx + (py - y1) * dy) / l2;
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+  }
+  var cx = x1 + dx * t;
+  var cy = y1 + dy * t;
+  return Math.hypot(px - cx, py - cy);
+}
+
+function bulletHitsWall(maze, x0, y0, x1, y1){
+  var dx = x1 - x0;
+  var dy = y1 - y0;
+  var len = Math.hypot(dx, dy);
+  var steps = Math.ceil(len / 0.25);
+  if (steps < 1) steps = 1;
+  for (var i = 0; i <= steps; i++){
+    var u = i / steps;
+    var px = x0 + dx * u;
+    var py = y0 + dy * u;
+    var cx = Math.round(px);
+    var cy = Math.round(py);
+    if (maze.isWall(cx, cy)) return true;
+  }
+  return false;
+}
+
+function findNearestOpen(maze, x, y){
+  if (!maze.isWall(x, y)) return { x: x, y: y };
+  for (var r = 1; r <= 20; r++){
+    var best = null;
+    var bestD = 1e9;
+    for (var dy = -r; dy <= r; dy++){
+      for (var dx = -r; dx <= r; dx++){
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        var nx = x + dx;
+        var ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= maze.cols || ny >= maze.rows) continue;
+        if (maze.isWall(nx, ny)) continue;
+        var d = dx * dx + dy * dy;
+        if (d < bestD){ bestD = d; best = { x: nx, y: ny }; }
+      }
+    }
+    if (best) return best;
+  }
+  return { x: 0, y: 0 };
+}
+
+/* =========================================================
+   Canvas 初始化
+   ========================================================= */
+var canvas = document.getElementById('c');
+var ctx = canvas.getContext('2d');
+var renderScale = 1;
+
+function resize(){
+  var sw = window.innerWidth;
+  var sh = window.innerHeight;
+  var s = Math.min(sw / W, sh / H);
+  if (s <= 0) s = 1;
+  canvas.style.width = Math.round(W * s) + 'px';
+  canvas.style.height = Math.round(H * s) + 'px';
+  var dpr = window.devicePixelRatio || 1;
+  if (dpr > 2) dpr = 2;
+  renderScale = s * dpr;
+  canvas.width = Math.round(W * renderScale);
+  canvas.height = Math.round(H * renderScale);
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  ctx.textBaseline = 'middle';
+}
+
+window.addEventListener('resize', resize);
+
+function toLocal(clientX, clientY){
+  var r = canvas.getBoundingClientRect();
+  return {
+    x: (clientX - r.left) / r.width * W,
+    y: (clientY - r.top) / r.height * H
+  };
+}
+
+/* =========================================================
+   全局游戏状态
+   ========================================================= */
+var game = {
+  state: 'menu',
+  level: 1,
+  score: 0,
+  lives: 3,
+  headLives: 0,
+  nextLifeThreshold: 200,
+  kills: 0,
+  npcSpawned: 0,
+  npcs: [],
+  bullets: [],
+  particles: [],
+  floats: [],
+  fruit: null,
+  fruitTimer: 40,
+  elapsed: 0,
+  shake: 0,
+  banner: null,
+  spawnTimer: 0,
+  headshotCount: 0,
+  resultType: 'win',
+  resultTimer: 0,
+  tailCheckTimer: 0,
+  tailHunter: null,
+  seed: 0
+};
+
+var maze = null;
+var player = null;
+
+/* 出生候选池 */
+var cornerPool = [];
+var cornerPoolIdx = 0;
+
+function buildCornerPool(){
+  cornerPool = [];
+  var corners = [
+    { x0:0, x1:4,  y0:0,  y1:4  },
+    { x0:8, x1:12, y0:0,  y1:4  },
+    { x0:0, x1:4,  y0:12, y1:16 },
+    { x0:8, x1:12, y0:12, y1:16 }
+  ];
+  for (var c = 0; c < corners.length; c++){
+    var r = corners[c];
+    for (var y = r.y0; y <= r.y1; y++){
+      for (var x = r.x0; x <= r.x1; x++){
+        if (x === 0 || x === 12 || y === 0 || y === 16){
+          if (maze.at(x, y) === 0) cornerPool.push({ x: x, y: y });
+        }
+      }
+    }
+  }
+  /* shuffle */
+  for (var i = cornerPool.length - 1; i > 0; i--){
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = cornerPool[i];
+    cornerPool[i] = cornerPool[j];
+    cornerPool[j] = tmp;
+  }
+  cornerPoolIdx = 0;
+}
+
+function pickCornerSpot(){
+  if (cornerPool.length === 0) buildCornerPool();
+  if (cornerPoolIdx >= cornerPool.length){
+    buildCornerPool();
+    cornerPoolIdx = 0;
+  }
+  var s = cornerPool[cornerPoolIdx++];
+  /* 避免与现有 NPC 重合 */
+  for (var i = 0; i < game.npcs.length; i++){
+    if (game.npcs[i].hx === s.x && game.npcs[i].hy === s.y){
+      return pickCornerSpot();
+    }
+  }
+  return s;
+}
+
+/* =========================================================
+   粒子 / 浮字
+   ========================================================= */
+function spawnParticles(x, y, count, color, speed, life){
+  for (var i = 0; i < count; i++){
+    var a = Math.random() * Math.PI * 2;
+    var sp = (speed || 3) * (0.4 + Math.random() * 0.9);
+    game.particles.push({
+      x: x, y: y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: (life || 0.5) * (0.6 + Math.random() * 0.8),
+      maxLife: life || 0.5,
+      color: color || '#fff',
+      size: 1.5 + Math.random() * 2.2
+    });
+  }
+}
+
+function spawnFloat(x, y, text, color){
+  game.floats.push({
+    x: x, y: y,
+    text: text,
+    color: color || '#ffffff',
+    life: 1.0,
+    maxLife: 1.0
+  });
+}
+
+/* =========================================================
+   分数 / 命
+   ========================================================= */
+function addScore(n, x, y, color){
+  game.score += n;
+  if (x !== undefined && x !== null){
+    spawnFloat(x, y, '+' + n, color || '#ffffff');
+  }
+  while (game.score >= game.nextLifeThreshold){
+    if (game.lives < TUNING.LIFE_CAP){
+      game.lives++;
+      showBanner(T('bonusLife'));
+    }
+    game.nextLifeThreshold *= 2;
+  }
+}
+
+function showBanner(text){
+  game.banner = { text: text, t: 3.0 };
+}
+
+/* =========================================================
+   子弹
+   ========================================================= */
+function spawnBullet(x, y, dx, dy, fromPlayer){
+  var sp = fromPlayer ? TUNING.BULLET_SPEED_PLAYER : TUNING.BULLET_SPEED_NPC;
+  game.bullets.push({
+    x: x, y: y,
+    vx: dx * sp,
+    vy: dy * sp,
+    life: TUNING.BULLET_LIFE,
+    fromPlayer: fromPlayer
+  });
+}
+
+/* =========================================================
+   关卡初始化
+   ========================================================= */
+function startLevel(level, seed){
+  game.level = level;
+  game.kills = 0;
+  game.npcSpawned = 0;
+  game.npcs = [];
+  game.bullets = [];
+  game.particles = [];
+  game.floats = [];
+  game.fruit = null;
+  game.fruitTimer = TUNING.FRUIT_MIN + Math.random() * (TUNING.FRUIT_MAX - TUNING.FRUIT_MIN);
+  game.elapsed = 0;
+  game.shake = 0;
+  game.spawnTimer = TUNING.RESPAWN_INTERVAL;
+  game.tailCheckTimer = 0;
+  game.tailHunter = null;
+  game.seed = seed;
+
+  maze = makeLevelMaze(level, seed);
+  buildCornerPool();
+
+  /* 玩家 */
+  var spot = findNearestOpen(maze, 6, 8);
+  var keepLen = player ? player.length : TUNING.PLAYER_START_LEN;
+  if (keepLen < 1) keepLen = TUNING.PLAYER_START_LEN;
+  if (keepLen > TUNING.MAX_LEN) keepLen = TUNING.MAX_LEN;
+
+  player = new Dragon({
+    x: spot.x, y: spot.y,
+    dir: { x: 1, y: 0 },
+    length: keepLen,
+    isPlayer: true,
+    wantDir: { x: 1, y: 0 }
+  });
+  player.invuln = TUNING.RESPAWN_INVULN;
+  player.wantDir = { x: 1, y: 0 };
+
+  /* 初始 3 个 NPC */
+  for (var i = 0; i < TUNING.MAX_ON_FIELD; i++){
+    spawnNpc();
+  }
+
+  game.state = 'playing';
+}
+
+/* =========================================================
+   NPC 生成
+   ========================================================= */
+var NPC_TYPES = ['chase', 'wander', 'ambush'];
+var NPC_NAMES = {
+  chase:  ['赤鳞游蛇', 'Crimson Serpent'],
+  wander: ['金鳞游蛇', 'Golden Glider'],
+  ambush: ['幽影游蛇', 'Shadow Stalker']
+};
+
+function spawnNpc(){
+  if (game.npcSpawned >= TUNING.MAX_NPC_TOTAL) return;
+  if (!maze) return;
+
+  var spot = pickCornerSpot();
+  var idx = game.npcSpawned;
+  var type = NPC_TYPES[idx % 3];
+
+  /* 方向朝向地图内部 */
+  var dir;
+  if (spot.x < 6) dir = { x: 1, y: 0 };
+  else dir = { x: -1, y: 0 };
+  if (spot.y < 8 && Math.random() < 0.5) dir = { x: 0, y: 1 };
+  else if (spot.y >= 8 && Math.random() < 0.5) dir = { x: 0, y: -1 };
+
+  var npc = new Dragon({
+    x: spot.x, y: spot.y,
+    dir: dir,
+    length: TUNING.NPC_LEN,
+    isPlayer: false,
+    aiType: type,
+    aiName: NPC_NAMES[type][LANG === 'zh' ? 0 : 1]
+  });
+  npc.warn = TUNING.WARN_TIME;
+  npc.fireTimer = 1.2 + Math.random() * 1.2;
+  npc.chaseCheckTimer = 1.0;
+
+  game.npcs.push(npc);
+  game.npcSpawned++;
+  sfx.warn();
+}
+
+/* =========================================================
+   NPC 颜色（核心视觉语言）
+   ========================================================= */
+function npcColors(npc){
+  if (npc.length > player.length){
+    return { fill: '#ff5d73', glow: '#ffd0d8' };
+  } else if (npc.length === player.length){
+    return { fill: '#ffcf5a', glow: '#fff3c4' };
+  } else {
+    return { fill: '#5ce08a', glow: '#d4ffdc' };
+  }
+}
+
+/* =========================================================
+   击杀
+   ========================================================= */
+function killNpc(npc, cause){
+  if (!npc.alive) return;
+  npc.alive = false;
+  var idx = game.npcs.indexOf(npc);
+  if (idx >= 0) game.npcs.splice(idx, 1);
+
+  if (npc.isTailHunter || game.tailHunter === npc){
+    game.tailHunter = null;
+  }
+
+  if (npc.warn > 0) return;
+
+  game.kills++;
+
+  var n0 = npc.nodes[0];
+  var fx = n0 ? n0.x : npc.hx;
+  var fy = n0 ? n0.y : npc.hy;
+
+  if (cause === 'bullet'){
+    addScore(50, fx, fy, '#ffd23f');
+    spawnParticles(fx, fy, 16, '#ffd23f', 5, 0.7);
+    game.headshotCount++;
+    if (game.headshotCount % 2 === 0){
+      if (game.headLives < TUNING.LIFE_CAP){
+        game.headLives++;
+        showBanner(T('bonusHeadLife'));
+      }
+    }
+    sfx.kill();
+    shakeScreen(8);
+  } else if (cause === 'headon'){
+    /* 分数已在碰撞处结算 */
+    spawnParticles(fx, fy, 14, '#9fe8ff', 4, 0.6);
+    sfx.kill();
+    shakeScreen(8);
+  } else if (cause === 'stuck'){
+    addScore(5, fx, fy, '#8ef');
+    spawnParticles(fx, fy, 8, '#8ef', 3, 0.5);
+  } else {
+    addScore(10, fx, fy, '#8ef');
+    spawnParticles(fx, fy, 8, '#8ef', 3, 0.5);
+  }
+
+  if (game.kills >= TUNING.KILLS_TARGET){
+    levelComplete();
+  }
+}
+
+/* =========================================================
+   玩家死亡 / 复活
+   ========================================================= */
+function playerDie(){
+  if (!player.alive) return;
+  sfx.die();
+  shakeScreen(14);
+  spawnParticles(player.px, player.py, 20, '#ff5d73', 6, 0.9);
+
+  if (game.headLives > 0){
+    game.headLives--;
+    respawnPlayer(1);
+  } else if (game.lives > 1){
+    game.lives--;
+    respawnPlayer(TUNING.PLAYER_START_LEN);
+  } else {
+    game.lives--;
+    if (game.lives < 0) game.lives = 0;
+    gameOver();
+  }
+}
+
+function respawnPlayer(len){
+  var spot = findNearestOpen(maze, 6, 8);
+  var dir = { x: 1, y: 0 };
+
+  player.hx = spot.x;
+  player.hy = spot.y;
+  player.nx = spot.x;
+  player.ny = spot.y;
+  player.t = 0;
+  player.dir = dir;
+  player.wantDir = { x: 1, y: 0 };
+  player.length = len;
+  player.invuln = TUNING.RESPAWN_INVULN;
+  player.alive = true;
+  player.stuckTimer = 0;
+  player.cellTimer = 0;
+  player.lastCellX = spot.x;
+  player.lastCellY = spot.y;
+
+  /* 重建路径 */
+  var pts = [];
+  for (var i = len - 1; i >= 0; i--){
+    pts.push({ x: spot.x - dir.x * i, y: spot.y - dir.y * i, d: 0 });
+  }
+  var acc = 0;
+  for (var j = 0; j < pts.length; j++){
+    if (j > 0){
+      acc += Math.hypot(pts[j].x - pts[j-1].x, pts[j].y - pts[j-1].y);
+    }
+    pts[j].d = acc;
+  }
+  player.path = pts;
+  player.headD = acc;
+  player.px = spot.x;
+  player.py = spot.y;
+  player.nodes = player.sampleNodes();
+}
+
+/* =========================================================
+   过关 / 失败
+   ========================================================= */
+function levelComplete(){
+  addScore(300, null, null);
+  sfx.win();
+  game.state = 'result';
+  game.resultType = 'win';
+  game.resultTimer = 0;
+  showBanner(T('score100'));
+}
+
+function gameOver(){
+  sfx.lose();
+  game.state = 'result';
+  game.resultType = 'lose';
+  game.resultTimer = 0;
+}
+
+function continueAfterResult(){
+  if (game.resultType === 'win'){
+    if (game.level >= 5){
+      /* 全通关，回到第 1 关 */
+      game.level = 1;
+      game.seed = Math.floor(Math.random() * 1000000);
+      startLevel(1, game.seed);
+    } else {
+      game.level++;
+      game.seed = Math.floor(Math.random() * 1000000);
+      startLevel(game.level, game.seed);
+    }
+  } else {
+    /* 重新开始 */
+    game.score = 0;
+    game.lives = 3;
+    game.headLives = 0;
+    game.nextLifeThreshold = 200;
+    game.headshotCount = 0;
+    game.level = 1;
+    game.seed = Math.floor(Math.random() * 1000000);
+    player = null;
+    startLevel(1, game.seed);
+  }
+}
+
+/* =========================================================
+   果子
+   ========================================================= */
+function spawnFruit(){
+  if (game.fruit) return;
+  for (var attempt = 0; attempt < 60; attempt++){
+    var x = 1 + Math.floor(Math.random() * 11);
+    var y = 1 + Math.floor(Math.random() * 15);
+    if (maze.isWall(x, y)) continue;
+
+    var occupied = false;
+    /* 玩家 */
+    for (var i = 0; i < player.nodes.length; i++){
+      if (Math.round(player.nodes[i].x) === x && Math.round(player.nodes[i].y) === y){
+        occupied = true;
+        break;
+      }
+    }
+    if (occupied) continue;
+    /* NPC */
+    for (var n = 0; n < game.npcs.length && !occupied; n++){
+      var npc = game.npcs[n];
+      for (var k = 0; k < npc.nodes.length; k++){
+        if (Math.round(npc.nodes[k].x) === x && Math.round(npc.nodes[k].y) === y){
+          occupied = true;
+          break;
+        }
+      }
+    }
+    if (occupied) continue;
+
+    game.fruit = {
+      x: x, y: y,
+      style: Math.floor(Math.random() * 3),
+      bob: Math.random() * Math.PI * 2
+    };
+    return;
+  }
+}
+
+function checkFruitEaten(){
+  if (!game.fruit) return;
+  var fx = game.fruit.x;
+  var fy = game.fruit.y;
+
+  /* 玩家 */
+  if (Math.round(player.px) === fx && Math.round(player.py) === fy){
+    if (player.length < TUNING.MAX_LEN){
+      player.length++;
+      addScore(5, fx, fy, '#9f9');
+      sfx.eat();
+    } else {
+      addScore(15, fx, fy, '#ffd23f');
+      sfx.eatFull();
+    }
+    spawnParticles(fx, fy, 10, '#9f9', 3.5, 0.6);
+    game.fruit = null;
+    game.fruitTimer = TUNING.FRUIT_MIN + Math.random() * (TUNING.FRUIT_MAX - TUNING.FRUIT_MIN);
+    return;
+  }
+
+  /* NPC */
+  for (var i = 0; i < game.npcs.length; i++){
+    var npc = game.npcs[i];
+    if (npc.warn > 0) continue;
+    if (Math.round(npc.px) === fx && Math.round(npc.py) === fy){
+      if (npc.length < TUNING.MAX_LEN) npc.length++;
+      spawnParticles(fx, fy, 8, '#9f9', 3, 0.5);
+      showBanner(npc.aiName + ' ' + T('fruitEat'));
+      game.fruit = null;
+      game.fruitTimer = TUNING.FRUIT_MIN + Math.random() * (TUNING.FRUIT_MAX - TUNING.FRUIT_MIN);
+      return;
+    }
+  }
+}
+
+/* =========================================================
+   震屏
+   ========================================================= */
+function shakeScreen(frames){
+  if (frames > game.shake) game.shake = frames;
+}
+
+/* =========================================================
+   更新
+   ========================================================= */
+function update(dt){
+  var L = LEVELS[game.level - 1];
+
+  game.elapsed += dt;
+
+  /* --- 玩家 --- */
+  updatePlayer(dt);
+
+  /* --- NPC --- */
+  var i;
+  for (i = game.npcs.length - 1; i >= 0; i--){
+    var npc = game.npcs[i];
+    updateNpc(npc, dt, L);
+    if (!npc.alive) continue;
+    if (npc.stuckTimer >= 10){
+      killNpc(npc, 'stuck');
+    }
+  }
+
+  /* --- 尾巴猎手 --- */
+  updateTailHunter(dt, L);
+
+  /* --- 子弹 --- */
+  updateBullets(dt);
+
+  /* --- 对撞 --- */
+  checkHeadOn();
+
+  /* --- 果子 --- */
+  if (!game.fruit){
+    game.fruitTimer -= dt;
+    if (game.fruitTimer <= 0){
+      spawnFruit();
+      game.fruitTimer = TUNING.FRUIT_MIN + Math.random() * (TUNING.FRUIT_MAX - TUNING.FRUIT_MIN);
+    }
+  }
+  checkFruitEaten();
+
+  /* --- 生成补位 --- */
+  if (game.npcSpawned < TUNING.MAX_NPC_TOTAL){
+    var aliveCount = 0;
+    for (i = 0; i < game.npcs.length; i++) if (game.npcs[i].alive) aliveCount++;
+    if (aliveCount < TUNING.MAX_ON_FIELD){
+      game.spawnTimer -= dt;
+      if (game.spawnTimer <= 0){
+        spawnNpc();
+        game.spawnTimer = TUNING.RESPAWN_INTERVAL;
+      }
+    } else {
+      game.spawnTimer = TUNING.RESPAWN_INTERVAL;
+    }
+  }
+
+  /* --- 粒子 --- */
+  for (i = game.particles.length - 1; i >= 0; i--){
+    var p = game.particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.94;
+    p.vy *= 0.94;
+    p.life -= dt;
+    if (p.life <= 0) game.particles.splice(i, 1);
+  }
+
+  /* --- 浮字 --- */
+  for (i = game.floats.length - 1; i >= 0; i--){
+    var f = game.floats[i];
+    f.y -= dt * 1.6;
+    f.life -= dt;
+    if (f.life <= 0) game.floats.splice(i, 1);
+  }
+
+  /* --- 震屏 --- */
+  if (game.shake > 0){
+    game.shake -= dt * 60;
+    if (game.shake < 0) game.shake = 0;
+  }
+
+  /* --- 横幅 --- */
+  if (game.banner){
+    game.banner.t -= dt;
+    if (game.banner.t <= 0) game.banner = null;
+  }
+
+  /* --- 玩家开火冷却 --- */
+  if (player.fireCooldown > 0) player.fireCooldown -= dt;
+}
+
+function updatePlayer(dt){
+  if (!player.alive) return;
+  if (player.invuln > 0) player.invuln -= dt;
+  if (player.invuln < 0) player.invuln = 0;
+
+  var L = LEVELS[game.level - 1];
+  var sp = player.speed(L.speedMul);
+  player.tick(dt, maze, sp);
+}
+
+function updateNpc(npc, dt, L){
+  if (!npc.alive) return;
+
+  if (npc.warn > 0){
+    npc.warn -= dt;
+    if (npc.warn <= 0){
+      npc.warn = 0;
+      npc.invuln = TUNING.LAND_INVULN;
+      sfx.land();
+    }
+    return;
+  }
+
+  if (npc.invuln > 0) npc.invuln -= dt;
+  if (npc.invuln < 0) npc.invuln = 0;
+
+  /* AI 决策 */
+  npc.aiTarget = null;
+
+  if (npc.isTailHunter){
+    var tailNode = player.sampleAt(player.headD - (player.length - 1));
+    npc.aiTarget = tailNode;
+    npc.tailHunterTimer -= dt;
+    if (npc.tailHunterTimer <= 0){
+      npc.isTailHunter = false;
+      npc.aiTarget = null;
+    }
+  } else {
+    if (npc.aiType === 'chase'){
+      npc.chaseCheckTimer -= dt;
+      if (npc.chaseCheckTimer <= 0){
+        npc.chaseCheckTimer = 1.0;
+        var dist = Math.hypot(npc.hx - player.hx, npc.hy - player.hy);
+        if (dist <= L.chaseRange && Math.random() < L.chaseChance){
+          npc.chaseTimer = L.chaseDur[0] + Math.random() * (L.chaseDur[1] - L.chaseDur[0]);
+        }
+      }
+      if (npc.chaseTimer > 0){
+        npc.chaseTimer -= dt;
+        npc.aiTarget = { x: player.hx, y: player.hy };
+      }
+    } else if (npc.aiType === 'ambush'){
+      var d2 = Math.hypot(npc.hx - player.hx, npc.hy - player.hy);
+      if (d2 <= 4.5){
+        npc.aiTarget = { x: player.hx, y: player.hy };
+      }
+    }
+  }
+
+  var sp = npc.speed(L.speedMul);
+  npc.tick(dt, maze, sp);
+
+  /* 开火 */
+  npc.fireTimer -= dt;
+  if (npc.fireTimer <= 0){
+    npcFire(npc, L);
+  }
+}
+
+function npcFire(npc, L){
+  var interval;
+  if (npc.isTailHunter){
+    interval = 0.6;
+  } else {
+    interval = L.fireInt[0] + Math.random() * (L.fireInt[1] - L.fireInt[0]);
+  }
+  npc.fireTimer = interval;
+
+  /* 前方是墙就不开火 */
+  if (maze.isWall(npc.hx + npc.dir.x, npc.hy + npc.dir.y)) return;
+
+  spawnBullet(npc.px, npc.py, npc.dir.x, npc.dir.y, false);
+}
+
+function updateTailHunter(dt, L){
+  /* 只有玩家长度达到上限才触发 */
+  if (player.length < TUNING.MAX_LEN){
+    if (game.tailHunter){
+      game.tailHunter.isTailHunter = false;
+      game.tailHunter = null;
+    }
+    game.tailCheckTimer = 0;
+    return;
+  }
+
+  if (game.tailHunter && !game.tailHunter.alive){
+    game.tailHunter = null;
+  }
+
+  if (!game.tailHunter){
+    game.tailCheckTimer -= dt;
+    if (game.tailCheckTimer <= 0){
+      game.tailCheckTimer = L.tailCheck;
+      /* 选一条存活 NPC */
+      var cands = [];
+      for (var i = 0; i < game.npcs.length; i++){
+        var n = game.npcs[i];
+        if (n.alive && n.warn <= 0) cands.push(n);
+      }
+      if (cands.length > 0){
+        var pick = cands[Math.floor(Math.random() * cands.length)];
+        pick.isTailHunter = true;
+        pick.tailHunterTimer = L.tailDur;
+        game.tailHunter = pick;
+      }
+    }
+  }
+}
+
+function updateBullets(dt){
+  var i, j, k;
+  for (i = game.bullets.length - 1; i >= 0; i--){
+    var b = game.bullets[i];
+    b.life -= dt;
+    if (b.life <= 0){
+      game.bullets.splice(i, 1);
+      continue;
+    }
+
+    var nx = b.x + b.vx * dt;
+    var ny = b.y + b.vy * dt;
+
+    /* 撞墙 */
+    if (bulletHitsWall(maze, b.x, b.y, nx, ny)){
+      spawnParticles(nx, ny, 4, '#ffffff', 2.5, 0.35);
+      game.bullets.splice(i, 1);
+      continue;
+    }
+
+    var hitSomething = false;
+
+    if (b.fromPlayer){
+      /* 打 NPC */
+      for (j = game.npcs.length - 1; j >= 0 && !hitSomething; j--){
+        var npc = game.npcs[j];
+        if (!npc.alive || npc.warn > 0 || npc.invuln > 0) continue;
+        var nodes = npc.nodes;
+        var hitIdx = -1;
+        for (k = nodes.length - 1; k >= 0; k--){
+          var nd = nodes[k];
+          if (segPointDist(b.x, b.y, nx, ny, nd.x, nd.y) < 0.5){
+            hitIdx = k;
+            break;
+          }
+        }
+        if (hitIdx >= 0){
+          hitSomething = true;
+          var hx = nodes[hitIdx].x;
+          var hy = nodes[hitIdx].y;
+          spawnParticles(hx, hy, 6, '#ff9ab0', 3, 0.5);
+          sfx.hit();
+          if (npc.length > 1){
+            npc.length--;
+            addScore(2, hx, hy, '#ffd0d8');
+            npc.nodes = npc.sampleNodes();
+          } else {
+            killNpc(npc, 'bullet');
+          }
+          game.bullets.splice(i, 1);
+        }
+      }
+    } else {
+      /* 打玩家 */
+      if (player.alive && player.invuln <= 0){
+        var pnodes = player.nodes;
+        for (k = pnodes.length - 1; k >= 0; k--){
+          var pnd = pnodes[k];
+          if (segPointDist(b.x, b.y, nx, ny, pnd.x, pnd.y) < 0.5){
+            hitSomething = true;
+            spawnParticles(pnd.x, pnd.y, 6, '#ff9ab0', 3, 0.5);
+            sfx.hit();
+            if (player.length > 1){
+              player.length--;
+              player.nodes = player.sampleNodes();
+            } else {
+              playerDie();
+            }
+            game.bullets.splice(i, 1);
+            break;
+          }
+        }
+      }
+    }
+
+    if (hitSomething) continue;
+
+    /* 子弹对消（round 判同格） */
+    if (b.fromPlayer){
+      for (j = game.bullets.length - 1; j >= 0; j--){
+        var ob = game.bullets[j];
+        if (ob === b) continue;
+        if (ob.fromPlayer === b.fromPlayer) continue;
+        if (Math.round(ob.x) === Math.round(nx) && Math.round(ob.y) === Math.round(ny)){
+          spawnParticles(nx, ny, 6, '#ffffff', 3, 0.4);
+          game.bullets.splice(j, 1);
+          hitSomething = true;
+          break;
+        }
+      }
+      if (hitSomething){
+        game.bullets.splice(i, 1);
+        continue;
+      }
+    }
+
+    b.x = nx;
+    b.y = ny;
+  }
+}
+
+function checkHeadOn(){
+  if (!player.alive) return;
+
+  for (var i = 0; i < game.npcs.length; i++){
+    var npc = game.npcs[i];
+    if (!npc.alive) continue;
+    if (npc.warn > 0 || npc.invuln > 0) continue;
+    if (player.invuln > 0) continue;
+
+    var d = Math.hypot(player.px - npc.px, player.py - npc.py);
+    if (d < 0.8){
+      if (player.length >= npc.length){
+        /* 玩家赢 */
+        var diff = player.length - npc.length;
+        var pts = 3 + diff * 2;
+        addScore(pts, npc.px, npc.py, '#9fe8ff');
+        killNpc(npc, 'headon');
+      } else {
+        /* 玩家输 */
+        playerDie();
+        return;
+      }
+    }
+  }
+}
+
+/* =========================================================
+   绘制
+   ========================================================= */
+function cellX(x){ return x * CELL + CELL / 2; }
+function cellY(y){ return FIELD_Y + y * CELL + CELL / 2; }
+
+function roundRect(c, x, y, w, h, r){
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.lineTo(x + w - r, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h - r);
+  c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h);
+  c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r);
+  c.quadraticCurveTo(x, y, x + r, y);
+  c.closePath();
+}
+
+function drawField(th){
+  /* 背景 */
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, FIELD_Y, W, FIELD_H);
+
+  /* 网格线 */
+  ctx.strokeStyle = th.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  var gx, gy;
+  for (gx = 0; gx <= COLS; gx++){
+    ctx.moveTo(gx * CELL + 0.5, FIELD_Y);
+    ctx.lineTo(gx * CELL + 0.5, FIELD_Y + FIELD_H);
+  }
+  for (gy = 0; gy <= ROWS; gy++){
+    ctx.moveTo(0, FIELD_Y + gy * CELL + 0.5);
+    ctx.lineTo(W, FIELD_Y + gy * CELL + 0.5);
+  }
+  ctx.stroke();
+
+  /* 外圈边框 */
+  ctx.strokeStyle = th.border;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, FIELD_Y + 1, W - 2, FIELD_H - 2);
+
+  /* 墙 */
+  var x, y;
+  for (y = 0; y < ROWS; y++){
+    for (x = 0; x < COLS; x++){
+      if (maze.at(x, y) === 1){
+        var px = x * CELL;
+        var py = FIELD_Y + y * CELL;
+        ctx.fillStyle = th.wall;
+        roundRect(ctx, px + 1, py + 1, CELL - 2, CELL - 2, 3);
+        ctx.fill();
+        ctx.fillStyle = th.wallTop;
+        ctx.fillRect(px + 3, py + 2, CELL - 6, 3);
+        ctx.strokeStyle = th.outline;
+        ctx.lineWidth = 1;
+        roundRect(ctx, px + 1, py + 1, CELL - 2, CELL - 2, 3);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawFruit(){
+  if (!game.fruit) return;
+  var f = game.fruit;
+  var px = cellX(f.x);
+  var py = cellY(f.y);
+  var t = game.elapsed + f.bob;
+  var pulse = 0.85 + Math.sin(t * 4) * 0.15;
+  var r = 7 * pulse;
+
+  ctx.save();
+  ctx.shadowColor = '#9fffcf';
+  ctx.shadowBlur = 10;
+
+  if (f.style === 0){
+    /* 圆形星果 */
+    ctx.fillStyle = '#9fffcf';
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e8fff5';
+    ctx.beginPath();
+    ctx.arc(px - r * 0.3, py - r * 0.3, r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (f.style === 1){
+    /* 菱形 */
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.moveTo(px, py - r * 1.15);
+    ctx.lineTo(px + r, py);
+    ctx.lineTo(px, py + r * 1.15);
+    ctx.lineTo(px - r, py);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fff8cc';
+    ctx.beginPath();
+    ctx.arc(px, py - r * 0.35, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    /* 五角星 */
+    ctx.fillStyle = '#ff9ad5';
+    ctx.beginPath();
+    for (var i = 0; i < 10; i++){
+      var ang = -Math.PI / 2 + i * Math.PI / 5;
+      var rad = (i % 2 === 0) ? r * 1.15 : r * 0.5;
+      var sx = px + Math.cos(ang) * rad;
+      var sy = py + Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDragonBody(d, fill, glow){
+  var nodes = d.nodes;
+  if (!nodes || nodes.length === 0) return;
+
+  var i;
+
+  if (nodes.length === 1){
+    var p0 = nodes[0];
+    var x0 = cellX(p0.x);
+    var y0 = cellY(p0.y);
+    ctx.save();
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(x0, y0, 10, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(x0, y0, 10, 0, Math.PI * 2);
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    /* 身体链 */
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    for (i = nodes.length - 1; i >= 0; i--){
+      var px = cellX(nodes[i].x);
+      var py = cellY(nodes[i].y);
+      if (i === nodes.length - 1) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 19;
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (i = nodes.length - 1; i >= 0; i--){
+      var qx = cellX(nodes[i].x);
+      var qy = cellY(nodes[i].y);
+      if (i === nodes.length - 1) ctx.moveTo(qx, qy);
+      else ctx.lineTo(qx, qy);
+    }
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 14;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /* 头部高亮 */
+  var head = nodes[0];
+  var hx = cellX(head.x);
+  var hy = cellY(head.y);
+
+  ctx.beginPath();
+  ctx.arc(hx, hy, 9.5, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = glow;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  /* 眼睛 */
+  var dir = d.dir;
+  var ex = hx + dir.x * 3.5;
+  var ey = hy + dir.y * 3.5;
+  var pxOff = -dir.y * 3.2;
+  var pyOff = dir.x * 3.2;
+
+  ctx.fillStyle = '#0a1a16';
+  ctx.beginPath();
+  ctx.arc(ex + pxOff, ey + pyOff, 1.9, 0, Math.PI * 2);
+  ctx.arc(ex - pxOff, ey - pyOff, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  /* 无敌闪烁 */
+  if (d.invuln > 0 && !d.isPlayer){
+    ctx.beginPath();
+    ctx.arc(hx, hy, 12, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function drawPlayer(){
+  if (!player || !player.alive) return;
+  var blink = false;
+  if (player.invuln > 0){
+    blink = (Math.floor(player.invuln * 12) % 2) === 0;
+  }
+  var alpha = blink ? 0.4 : 1.0;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = '#bfe9ff';
+  ctx.shadowBlur = 14;
+  drawDragonBody(player, '#ffffff', '#bfe9ff');
+  ctx.restore();
+}
+
+function drawNpcs(){
+  for (var i = 0; i < game.npcs.length; i++){
+    var npc = game.npcs[i];
+    if (!npc.alive) continue;
+
+    if (npc.warn > 0){
+      /* 预警闪烁 */
+      var blinkOn = (Math.floor(npc.warn * 6) % 2) === 0;
+      if (!blinkOn) continue;
+      var wx = cellX(npc.hx);
+      var wy = cellY(npc.hy);
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.strokeStyle = '#ff5d73';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(wx - 6, wy - 6);
+      ctx.lineTo(wx + 6, wy + 6);
+      ctx.moveTo(wx + 6, wy - 6);
+      ctx.lineTo(wx - 6, wy + 6);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
+    var col = npcColors(npc);
+    ctx.save();
+    ctx.shadowColor = col.glow;
+    ctx.shadowBlur = 10;
+    drawDragonBody(npc, col.fill, col.glow);
+    ctx.restore();
+
+    /* 追尾标记 */
+    if (npc.isTailHunter){
+      var hx = cellX(npc.nodes[0].x);
+      var hy = cellY(npc.nodes[0].y);
+      ctx.save();
+      ctx.strokeStyle = '#ff4d8a';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 13, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function drawBullets(){
+  for (var i = 0; i < game.bullets.length; i++){
+    var b = game.bullets[i];
+    var px = cellX(b.x);
+    var py = cellY(b.y);
+    ctx.save();
+    if (b.fromPlayer){
+      ctx.shadowColor = '#9fe8ff';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#e8fbff';
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.shadowColor = '#ff5d73';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#ffd0d8';
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawParticles(){
+  for (var i = 0; i < game.particles.length; i++){
+    var p = game.particles[i];
+    var alpha = p.life / p.maxLife;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 1) alpha = 1;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(cellX(p.x), cellY(p.y), p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFloats(){
+  ctx.textAlign = 'center';
+  for (var i = 0; i < game.floats.length; i++){
+    var f = game.floats[i];
+    var alpha = f.life / f.maxLife;
+    if (alpha < 0) alpha = 0;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = f.color;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(f.text, cellX(f.x), cellY(f.y) - 12);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
+function drawHud(th){
+  ctx.fillStyle = '#061014';
+  ctx.fillRect(0, 0, W, HUD_H);
+
+  ctx.strokeStyle = th.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, HUD_H - 0.5);
+  ctx.lineTo(W, HUD_H - 0.5);
+  ctx.stroke();
+
+  /* 标题 */
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#e8fff8';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(T('title'), 8, 13);
+
+  /* 得分 */
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#ffd23f';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillText(T('score') + ' ' + game.score, W - 8, 13);
+
+  /* 第二行 */
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9fd8c8';
+  ctx.font = '9px sans-serif';
+  ctx.fillText(T('level') + ' ' + game.level + '/5', 8, 29);
+
+  ctx.fillStyle = '#7fc8b8';
+  ctx.fillText(T('time') + ' ' + game.elapsed.toFixed(1) + 's', 62, 29);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#9fd8c8';
+  ctx.fillText(T('kills') + ' ' + game.kills + '/' + TUNING.KILLS_TARGET, W - 52, 29);
+
+  var aliveCount = 0;
+  for (var i = 0; i < game.npcs.length; i++) if (game.npcs[i].alive) aliveCount++;
+  ctx.fillStyle = '#ff9ab0';
+  ctx.fillText(T('enemies') + ' ' + aliveCount, W - 8, 29);
+
+  /* 第三行：命图标 */
+  var totalLives = game.headLives + game.lives;
+  var shown = Math.min(totalLives, TUNING.LIFE_CAP);
+  for (var j = 0; j < shown; j++){
+    var isGold = j < game.headLives;
+    ctx.beginPath();
+    ctx.arc(12 + j * 14, 43, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = isGold ? '#ffd23f' : '#4fe0d0';
+    ctx.fill();
+    ctx.strokeStyle = isGold ? '#8a6a00' : '#1a6b64';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  if (totalLives === 0){
+    ctx.fillStyle = '#ff5d73';
+    ctx.font = '9px sans-serif';
+    ctx.fillText('NO LIFE', 10, 43);
+  }
+
+  /* 第四行：NPC 状态 */
+  ctx.textAlign = 'left';
+  ctx.font = '8px sans-serif';
+  var sx = 8;
+  for (var k = 0; k < game.npcs.length; k++){
+    var npc = game.npcs[k];
+    if (!npc.alive) continue;
+    var label = '';
+    if (npc.warn > 0) label = T('npcWarn');
+    else if (npc.isTailHunter) label = T('npcTail');
+    else if (npc.aiTarget) label = T('npcChase');
+    else if (npc.aiType === 'ambush') label = T('npcAmbush');
+    else label = T('npcWander');
+
+    var c = npc.warn > 0 ? { fill:'#ff5d73', glow:'#ffd0d8' } : npcColors(npc);
+    ctx.fillStyle = c.fill;
+    ctx.beginPath();
+    ctx.arc(sx + 4, 56, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#9fd8c8';
+    ctx.fillText(label, sx + 11, 56);
+    sx += 16 + ctx.measureText(label).width;
+
+    if (sx > W - 50) break;
+  }
+
+  /* 横幅 */
+  if (game.banner){
+    var alpha = 1;
+    if (game.banner.t < 0.6) alpha = game.banner.t / 0.6;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, FIELD_Y + 6, W, 26);
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText(game.banner.text, W / 2, FIELD_Y + 19);
+    ctx.restore();
+  }
+}
+
+/* 虚拟摇杆状态 */
+var joy = {
+  active: false,
+  id: -1,
+  cx: 62,
+  cy: 536,
+  r: 42,
+  dx: 0,
+  dy: 0
+};
+var fireBtn = { x: 250, y: 536, r: 40, pressed: false, id: -1 };
+var pauseBtn = { x: 156, y: 536, r: 22, pressed: false, id: -1 };
+var langBtn = { x: 156, y: 578, r: 16, pressed: false, id: -1 };
+
+function drawControls(th){
+  ctx.fillStyle = '#050c0f';
+  ctx.fillRect(0, CTRL_Y, W, H - CTRL_Y);
+
+  ctx.strokeStyle = th.border;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, CTRL_Y + 0.5);
+  ctx.lineTo(W, CTRL_Y + 0.5);
+  ctx.stroke();
+
+  /* 摇杆 */
+  ctx.beginPath();
+  ctx.arc(joy.cx, joy.cy, joy.r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(60,120,110,0.18)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120,220,200,0.4)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  var kx = joy.cx + joy.dx * joy.r * 0.6;
+  var ky = joy.cy + joy.dy * joy.r * 0.6;
+  ctx.beginPath();
+  ctx.arc(kx, ky, joy.r * 0.42, 0, Math.PI * 2);
+  ctx.fillStyle = joy.active ? 'rgba(160,255,230,0.75)' : 'rgba(120,200,180,0.5)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(200,255,240,0.8)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  /* 开火按钮 */
+  ctx.beginPath();
+  ctx.arc(fireBtn.x, fireBtn.y, fireBtn.r, 0, Math.PI * 2);
+  ctx.fillStyle = fireBtn.pressed ? 'rgba(255,120,150,0.55)' : 'rgba(160,60,90,0.35)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,160,180,0.7)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#ffd0d8';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(LANG === 'zh' ? '开火' : 'FIRE', fireBtn.x, fireBtn.y);
+
+  /* 暂停按钮 */
+  ctx.beginPath();
+  ctx.arc(pauseBtn.x, pauseBtn.y, pauseBtn.r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(80,130,130,0.35)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(140,220,210,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#bfeee4';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.fillText(LANG === 'zh' ? '暂停' : 'PAUSE', pauseBtn.x, pauseBtn.y);
+
+  /* 语言按钮 */
+  ctx.beginPath();
+  ctx.arc(langBtn.x, langBtn.y, langBtn.r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(70,70,110,0.4)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(150,160,220,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#cdd4ff';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.fillText(T('lang'), langBtn.x, langBtn.y);
+
+  ctx.textAlign = 'left';
+}
+
+function drawMenu(){
+  ctx.fillStyle = 'rgba(3,10,12,0.86)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#3fe0b0';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('蛟龙大战', W / 2, 170);
+
+  ctx.fillStyle = '#8fd8c8';
+  ctx.font = '13px sans-serif';
+  ctx.fillText('DRAGON CLASH', W / 2, 200);
+
+  ctx.fillStyle = '#5c9a8c';
+  ctx.font = '11px sans-serif';
+  ctx.fillText('迷宫 · 贪吃蛇 · 射击 · 生存', W / 2, 236);
+
+  /* 开始按钮 */
+  var bx = W / 2, by = 320, bw = 150, bh = 48;
+  ctx.beginPath();
+  roundRect(ctx, bx - bw / 2, by - bh / 2, bw, bh, 10);
+  ctx.fillStyle = 'rgba(60,200,170,0.25)';
+  ctx.fill();
+  ctx.strokeStyle = '#3fe0b0';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#d8fff5';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.fillText(T('start'), bx, by);
+
+  /* 语言按钮在开始按钮正下方 */
+  var lbx = W / 2, lby = 320 + 48 / 2 + 26;
+  ctx.beginPath();
+  ctx.arc(lbx, lby, 18, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(70,70,120,0.4)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,170,230,0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#cdd4ff';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.fillText(T('lang'), lbx, lby);
+
+  ctx.fillStyle = '#4c7a70';
+  ctx.font = '10px sans-serif';
+  ctx.fillText('WASD / 方向键 移动 · 空格 / J 开火', W / 2, 430);
+  ctx.fillText('P / ESC 暂停 · N 新地图', W / 2, 448);
+  ctx.textAlign = 'left';
+}
+
+function drawPauseOverlay(){
+  ctx.fillStyle = 'rgba(3,10,12,0.78)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#3fe0b0';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText(T('paused'), W / 2, 280);
+  ctx.fillStyle = '#bfeee4';
+  ctx.font = '13px sans-serif';
+  ctx.fillText(T('tapResume'), W / 2, 316);
+  ctx.textAlign = 'left';
+}
+
+function drawResult(){
+  ctx.fillStyle = 'rgba(3,10,12,0.82)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'center';
+  var win = game.resultType === 'win';
+  ctx.fillStyle = win ? '#ffd23f' : '#ff5d73';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText(win ? T('win') : T('lose'), W / 2, 250);
+
+  ctx.fillStyle = '#e8fff8';
+  ctx.font = '15px sans-serif';
+  ctx.fillText(T('score') + ': ' + game.score, W / 2, 300);
+  ctx.fillText(T('level') + ': ' + game.level + '/5', W / 2, 326);
+
+  ctx.fillStyle = '#8fd8c8';
+  ctx.font = '12px sans-serif';
+  ctx.fillText(T('tapContinue'), W / 2, 380);
+  ctx.textAlign = 'left';
+}
+
+/* =========================================================
+   渲染主函数
+   ========================================================= */
+function render(){
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  var L = LEVELS[game.level - 1];
+  var th = THEMES[L.theme];
+
+  ctx.fillStyle = '#050c0f';
+  ctx.fillRect(0, 0, W, H);
+
+  /* 场地（带震屏） */
+  ctx.save();
+  if (game.shake > 0.1 && game.state === 'playing'){
+    var s = game.shake * 0.5;
+    ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+  }
+
+  if (maze) drawField(th);
+  if (maze){
+    drawFruit();
+    drawNpcs();
+    drawPlayer();
+    drawBullets();
+    drawParticles();
+    drawFloats();
+  }
+  ctx.restore();
+
+  drawHud(th);
+  drawControls(th);
+
+  if (game.state === 'menu') drawMenu();
+  else if (game.state === 'paused') drawPauseOverlay();
+  else if (game.state === 'result') drawResult();
+}
+
+/* =========================================================
+   输入
+   ========================================================= */
+var keyState = {};
+
+function setWantDir(dx, dy){
+  if (!player) return;
+  if (dx === 0 && dy === 0) return;
+  player.wantDir = { x: dx, y: dy };
+}
+
+function tryFire(){
+  if (game.state !== 'playing') return;
+  if (!player || !player.alive) return;
+  if (player.fireCooldown > 0) return;
+  player.fireCooldown = 0.16;
+  spawnBullet(player.px, player.py, player.dir.x, player.dir.y, true);
+  sfx.fire();
+}
+
+function handleKeyDown(e){
+  var k = e.key;
+  if (k === ' ' || k === 'Spacebar' || k === 'j' || k === 'J'){
+    e.preventDefault();
+    tryFire();
+    return;
+  }
+  if (k === 'p' || k === 'P' || k === 'Escape'){
+    e.preventDefault();
+    togglePause();
+    return;
+  }
+  if (k === 'n' || k === 'N'){
+    e.preventDefault();
+    if (game.state === 'playing'){
+      game.seed = Math.floor(Math.random() * 1000000);
+      startLevel(game.level, game.seed);
+    }
+    return;
+  }
+  if (game.state === 'menu' || game.state === 'result'){
+    if (k === 'Enter' || k === ' '){
+      e.preventDefault();
+      if (game.state === 'menu'){ startGame(); }
+      else continueAfterResult();
+    }
+    return;
+  }
+  if (k === 'w' || k === 'W' || k === 'ArrowUp'){ e.preventDefault(); setWantDir(0, -1); }
+  else if (k === 's' || k === 'S' || k === 'ArrowDown'){ e.preventDefault(); setWantDir(0, 1); }
+  else if (k === 'a' || k === 'A' || k === 'ArrowLeft'){ e.preventDefault(); setWantDir(-1, 0); }
+  else if (k === 'd' || k === 'D' || k === 'ArrowRight'){ e.preventDefault(); setWantDir(1, 0); }
+}
+
+function togglePause(){
+  if (game.state === 'playing'){
+    game.state = 'paused';
+  } else if (game.state === 'paused'){
+    game.state = 'playing';
+  }
+}
+
+function startGame(){
+  sfx.resume();
+  game.score = 0;
+  game.lives = 3;
+  game.headLives = 0;
+  game.nextLifeThreshold = 200;
+  game.headshotCount = 0;
+  game.level = 1;
+  player = null;
+  game.seed = Math.floor(Math.random() * 1000000);
+  startLevel(1, game.seed);
+}
+
+canvas.addEventListener('touchstart', function(e){
+  e.preventDefault();
+  sfx.resume();
+  var rect = canvas.getBoundingClientRect();
+  for (var i = 0; i < e.changedTouches.length; i++){
+    var t = e.changedTouches[i];
+    var p = toLocal(t.clientX, t.clientY);
+    handlePointerDown(p.x, p.y, t.identifier);
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', function(e){
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++){
+    var t = e.changedTouches[i];
+    var p = toLocal(t.clientX, t.clientY);
+    handlePointerMove(p.x, p.y, t.identifier);
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', function(e){
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++){
+    var t = e.changedTouches[i];
+    handlePointerUp(t.identifier);
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchcancel', function(e){
+  e.preventDefault();
+  for (var i = 0; i < e.changedTouches.length; i++){
+    var t = e.changedTouches[i];
+    handlePointerUp(t.identifier);
+  }
+}, { passive: false });
+
+canvas.addEventListener('mousedown', function(e){
+  sfx.resume();
+  var p = toLocal(e.clientX, e.clientY);
+  handlePointerDown(p.x, p.y, 1);
+});
+
+canvas.addEventListener('mousemove', function(e){
+  var p = toLocal(e.clientX, e.clientY);
+  handlePointerMove(p.x, p.y, 1);
+});
+
+canvas.addEventListener('mouseup', function(e){
+  handlePointerUp(1);
+});
+
+function dist2(x1, y1, x2, y2){
+  var dx = x1 - x2;
+  var dy = y1 - y2;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function handlePointerDown(x, y, id){
+  if (game.state === 'menu'){
+    /* 语言按钮 */
+    if (dist2(x, y, W / 2, 320 + 24 + 26) < 24){
+      LANG = LANG === 'zh' ? 'en' : 'zh';
+      return;
+    }
+    /* 开始按钮 */
+    if (x > W / 2 - 80 && x < W / 2 + 80 && y > 296 && y < 344){
+      startGame();
+      return;
+    }
+    startGame();
+    return;
+  }
+
+  if (game.state === 'result'){
+    continueAfterResult();
+    return;
+  }
+
+  if (game.state === 'paused'){
+    game.state = 'playing';
+    return;
+  }
+
+  /* 语言按钮 */
+  if (dist2(x, y, langBtn.x, langBtn.y) < langBtn.r + 6){
+    LANG = LANG === 'zh' ? 'en' : 'zh';
+    return;
+  }
+
+  /* 暂停按钮 */
+  if (dist2(x, y, pauseBtn.x, pauseBtn.y) < pauseBtn.r + 6){
+    togglePause();
+    return;
+  }
+
+  /* 开火按钮 */
+  if (dist2(x, y, fireBtn.x, fireBtn.y) < fireBtn.r + 6){
+    fireBtn.pressed = true;
+    fireBtn.id = id;
+    tryFire();
+    return;
+  }
+
+  /* 摇杆 */
+  if (y > CTRL_Y && x < W * 0.55){
+    joy.active = true;
+    joy.id = id;
+    updateJoy(x, y);
+    return;
+  }
+
+  /* 其他区域：持续开火 */
+  if (y > CTRL_Y){
+    fireBtn.pressed = true;
+    fireBtn.id = id;
+    tryFire();
+  }
+}
+
+function handlePointerMove(x, y, id){
+  if (joy.active && joy.id === id){
+    updateJoy(x, y);
+  }
+}
+
+function handlePointerUp(id){
+  if (joy.id === id){
+    joy.active = false;
+    joy.id = -1;
+    joy.dx = 0;
+    joy.dy = 0;
+  }
+  if (fireBtn.id === id){
+    fireBtn.pressed = false;
+    fireBtn.id = -1;
+  }
+}
+
+function updateJoy(x, y){
+  var dx = x - joy.cx;
+  var dy = y - joy.cy;
+  var d = Math.sqrt(dx * dx + dy * dy);
+  if (d < 1) return;
+  var nx = dx / d;
+  var ny = dy / d;
+  joy.dx = nx;
+  joy.dy = ny;
+  if (Math.abs(nx) > Math.abs(ny)){
+    setWantDir(nx > 0 ? 1 : -1, 0);
+  } else {
+    setWantDir(0, ny > 0 ? 1 : -1);
+  }
+}
+
+window.addEventListener('keydown', handleKeyDown);
+window.addEventListener('keyup', function(e){
+  /* no-op */
+});
+
+/* =========================================================
+   主循环
+   ========================================================= */
+var lastTime = 0;
+
+function loop(now){
+  if (!lastTime) lastTime = now;
+  var dt = (now - lastTime) / 1000;
+  lastTime = now;
+  if (dt > 0.05) dt = 0.05;
+  if (dt < 0) dt = 0;
+
+  if (game.state === 'playing'){
+    update(dt);
+  }
+
+  /* 按住开火连发 */
+  if (game.state === 'playing' && fireBtn.pressed){
+    tryFire();
+  }
+
+  render();
+  requestAnimationFrame(loop);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+resize();
+
+/* 初始显示菜单（用 1 关地图做背景） */
+game.seed = Math.floor(Math.random() * 1000000);
+maze = makeLevelMaze(1, game.seed);
+buildCornerPool();
+player = new Dragon({
+  x: 6, y: 8,
+  dir: { x: 1, y: 0 },
+  length: 7,
+  isPlayer: true,
+  wantDir: { x: 1, y: 0 }
+});
+player.px = 6;
+player.py = 8;
+
+requestAnimationFrame(loop);
+
+/* 调试句柄 */
+window.__mazeHunter = {
+  game: game,
+  getMaze: function(){ return maze; },
+  getPlayer: function(){ return player; },
+  LEVELS: LEVELS,
+  THEMES: THEMES,
+  TUNING: TUNING,
+  generateMaze: generateMaze,
+  buildLevel5Maze: buildLevel5Maze,
+  verifyMaze: verifyMaze
+};
+
+})();
+</script>
+</body>
+</html>
