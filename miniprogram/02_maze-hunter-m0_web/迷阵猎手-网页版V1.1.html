@@ -3241,8 +3241,9 @@ function applyLevel(level, round) {
     const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))];
     Object.assign(TUNING, cfg);
     // 轮数倍率：1-1 为基准 1.0，5-1 = 1.5（整体难度提高 50%）。每轮 +12.5%（(round-1)*0.125）。
+    // 第1关始终锁为基准难度，不随轮次加压，保证新手入局不劝退。
     const r = Math.max(1, Math.min(5, round || 1));
-    const mul = 1 + (r - 1) * 0.125;
+    const mul = (level === 1) ? 1.0 : (1 + (r - 1) * 0.125);
     TUNING.roundMul = mul;
     TUNING.speedScale *= mul;                       // 速度整体 ×倍率
     TUNING.chaseRange = Math.round(TUNING.chaseRange * mul); // 追人视野
