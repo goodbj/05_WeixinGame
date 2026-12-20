@@ -5569,6 +5569,7 @@ function boot() {
     let shake = 0;
     let resultSaved = false;
     let generating = false; // 下一关地图生成中：先渲染“生成中”提示，再执行同步生成，避免玩家以为死机
+    let nextTemplateCache = null; // 全清倒计时期间预生成的下一关地图，点“下一关”直接取用
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
     let totalScore = 0; // 跨轮累计分（历史保留，供兼容；得分加命与 HUD 显示改用 runScore）
     let runScore = 0; // 本轮累计分：过关跨关累加、死亡重开清零（HUD 显示 runScore + 当前关 game.score）
@@ -5622,9 +5623,29 @@ function boot() {
         onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
+        onVictoryDelay: () => {
+            // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
+            // 用 setTimeout 让主循环先把本帧画完，避免同步生成卡住倒计时第一帧。
+            setTimeout(() => {
+                try {
+                    const nextLevel = app.level >= LEVELS.length ? 1 : app.level + 1;
+                    const nextRound = app.level >= LEVELS.length && app.round < 5 ? app.round + 1 : app.round;
+                    nextTemplateCache = {
+                        level: nextLevel,
+                        round: nextRound,
+                        template: nextLevel === LEVELS.length
+                            ? buildLevel5Maze()
+                            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)),
+                    };
+                } catch (e) {
+                    nextTemplateCache = null; // 预生成失败不打断自由活动，点下一关再走异步兜底
+                    console.error('prefetch next maze failed:', e);
+                }
+            }, 32);
+        },
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
-    const startLevel = (level) => {
+    const startLevel = (level, prefetched) => {
         // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）。
         // 注意：普通命允许带 0（只剩头命），所以必须用 !== null 判断，不能用 truthy 把 0 漏掉。
         const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 0 ? app.game.lives : null;
@@ -5636,9 +5657,16 @@ function boot() {
         else runScore = 0;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level, app.round);
-        currentTemplate = app.level === LEVELS.length
-            ? buildLevel5Maze()
-            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+        if (prefetched && prefetched.level === app.level && prefetched.round === app.round) {
+            currentTemplate = prefetched.template;
+            nextTemplateCache = null;
+        }
+        else {
+            nextTemplateCache = null;
+            currentTemplate = app.level === LEVELS.length
+                ? buildLevel5Maze()
+                : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+        }
         app.game = makeGame();
         // 头命库存跨局持久：新局从全局 bankedHeadLives 恢复，不再清零（旧 bug：后台发2颗，重开显示头x0）
         app.game.headLives = bankedHeadLives;
@@ -5666,8 +5694,9 @@ function boot() {
         resultSaved = false;
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
     };
-    const startLevelAsync = (level) => {
+    const startLevelAsync = (level, usePrefetched) => {
         if (generating) return;
+        const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;
         generating = true;
         app.generating = true;
         hud.banner = t('generating');
@@ -5675,7 +5704,7 @@ function boot() {
         render(ctx, app); // 立即把“生成中”画出来，别让同步生成把画面冻住像死机
         setTimeout(() => {
             try {
-                startLevel(level);
+                startLevel(level, cached);
             } catch (e) {
                 console.error('maze generate failed:', e);
                 setBanner(t('generatingFail'));
@@ -5712,11 +5741,13 @@ function boot() {
     app.restart = () => { app.round = 1; startLevelAsync(1); }; // 从第一轮第一关开始重开游戏（轮次/关卡/命数/尾巴全重置）
     app.togglePause = togglePause;
     app.nextLevel = () => {
+        const nextRound = app.level >= LEVELS.length && app.round < 5 ? app.round + 1 : app.round;
+        if (nextTemplateCache && nextTemplateCache.round === nextRound) app.round = nextRound;
         if (app.level >= LEVELS.length) { // 第5关通关 → 进下一轮第1关（最多到 5-1）
             if (app.round < 5) app.round++;
-            startLevelAsync(1);
+            startLevelAsync(1, true);
         }
-        else startLevelAsync(app.level + 1);
+        else startLevelAsync(app.level + 1, true);
     };
     app.nextMap = () => { startLevelAsync(app.level); }; // N 键：再随机一张同关新图
     // 初始：第 1 关，暂停等待「开始」
