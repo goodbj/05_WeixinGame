@@ -5422,8 +5422,11 @@ function boot() {
     let resultSaved = false;
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
     let totalScore = 0; // 跨关累计分（用于得分加命）
-    let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值：200→400→800→1600… 翻倍
-    let nextHeadLifeAt = TUNING.killLifeEvery; // 下一次头命阈值（每 3 次爆头 +1 颗头命）
+    let totalHeadShots = 0; // 跨局累计子弹爆头数（用于头命奖励，不刷新页面也持续）
+    let lifeGranted = 0; // 已发整命次数（每 200 分一条，按全局累计分判定）
+    let headLifeGranted = 0; // 已发头命次数（每 3 次爆头一颗，按全局累计爆头判定）
+    let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值：固定每 200 分
+    let nextHeadLifeAt = TUNING.killLifeEvery; // 下一次头命阈值：固定每 3 次爆头
     const hud = {
         time: 0, score: 0, best, kills: 0, length: TUNING.initialLength,
         speed: speedForLength(TUNING.initialLength), mapName: '',
@@ -5443,7 +5446,10 @@ function boot() {
         onKill: (victim, _p, isHead) => {
             sfx.play('kill');
             shake = 8;
-            if (isHead) setBanner(t('killHead', victim.label, TUNING.headShotScore));
+            if (isHead) {
+                totalHeadShots++; // 跨局累计爆头：重开/过关都不丢，奖励持续可拿
+                setBanner(t('killHead', victim.label, TUNING.headShotScore));
+            }
             else setBanner(t('kill', victim.label));
         },
         onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
@@ -5685,7 +5691,7 @@ function boot() {
         hud.kills = app.game.kills;
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
-        // 得分加命：跨关累计分每过阈值（200→400→800→1600… 翻倍）+1 命（上限 lifeCap）
+        // 得分加命：跨关累计分每满 200 分 +1 命（固定 200，不翻倍；上限 lifeCap），不刷新页面也持续
         if (app.game.phase === 'playing') {
             const scoreNow = totalScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
@@ -5693,15 +5699,17 @@ function boot() {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
                 }
-                nextLifeAt *= 2; // 阶梯翻倍：200,400,800,1600...
+                lifeGranted++;
+                nextLifeAt = (lifeGranted + 1) * TUNING.extraLifeScore; // 200,400,600,800... 固定步长
             }
-            // 爆头加头命：每 3 次子弹爆头 +1 颗「头命」（只有头没尾巴，上限 lifeCap）
-            while (app.game.headShots >= nextHeadLifeAt) {
+            // 爆头加头命：全局累计每 3 次子弹爆头 +1 颗头命（只有头没尾巴，上限 lifeCap）
+            while (totalHeadShots >= nextHeadLifeAt) {
                 if (app.game.headLives < TUNING.lifeCap) {
                     app.game.headLives += 1;
                     setBanner(t('killLife3'));
                 }
-                nextHeadLifeAt += TUNING.killLifeEvery;
+                headLifeGranted++;
+                nextHeadLifeAt = (headLifeGranted + 1) * TUNING.killLifeEvery; // 3,6,9... 固定步长
             }
         }
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
