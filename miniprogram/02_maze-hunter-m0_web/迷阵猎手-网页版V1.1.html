@@ -5281,7 +5281,7 @@ function drawHud(ctx, app) {
     text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 16, 18, 14, '#ffe27a', 'right', '700');
     // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
-    text(ctx, t('level', app.round, app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
+    text(ctx, t('level', app.round, app.level), 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
     text(ctx, '命x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
@@ -5387,7 +5387,7 @@ function drawOverlay(ctx, app) {
     text(ctx, win ? t('victory') : t('defeat'), cx, cy - 76, 28, win ? '#8affdc' : '#ff8fa0', 'center', '700');
     const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc') : game.cause;
     text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
-    text(ctx, `${t('score')} ${game.score}  ·  ${t('kills')} ${game.kills}  ·  ${t('time')} ${game.elapsed.toFixed(1)}s`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
+    text(ctx, `${t('score')} ${game.score}  ·  ${t('kills')} ${game.kills}`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
     if (game.score > 0 && game.score >= app.hud.best) {
         text(ctx, t('newRecord'), cx, cy + 12, 12, '#8affdc', 'center', '700');
     }
