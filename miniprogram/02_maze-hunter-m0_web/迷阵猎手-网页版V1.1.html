@@ -3431,8 +3431,8 @@ function mazeMeetsSpec(g, targets) {
     const inb = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
     // 连通
     const seen = new Set(), q = [[0, 0]]; seen.add('0,0');
-    while (q.length) {
-        const [x, y] = q.shift();
+    for (let head = 0; head < q.length; head++) {
+        const [x, y] = q[head];
         for (const [dx, dy] of dirs) {
             const nx = x + dx, ny = y + dy;
             if (!inb(nx, ny) || seen.has(nx + ',' + ny) || g[ny][nx] === '#') continue;
@@ -3463,8 +3463,8 @@ function mazeMeetsSpec(g, targets) {
     for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
         if (g[y][x] !== '#' || seenW.has(x + ',' + y)) continue;
         const cells = [], qw = [[x, y]]; seenW.add(x + ',' + y);
-        while (qw.length) {
-            const [cx, cy] = qw.shift(); cells.push([cx, cy]);
+        for (let wh = 0; wh < qw.length; wh++) {
+            const [cx, cy] = qw[wh]; cells.push([cx, cy]);
             for (const [dx, dy] of dirs) {
                 const nx = cx + dx, ny = cy + dy;
                 if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) continue;
@@ -3516,95 +3516,193 @@ function mazeMeetsSpec(g, targets) {
 function generateMaze(seed) {
     const seedPos = seed >>> 0 || 1;
     const COLS = 13, ROWS = 17;
-    const rng = new MazeRng(seedPos);
-    // 先铺单通道 DFS 骨架（内圈 11×15 奇数格生成，格间只留一格宽通道），
-    // 再挖一条双排长廊、两侧砌墙收口；最后把所有开放区接成一块并压掉多余 2×2 空场。
-    // 老算法在空地上重试塞墙，单 seed 能卡 16 秒；这条路径毫秒级。
-    const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
-    for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) g[y][x] = '#';
-    const stack = [[1, 1]], seenCells = { '1,1': 1 };
-    g[1][1] = '.';
-    while (stack.length) {
-        const cur = stack[stack.length - 1], x = cur[0], y = cur[1], opts = [];
-        const dirs = [[2, 0], [-2, 0], [0, 2], [0, -2]];
-        for (const d of dirs) {
-            const nx = x + d[0], ny = y + d[1];
-            if (nx >= 1 && nx <= COLS - 2 && ny >= 1 && ny <= ROWS - 2 && !seenCells[nx + ',' + ny]) opts.push(d);
+    // 每局随机目标（同 seed 固定）：1拐 1~5、2拐 1~5、3拐 0~2、4拐长墙 ≥1
+    const targetRng = new MazeRng(seedPos ^ 0x27d4eb2f);
+    const targets = {
+        1: [1 + targetRng.int(5), 5],
+        2: [1 + targetRng.int(5), 5],
+        3: [targetRng.int(3), 2],
+    };
+    let best = null, bestScore = -1;
+    // 同一 seed 内确定性重试 N 轮，挑全过的；没全过挑最接近的
+    for (let attempt = 0; attempt < 6; attempt++) {
+        const rng = new MazeRng(seedPos + attempt * 0x9e3779b9);
+        const COLS = 13, ROWS = 17;
+        const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
+        const reserved = {}, corridorCore = {};
+        const corridorY = 3 + rng.int(9), corridorX = 1;
+        for (let x = corridorX; x < corridorX + 10; x++) { reserved[x + ',' + corridorY] = 1; reserved[x + ',' + (corridorY + 1)] = 1; }
+        for (let x = corridorX + 1; x < corridorX + 9; x++) { corridorCore[x + ',' + corridorY] = 1; corridorCore[x + ',' + (corridorY + 1)] = 1; }
+        // 通道两侧 L 挡墙，挡九宫格
+        for (const sideY of [corridorY - 1, corridorY + 2]) {
+            if (sideY < 2 || sideY > ROWS - 2) continue;
+            for (let fx = corridorX + 1; fx < corridorX + 9; fx += 3) {
+                g[sideY][fx] = '#';
+                if (fx + 1 < corridorX + 9) g[sideY][fx + 1] = '#';
+                const otherY = sideY === corridorY - 1 ? sideY - 1 : sideY + 1;
+                if (otherY >= 1 && otherY <= ROWS - 2) g[otherY][fx] = '#';
+            }
         }
-        if (!opts.length) { stack.pop(); continue; }
-        const d = opts[rng.int(opts.length)];
-        const mx = x + d[0] / 2, my = y + d[1] / 2, nx = x + d[0], ny = y + d[1];
-        g[my][mx] = '.'; g[ny][nx] = '.'; seenCells[nx + ',' + ny] = 1; stack.push([nx, ny]);
-    }
-    // 双排长廊：随机高度、从左侧起 10 格；两侧贴墙收口，避免走廊上下再撑出 2×2 空场
-    const corridorY = 3 + rng.int(9), corridorX = 1;
-    for (let x = corridorX; x < corridorX + 10; x++) { g[corridorY][x] = '.'; g[corridorY + 1][x] = '.'; }
-    for (let x = corridorX + 1; x < corridorX + 10; x++) {
-        if (corridorY - 1 >= 1) g[corridorY - 1][x] = '#';
-        if (corridorY + 2 <= ROWS - 2) g[corridorY + 2][x] = '#';
-    }
-    // 把内圈贴边的通道接上外边框，NPC 四角能落进来
-    for (let y = 1; y < ROWS - 1; y++) {
-        if (g[y][1] === '.') g[y][0] = '.';
-        if (g[y][COLS - 2] === '.') g[y][COLS - 1] = '.';
-    }
-    for (let x = 1; x < COLS - 1; x++) {
-        if (g[1][x] === '.') g[0][x] = '.';
-        if (g[ROWS - 2][x] === '.') g[ROWS - 1][x] = '.';
-    }
-    const segments = () => {
-        const seen = new Set(), result = [];
-        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-            if (g[y][x] !== '.' || seen.has(x + ',' + y)) continue;
-            const q = [[x, y]], cells = [];
-            seen.add(x + ',' + y);
-            for (let h = 0; h < q.length; h++) {
-                const p = q[h], cx = p[0], cy = p[1];
-                cells.push(p);
-                for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-                    const nx = cx + d[0], ny = cy + d[1];
-                    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || g[ny][nx] !== '.' || seen.has(nx + ',' + ny)) continue;
-                    seen.add(nx + ',' + ny); q.push([nx, ny]);
+        const exitsOf = (x, y) => WALL_DIRS.filter(([dx, dy]) => {
+            const nx = x + dx, ny = y + dy;
+            return nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && g[ny][nx] === '.';
+        }).length;
+        const deadCount = () => {
+            let n = 0;
+            for (let y = 1; y <= ROWS - 2; y++) for (let x = 1; x <= COLS - 2; x++) {
+                if (g[y][x] === '.' && exitsOf(x, y) <= 1) n++;
+            }
+            return n;
+        };
+        // ① 清所有死端
+        for (let iter = 0; iter < 200; iter++) {
+            let fixed = false;
+            for (let y = 1; y < ROWS - 1 && !fixed; y++) for (let x = 1; x < COLS - 1; x++) {
+                if (g[y][x] !== '.' || exitsOf(x, y) !== 1) continue;
+                for (const [dx, dy] of WALL_DIRS) {
+                    const nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || g[ny][nx] !== '#') continue;
+                    g[ny][nx] = '.'; fixed = true; break;
+                }
+                if (fixed) break;
+            }
+            if (!fixed) break;
+        }
+        // ② 造唯一死端
+        let deadDone = false;
+        for (let y = ROWS - 3; y >= 1 && !deadDone; y--) for (let x = 1; x <= COLS - 2 && !deadDone; x++) {
+            if (g[y][x] !== '.' || corridorCore[x + ',' + y]) continue;
+            const openDirs = WALL_DIRS.filter(([wx, wy]) => g[y + wy][x + wx] === '.');
+            if (openDirs.length < 2) continue;
+            for (const keep of openDirs) {
+                const walls = openDirs.filter(([wx, wy]) => !(wx === keep[0] && wy === keep[1]));
+                if (!walls.length) continue;
+                let ok = true; const placed = [];
+                for (const [wx, wy] of walls) {
+                    const tx = x + wx, ty = y + wy;
+                    if (tx < 1 || tx > COLS - 2 || ty < 1 || ty > ROWS - 2 || corridorCore[tx + ',' + ty]) { ok = false; break; }
+                    g[ty][tx] = '#'; placed.push([tx, ty]);
+                    if (deadCount() > 1 || !openConnected(g) || hasDiagonal(g)) { ok = false; break; }
+                }
+                if (ok && deadCount() === 1) { deadDone = true; break; }
+                for (const [tx, ty] of placed) g[ty][tx] = '.';
+            }
+        }
+        // ③ 放墙群模板（只验死端与连通、禁对角错位）
+        const plan = [
+            ['turn4long', 1],
+            ['turn3', targets[3][0]],
+            ['turn2', targets[2][0]],
+            ['turn1', targets[1][0]],
+            ['double', 4], ['single', 6],
+        ];
+        for (const [name, want] of plan) {
+            let placed = 0;
+            for (let c = 0; c < want; c++) {
+                for (let att = 0; att < 200 && placed <= c; att++) {
+                    const rot = rng.int(4), mir = rng.int(2);
+                    const cells = xformWall(WALL_TPL[name], rot, mir);
+                    let mw = 0, mh = 0;
+                    for (const q of cells) { if (q[0] > mw) mw = q[0]; if (q[1] > mh) mh = q[1]; }
+                    mw++; mh++;
+                    const ox = 1 + rng.int(12 - mw), oy = 1 + rng.int(16 - mh);
+                    const pts = cells.map((q) => [q[0] + ox, q[1] + oy]);
+                    let fit = true;
+                    for (const [x, y] of pts) {
+                        if (x < 1 || x > 11 || y < 1 || y > 15 || reserved[x + ',' + y] || g[y][x] === '#') { fit = false; break; }
+                        // 长墙允许贴已有墙（形状拐角数不受邻接影响）；其余墙仍留一格间距
+                        if (name !== 'turn4long') {
+                            for (const [dx, dy] of WALL_DIRS) {
+                                const nx = x + dx, ny = y + dy;
+                                if (nx >= 1 && nx <= 11 && ny >= 1 && ny <= 15 && g[ny][nx] === '#') { fit = false; break; }
+                            }
+                        }
+                        if (!fit) break;
+                    }
+                    if (!fit) continue;
+                    for (const [x, y] of pts) g[y][x] = '#';
+                    if (!openConnected(g) || deadCount() !== 1 || hasDiagonal(g)) { for (const [x, y] of pts) g[y][x] = '.'; continue; }
+                    placed++;
                 }
             }
-            result.push(cells);
         }
-        return result;
-    };
-    // 走廊两侧砌墙可能切出小口袋，按最近邻用最短直角折线接回主区（包括边框）
-    for (let guard = 0; guard < 20 && segments().length > 1; guard++) {
-        const segs = segments().sort((a, b) => b.length - a.length);
-        const main = segs[0];
-        let best = null, bestD = Infinity;
-        for (let i = 1; i < segs.length; i++) for (const a of main) for (const b of segs[i]) {
-            const d = Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-            if (d < bestD) { bestD = d; best = [a, b]; }
+        // ④ 禁九宫格
+        for (let pass = 0; pass < 24; pass++) {
+            let patch = null;
+            for (let y = 1; y < ROWS - 1 && !patch; y++) for (let x = 1; x < COLS - 1; x++) {
+                if (g[y][x] !== '.') continue;
+                let allOpen = true;
+                for (let dy = -1; dy <= 1 && allOpen; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    if (g[y + dy][x + dx] !== '.') { allOpen = false; break; }
+                }
+                if (allOpen) { patch = [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]; break; }
+            }
+            if (!patch) break;
+            let done = false;
+            for (const [px, py] of patch) {
+                if (corridorCore[px + ',' + py] || g[py][px] !== '.') continue;
+                g[py][px] = '#';
+                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) { done = true; break; }
+                g[py][px] = '.';
+            }
+            if (!done) break;
         }
-        if (!best) break;
-        let x = best[0][0], y = best[0][1];
-        while (x !== best[1][0]) { x += best[1][0] > x ? 1 : -1; g[y][x] = '.'; }
-        while (y !== best[1][1]) { y += best[1][1] > y ? 1 : -1; g[y][x] = '.'; }
-    }
-    const inCorridor = (x, y) => (y === corridorY || y === corridorY + 1) && x >= corridorX && x < corridorX + 10;
-    const connected = () => segments().length === 1;
-    // 连接完成后再按 2×2 补墙：每次只放“不破坏连通”的墙，保留双排长廊
-    for (let pass = 0; pass < 2; pass++) {
+        // ⑤ 温和打散 2×2 全空档（只压一轮，不破坏“恰好 1 死端”，保留双排长廊）
+        // 老泡儿要的是“别太多”不是“绝迹”：能塞就塞一块，塞不动就跳过，绝不强求。
         for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 2; x++) {
             if (g[y][x] !== '.' || g[y][x + 1] !== '.' || g[y + 1][x] !== '.' || g[y + 1][x + 1] !== '.') continue;
             const cand = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
             for (const [px, py] of cand) {
-                if (inCorridor(px, py) || px < 1 || px > COLS - 2 || py < 1 || py > ROWS - 2) continue;
+                if (corridorCore[px + ',' + py] || g[py][px] !== '.') continue;
                 g[py][px] = '#';
-                if (connected()) break;
+                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) break;
                 g[py][px] = '.';
             }
         }
+        // 评估候选
+        const rows = g.map((r) => r.join(''));
+        if (mazeMeetsSpec(g, targets)) {
+            best = { rows }; break;
+        }
+        // 打分：只记录最佳兜底（结构简单统计）
+        let score = 0;
+        const hist = {};
+        const sw = new Set();
+        for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+            if (g[y][x] !== '#' || sw.has(x + ',' + y)) continue;
+            const cs = [], qw = [[x, y]]; sw.add(x + ',' + y);
+            for (let wh = 0; wh < qw.length; wh++) {
+                const [cx, cy] = qw[wh]; cs.push([cx, cy]);
+                for (const [dx, dy] of WALL_DIRS) {
+                    const nx = cx + dx, ny = cy + dy;
+                    if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) continue;
+                    const k = nx + ',' + ny;
+                    if (!sw.has(k) && g[ny][nx] === '#') { sw.add(k); qw.push([nx, ny]); }
+                }
+            }
+            const st = new Set(cs.map((c) => c[0] + ',' + c[1]));
+            let t = 0;
+            for (const [cx, cy] of cs) {
+                const nb = WALL_DIRS.map(([dx, dy]) => st.has((cx + dx) + ',' + (cy + dy)));
+                const n = nb.filter(Boolean).length;
+                if (n === 2 && (nb[0] || nb[1]) && (nb[2] || nb[3])) t++;
+                else if (n >= 3) t++;
+            }
+            hist[t] = (hist[t] || 0) + 1;
+        }
+        score = -(Math.max(0, 1 - (hist[4] || 0)) +
+            Math.max(0, targets[3][0] - (hist[3] || 0)) + Math.max(0, (hist[3] || 0) - targets[3][1]) +
+            Math.max(0, targets[2][0] - (hist[2] || 0)) + Math.max(0, (hist[2] || 0) - targets[2][1]) +
+            Math.max(0, targets[1][0] - (hist[1] || 0)) + Math.max(0, (hist[1] || 0) - targets[1][1]) +
+            Math.abs(deadCount() - 1));
+        if (best === null || score > bestScore) { bestScore = score; best = { rows }; }
     }
-    const rows = g.map((r) => r.join(''));
-    // 玩家出生：屏幕中央格；若被墙占，就在附近找开放格
+    const rows = best.rows;
+    // 玩家出生：永远取屏幕中央格（地图 13×17 -> 中心 (6,8)）；
+    // 若中心格不合格，只在中心附近由近到远找开放且出口≥2 的格，绝不随机甩到角落。
     const isOpenAt = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.';
     const exits2 = ([x, y]) => WALL_DIRS.filter(([dx, dy]) => isOpenAt(x + dx, y + dy)).length;
-    let player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)];
+    let player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)]; // (6,8) 屏幕正中
     if (!isOpenAt(player[0], player[1]) || exits2(player) < 2) {
         const cx = player[0], cy = player[1];
         let found = null, bestD = Infinity;
@@ -3615,6 +3713,7 @@ function generateMaze(seed) {
         }
         if (found) player = found;
     }
+    // 四角边框出生点：每个角沿两条边各取 5 格范围，作为一组；NPC 从随机角组里抽格
     const enemySpawns = [];
     const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
     const onBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
@@ -3628,7 +3727,13 @@ function generateMaze(seed) {
         if (!band.length) band.push([cx, cy]);
         enemySpawns.push(band);
     }
-    return { id: 'maze-' + seedPos.toString(36), name: t('mazeName', seedPos % 97), rows, playerSpawn: player, enemySpawns };
+    return {
+        id: 'maze-' + seedPos.toString(36),
+        name: t('mazeName', seedPos % 97),
+        rows: rows,
+        playerSpawn: player,
+        enemySpawns,
+    };
 }
 
 /** 第5关固定棋盘格地图（老泡儿设计）：
