@@ -4020,14 +4020,20 @@ class Game {
         if (this.phase !== 'playing' || inField >= 2)
             return;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
-        // 从第一节（头）发射，出膛点在头格下沿稍往上一点：b.y=head.y+0.35 渲染在 (head.y+0.85)*CELL，
-        // 比正下沿(head.y+0.5)上抬约 3.6px，还在头格下半部。别从第二节发射——
-        // 蛇一转弯第二节会横向偏出头一格，子弹从脖子旁边冒出来，看着像拐了 90 度。
+        // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
+        // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
+        //   头冲上 → 下沿 y+0.35；冲下 → 上沿 y-0.35；冲右 → 左沿 x-0.35；冲左 → 右沿 x+0.35。
+        // 这样子弹顺着身子方向从脖子后面吐出来，不会横跨脑袋从侧面冒出（90 度转角错觉）。
         const head = this.player.cells[0];
         const dir = this.player.dir;
+        let sx = head.x, sy = head.y;
+        if (dir.x > 0) sx = head.x - 0.35;
+        else if (dir.x < 0) sx = head.x + 0.35;
+        else if (dir.y > 0) sy = head.y - 0.35;
+        else sy = head.y + 0.35;
         this.bullets.push({
             id: ++this.bulletSeq,
-            x: head.x, y: head.y + 0.35,
+            x: sx, y: sy,
             dir, owner: 'player', life: 1.6,
         });
     }
