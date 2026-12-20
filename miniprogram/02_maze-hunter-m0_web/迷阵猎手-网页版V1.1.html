@@ -4294,14 +4294,19 @@ class Game {
      */
     static bulletHitsWall(maze, x, y) {
         const r = 3.5 / CELL;
-        const gx = Math.floor(x), gy = Math.floor(y);
+        // b.x/b.y 是格索引：渲染画在 (x+0.5)*CELL；墙砖 g 画在 [g*CELL+1,(g+1)*CELL-1]。
+        // 所以判定时必须把子弹圆心换算到同一像素坐标系：px = x+0.5（格宽单位）。
+        const px = x + 0.5, py = y + 0.5;
+        const gx = Math.floor(px), gy = Math.floor(py);
         for (let wy = gy - 1; wy <= gy + 1; wy++) {
             for (let wx = gx - 1; wx <= gx + 1; wx++) {
+                // 越界格没有墙砖（maze.isWall 对越界返回 true 是给蛇移动撞边界用的，别在这当墙砖）
+                if (wx < 0 || wy < 0 || wx >= maze.cols || wy >= maze.rows) continue;
                 if (!maze.isWall(wx, wy)) continue;
                 const minX = wx + 1 / CELL, maxX = wx + 1 - 1 / CELL;
                 const minY = wy + 1 / CELL, maxY = wy + 1 - 1 / CELL;
-                const dx = x < minX ? minX - x : (x > maxX ? x - maxX : 0);
-                const dy = y < minY ? minY - y : (y > maxY ? y - maxY : 0);
+                const dx = px < minX ? minX - px : (px > maxX ? px - maxX : 0);
+                const dy = py < minY ? minY - py : (py > maxY ? py - maxY : 0);
                 if (dx * dx + dy * dy <= r * r) return true;
             }
         }
