@@ -4283,24 +4283,38 @@ class Game {
         return { rootX: rootX, rootY: rootY, tipX: tipX, tipY: tipY };
     }
     /**
-     * 子弹撞墙：借鉴 DeepSeek 版的「最近格中心」判定，跟玩家看到的墙砖边界严丝合缝。
-     * 墙砖占满整格（绘制只内缩 1px 描边，视觉边界≈格边界），子弹圆心进入墙格外半区
-     * （到墙格中心距离 ≤0.5 格，等价于四舍五入落进墙格）就算撞——
-     * 既不会隔空吞弹（没到墙格边界不判），也不会穿进墙里才消失（一进墙格半区就判）。
-     * 沿子弹本帧位移线段细分采样，快弹也不跳墙。
+     * 子弹撞墙：按玩家眼睛看到的「墙砖实体矩形」判圆形弹身是否真的压上去。
+     * 坐标口径：地图格 g 的墙砖画在像素 [g*CELL+1, (g+1)*CELL-1]，子弹画在 (x+0.5)*CELL、
+     * 半径 3.5px。折算成格坐标：墙砖实体 x∈[g+1/CELL, g+1-1/CELL]，子弹半径 3.5/CELL 格。
+     * 只有「圆心到墙砖实体矩形的距离 ≤ 子弹半径」才算撞：
+     *   - 贴着墙砖边飞、弹身还没压上去 → 不撞（这才是真的没碰墙）；
+     *   - 弹身刚压到墙砖实体 → 立刻撞（不会穿进墙里才消失）。
+     * 注意：不能用 Math.round 判整格——本作格中心在 x+0.5，round(x)=g 会把空格 g-1 的右半区
+     * 误判成墙格 g，等于把墙向左扩了半格，远处擦墙飞的子弹全被空气墙吞掉。
      */
     static bulletHitsWall(maze, x, y) {
-        const wx = Math.round(x), wy = Math.round(y);
-        return maze.isWall(wx, wy);
+        const r = 3.5 / CELL;
+        const gx = Math.floor(x), gy = Math.floor(y);
+        for (let wy = gy - 1; wy <= gy + 1; wy++) {
+            for (let wx = gx - 1; wx <= gx + 1; wx++) {
+                if (!maze.isWall(wx, wy)) continue;
+                const minX = wx + 1 / CELL, maxX = wx + 1 - 1 / CELL;
+                const minY = wy + 1 / CELL, maxY = wy + 1 - 1 / CELL;
+                const dx = x < minX ? minX - x : (x > maxX ? x - maxX : 0);
+                const dy = y < minY ? minY - y : (y > maxY ? y - maxY : 0);
+                if (dx * dx + dy * dy <= r * r) return true;
+            }
+        }
+        return false;
     }
     /** 子弹本帧位移线段是否打中尾巴视觉：沿尾锥中轴取根/中/尖三点，
-     *  半径随锥形渐缩（根=子弹0.15+尾根半宽0.3≈0.42，尖≈子弹半径）。快弹走线段扫掠，不会穿透。 */
+     *  半径含子弹自身半径(≈0.15格)后略放宽，远处细尾也打得中（避免"快打到了却被墙吞"的观感）。 */
     static bulletHitsTail(x0, y0, x1, y1, c) {
         const axis = Game.tailAxis(c);
         if (!axis) return false;
-        if (Game.segDist2(axis.rootX, axis.rootY, x0, y0, x1, y1) < 0.42 * 0.42) return true;
-        if (Game.segDist2((axis.rootX + axis.tipX) * 0.5, (axis.rootY + axis.tipY) * 0.5, x0, y0, x1, y1) < 0.3 * 0.3) return true;
-        if (Game.segDist2(axis.tipX, axis.tipY, x0, y0, x1, y1) < 0.18 * 0.18) return true;
+        if (Game.segDist2(axis.rootX, axis.rootY, x0, y0, x1, y1) < 0.45 * 0.45) return true;
+        if (Game.segDist2((axis.rootX + axis.tipX) * 0.5, (axis.rootY + axis.tipY) * 0.5, x0, y0, x1, y1) < 0.36 * 0.36) return true;
+        if (Game.segDist2(axis.tipX, axis.tipY, x0, y0, x1, y1) < 0.26 * 0.26) return true;
         return false;
     }
     updateBullets(dt) {
@@ -4313,69 +4327,54 @@ class Game {
             b.x += b.dir.x * speed * dt;
             b.y += b.dir.y * speed * dt;
             b.life -= dt;
-            // 撞墙判定：按「玩家看到的墙砖实体 + 圆形子弹弹身」判相交，沿本帧位移线段细分采样。
-            // floor/round 判整格都对不上画面：floor 会穿进墙里才消失，round 会隔空吞弹。
-            // 这里用墙砖内缩 1px 的矩形和子弹半径 3.5px 做圆-矩形距离判定，贴墙掠飞不再被空气墙吞。
-            let hitWall = false;
-            if (b.life > 0) {
-                const segLen = Math.hypot(b.x - prevX, b.y - prevY);
-                const samples = Math.max(1, Math.ceil(segLen / 0.18)); // 采样步长小于子弹半径，快弹也不漏墙
-                for (let s = 0; s <= samples; s++) {
-                    const u = s / samples;
-                    if (Game.bulletHitsWall(this.maze, prevX + (b.x - prevX) * u, prevY + (b.y - prevY) * u)) {
-                        hitWall = true;
-                        break;
-                    }
+
+            // 【核心】沿本帧位移线段按时间顺序找「最早碰撞」：尾巴命中 vs 撞墙，谁先发生判谁。
+            // 只允许子弹飞到首次碰撞点，绝不穿墙；同时擦着尾巴飞时不会被墙抢先吞掉（空气墙根因）。
+            // 尾巴判定用整段线段扫掠（防快弹穿透），墙判定按真实墙砖实体圆-矩形相交，采样步长远小于子弹半径。
+            const segLen = Math.hypot(b.x - prevX, b.y - prevY);
+            const samples = Math.max(1, Math.ceil(segLen / 0.12));
+            let hitU = -1, hitType = '';
+            for (let s = 0; s <= samples; s++) {
+                const u = s / samples;
+                const sx = prevX + (b.x - prevX) * u;
+                const sy = prevY + (b.y - prevY) * u;
+                // 尾巴命中：用「从起点到当前采样点」的子段扫掠，保证擦边也能抓到
+                if (b.owner === 'player') {
+                    const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, e));
+                    if (victim) { hitU = u; hitType = 'tail'; break; }
+                } else if (this.player.alive && Game.bulletHitsTail(prevX, prevY, sx, sy, this.player)) {
+                    hitU = u; hitType = 'tail'; break;
                 }
+                if (Game.bulletHitsWall(this.maze, sx, sy)) { hitU = u; hitType = 'wall'; break; }
             }
+            // 命中点回写到子弹位置（特效/浮字落在真实碰撞处，不是飞过头的终点）
+            if (hitU >= 0) {
+                b.x = prevX + (b.x - prevX) * hitU;
+                b.y = prevY + (b.y - prevY) * hitU;
+            }
+
             // 飞出地图边界：静默回收，不炸火花（避免边界“空气墙”观感）
             if (b.x < -0.5 || b.y < -0.5 || b.x > this.maze.cols - 0.5 || b.y > this.maze.rows - 0.5) {
                 this.bullets.splice(i, 1);
                 continue;
             }
-            if (b.life <= 0 || hitWall) {
+            if (b.life <= 0 || hitType === 'wall') {
                 this.burst(b.x, b.y, '#9de8ff', 4);
                 this.bullets.splice(i, 1);
                 continue;
             }
-            // 子弹对消：同格才消。按真实坐标.round 判定，不用 floor 提前进位（避免隔空对消）。
-            const cancelX = Math.round(b.x);
-            const cancelY = Math.round(b.y);
-            let cancelled = false;
-            for (const bb of this.bullets) {
-                if (bb === b) continue;
-                if (Math.round(bb.x) !== cancelX || Math.round(bb.y) !== cancelY) continue;
-                const bi = this.bullets.indexOf(bb);
-                if (bi > -1) this.bullets.splice(bi, 1);
-                cancelled = true;
-                break;
-            }
-            if (cancelled) {
-                this.burst(b.x, b.y, '#ffffff', 6);
-                const bi2 = this.bullets.indexOf(b);
-                if (bi2 > -1) this.bullets.splice(bi2, 1);
-                continue;
-            }
-            // 子弹只认尾巴：打的是画面上插值出来的尾巴（尾根→锥尖），不是整数格——
-            // 格子判定会在 NPC 快走时留残影、隔空吞弹，这套不给它留空子。
-            if (b.owner === 'player') {
-                const victim = this.enemies.find((e) => {
-                    if (!e.alive || e.warning > 0) return false;
-                    return Game.bulletHitsTail(prevX, prevY, b.x, b.y, e);
-                });
-                if (victim) {
-                    this.shrink(victim, TUNING.hitShrink);
-                    this.tailBurst(b.x, b.y, victim.color);
-                    (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim);
-                    this.bullets.splice(i, 1);
-                }
-            }
-            else {
-                const p = this.player;
-                const tailHit = p.alive && Game.bulletHitsTail(prevX, prevY, b.x, b.y, p);
-                if (tailHit) {
+            // 尾巴命中结算（hitType === 'tail'）：玩家打 NPC 或 NPC 打玩家
+            if (hitType === 'tail') {
+                if (b.owner === 'player') {
+                    const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, b.x, b.y, e));
+                    if (victim) {
+                        this.shrink(victim, TUNING.hitShrink);
+                        this.tailBurst(b.x, b.y, victim.color);
+                        (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim);
+                    }
+                } else {
+                    const p = this.player;
                     this.tailBurst(b.x, b.y, '#ff8a5c');
-                    this.bullets.splice(i, 1);
                     p.invincible = 0.5;
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
@@ -4404,6 +4403,26 @@ class Game {
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
                     }
                 }
+                this.bullets.splice(i, 1);
+                continue;
+            }
+            // 子弹对消：同格才消。按真实坐标.round 判定，不用 floor 提前进位（避免隔空对消）。
+            const cancelX = Math.round(b.x);
+            const cancelY = Math.round(b.y);
+            let cancelled = false;
+            for (const bb of this.bullets) {
+                if (bb === b) continue;
+                if (Math.round(bb.x) !== cancelX || Math.round(bb.y) !== cancelY) continue;
+                const bi = this.bullets.indexOf(bb);
+                if (bi > -1) this.bullets.splice(bi, 1);
+                cancelled = true;
+                break;
+            }
+            if (cancelled) {
+                this.burst(b.x, b.y, '#ffffff', 6);
+                const bi2 = this.bullets.indexOf(b);
+                if (bi2 > -1) this.bullets.splice(bi2, 1);
+                continue;
             }
         }
     }
