@@ -4282,6 +4282,17 @@ class Game {
         }
         return { rootX: rootX, rootY: rootY, tipX: tipX, tipY: tipY };
     }
+    /**
+     * 子弹撞墙：借鉴 DeepSeek 版的「最近格中心」判定，跟玩家看到的墙砖边界严丝合缝。
+     * 墙砖占满整格（绘制只内缩 1px 描边，视觉边界≈格边界），子弹圆心进入墙格外半区
+     * （到墙格中心距离 ≤0.5 格，等价于四舍五入落进墙格）就算撞——
+     * 既不会隔空吞弹（没到墙格边界不判），也不会穿进墙里才消失（一进墙格半区就判）。
+     * 沿子弹本帧位移线段细分采样，快弹也不跳墙。
+     */
+    static bulletHitsWall(maze, x, y) {
+        const wx = Math.round(x), wy = Math.round(y);
+        return maze.isWall(wx, wy);
+    }
     /** 子弹本帧位移线段是否打中尾巴视觉：沿尾锥中轴取根/中/尖三点，
      *  半径随锥形渐缩（根=子弹0.15+尾根半宽0.3≈0.42，尖≈子弹半径）。快弹走线段扫掠，不会穿透。 */
     static bulletHitsTail(x0, y0, x1, y1, c) {
@@ -4302,20 +4313,16 @@ class Game {
             b.x += b.dir.x * speed * dt;
             b.y += b.dir.y * speed * dt;
             b.life -= dt;
-            // 撞墙判定：子弹线段细分采样，采样点圆心真正落进墙格才算撞。
-            // 旧 round 判定会在子弹圆心离墙格还有 0.5 格时提前判成“已进墙”打没——
-            // 追尾时子弹贴墙掠飞，全被空气墙吞掉。floor 采样只有圆心真的进墙才消失，
-            // 贴边掠过、擦墙角的子弹不再凭空消失。
+            // 撞墙判定：按「玩家看到的墙砖实体 + 圆形子弹弹身」判相交，沿本帧位移线段细分采样。
+            // floor/round 判整格都对不上画面：floor 会穿进墙里才消失，round 会隔空吞弹。
+            // 这里用墙砖内缩 1px 的矩形和子弹半径 3.5px 做圆-矩形距离判定，贴墙掠飞不再被空气墙吞。
             let hitWall = false;
             if (b.life > 0) {
-                const segLen = Math.max(Math.abs(b.x - prevX), Math.abs(b.y - prevY));
-                const samples = Math.max(1, Math.ceil(segLen * 4)); // 每 0.25 格采样一次，快弹也不跳格
-                for (let s = 1; s <= samples; s++) {
-                    const sx = prevX + (b.x - prevX) * s / samples;
-                    const sy = prevY + (b.y - prevY) * s / samples;
-                    const gx = Math.floor(sx);
-                    const gy = Math.floor(sy);
-                    if (gx >= 0 && gy >= 0 && gx < this.maze.cols && gy < this.maze.rows && this.maze.isWall(gx, gy)) {
+                const segLen = Math.hypot(b.x - prevX, b.y - prevY);
+                const samples = Math.max(1, Math.ceil(segLen / 0.18)); // 采样步长小于子弹半径，快弹也不漏墙
+                for (let s = 0; s <= samples; s++) {
+                    const u = s / samples;
+                    if (Game.bulletHitsWall(this.maze, prevX + (b.x - prevX) * u, prevY + (b.y - prevY) * u)) {
                         hitWall = true;
                         break;
                     }
@@ -4372,23 +4379,23 @@ class Game {
                     p.invincible = 0.5;
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
-                        // 优先扣奖励头命：用头命复活只有 1 节（最快）；头命用完才扣普通命满血复活
-                        if (this.headLives > 0) {
-                            this.headLives -= 1;
-                            this.respawnPlayer(1);
-                        } else {
-                            this.lives -= 1;
-                            this.respawnPlayer(TUNING.initialLength);
-                        }
-                        const remainLives = this.lives + this.headLives;
-                        if (remainLives > 0) {
-                            if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
-                        } else {
+                        // 先判还有没有命可扣，没命直接结束；有命才扣并复活（别扣完才发现没命）
+                        if (this.headLives <= 0 && this.lives <= 0) {
                             p.alive = false;
                             this.phase = 'dead';
                             this.cause = t('deathFire');
                             this.deathCause = '敌方炮火';
                             (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
+                        } else {
+                            if (this.headLives > 0) {
+                                this.headLives -= 1;
+                                this.respawnPlayer(1);
+                            } else {
+                                this.lives -= 1;
+                                this.respawnPlayer(TUNING.initialLength);
+                            }
+                            const remainLives = this.lives + this.headLives;
+                            if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
                         }
                     }
                     else {
@@ -4581,23 +4588,23 @@ class Game {
             else {
                 this.explodeCreature(this.player);
                 this.burst(playerHead.x, playerHead.y, this.player.color, 20);
-                // 优先扣奖励头命：用头命复活只有 1 节（最快）；头命用完才扣普通命满血复活
-                if (this.headLives > 0) {
-                    this.headLives -= 1;
-                    this.respawnPlayer(1);
-                } else {
-                    this.lives -= 1;
-                    this.respawnPlayer(TUNING.initialLength);
-                }
-                const remainLives = this.lives + this.headLives;
-                if (remainLives > 0) {
-                    this.player.invincible = 2.0;
-                    if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
-                } else {
+                // 先判还有没有命可扣，没命直接结束；有命才扣并复活
+                if (this.headLives <= 0 && this.lives <= 0) {
                     this.phase = 'dead';
                     this.cause = t('deathEaten', e.label);
                     this.deathCause = e.label;
                     (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
+                } else {
+                    if (this.headLives > 0) {
+                        this.headLives -= 1;
+                        this.respawnPlayer(1);
+                    } else {
+                        this.lives -= 1;
+                        this.respawnPlayer(TUNING.initialLength);
+                    }
+                    this.player.invincible = 2.0;
+                    const remainLives = this.lives + this.headLives;
+                    if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives);
                 }
                 return;
             }
@@ -4730,11 +4737,18 @@ function createWechatSurface(wx) {
     const startHandlers = [];
     const moveHandlers = [];
     const endHandlers = [];
+    const pointerDownHandlers = [];
+    const tapHandlers = [];
     const visibilityHandlers = [];
     wx.onTouchStart((e) => {
-        for (const t of e.touches)
+        for (const t of e.touches) {
+            // 按钮/结算页点击先走 tap 回调（handleTap 在 boot 里注册），命中就别再当摇杆滑动处理
+            let tapped = false;
+            for (const h of tapHandlers) if (h(t.clientX, t.clientY)) tapped = true;
+            if (tapped) continue;
             for (const h of startHandlers)
                 h(t.identifier, t.clientX, t.clientY);
+        }
     });
     wx.onTouchMove((e) => {
         for (const t of e.touches)
@@ -4759,9 +4773,10 @@ function createWechatSurface(wx) {
         onTouchStart(h) { startHandlers.push(h); },
         onTouchMove(h) { moveHandlers.push(h); },
         onTouchEnd(h) { endHandlers.push(h); },
+        onTouchTap(h) { tapHandlers.push(h); },
         onKeyDown() { },
         onKeyUp() { },
-        onPointerDown() { },
+        onPointerDown(h) { pointerDownHandlers.push(h); },
         onVisibilityChange(h) { visibilityHandlers.push(h); },
         requestFrame(cb) { globalThis.requestAnimationFrame(cb); },
     };
@@ -4774,6 +4789,7 @@ function createBrowserSurface() {
     const moveHandlers = [];
     const endHandlers = [];
     const downHandlers = [];
+    const tapHandlers = [];
     const keyDownHandlers = [];
     const keyUpHandlers = [];
     const visibilityHandlers = [];
@@ -4786,8 +4802,15 @@ function createBrowserSurface() {
         lastTouchMs = Date.now();
         const rect = canvas.getBoundingClientRect();
         for (const t of Array.from(e.changedTouches)) {
+            const x = scale(t.clientX, rect.left, canvas.width, rect.width);
+            const y = scale(t.clientY, rect.top, canvas.height, rect.height);
+            // 按钮/结算页点击必须在 touchstart 当下分发：合成 mousedown 会被下面的 500ms 屏蔽掉，
+            // 若只靠 pointer，结算页「下一关」第一下必然没反应、等屏蔽期过了才生效。
+            let tapped = false;
+            for (const h of tapHandlers) if (h(x, y)) tapped = true;
+            if (tapped) continue;
             for (const h of startHandlers)
-                h(t.identifier, scale(t.clientX, rect.left, canvas.width, rect.width), scale(t.clientY, rect.top, canvas.height, rect.height));
+                h(t.identifier, x, y);
         }
     }, { passive: false });
     canvas.addEventListener('touchmove', (e) => {
@@ -4834,6 +4857,7 @@ function createBrowserSurface() {
         onTouchStart(h) { startHandlers.push(h); },
         onTouchMove(h) { moveHandlers.push(h); },
         onTouchEnd(h) { endHandlers.push(h); },
+        onTouchTap(h) { tapHandlers.push(h); },
         onKeyDown(h) { keyDownHandlers.push(h); },
         onKeyUp(h) { keyUpHandlers.push(h); },
         onPointerDown(h) { downHandlers.push(h); },
@@ -5380,9 +5404,11 @@ function boot() {
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
     const startLevel = (level) => {
-        // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）
-        const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 1 ? app.game.lives : null;
-        const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 1 ? app.game.headLives : null;
+        // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）。
+        // 注意：普通命允许带 0（只剩头命），所以必须用 !== null 判断，不能用 truthy 把 0 漏掉。
+        const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 0 ? app.game.lives : null;
+        const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 0 ? app.game.headLives : null;
+        const carryHeadShots = app.game && app.game.phase === 'victory' && app.game.headShots >= 0 ? app.game.headShots : null;
         const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level);
@@ -5390,8 +5416,10 @@ function boot() {
             ? buildLevel5Maze()
             : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
-        if (carryLives) app.game.lives = carryLives;
-        if (carryHeadLives) app.game.headLives = carryHeadLives;
+        if (carryLives !== null) app.game.lives = carryLives;
+        if (carryHeadLives !== null) app.game.headLives = carryHeadLives;
+        // 爆头计数跨关累计：否则下一关 headShots 从 0 开始，而发奖门槛已涨到 4/6…，再也不会奖励头命
+        if (carryHeadShots !== null) app.game.headShots = carryHeadShots;
         if (carryLength && carryLength !== app.game.player.cells.length) {
             // 带尾巴长度过关：在出生格把重排到 carryLength 节（trail 同步补齐）
             const p = app.game.player;
@@ -5513,6 +5541,8 @@ function boot() {
         }
         return false;
     };
+    // touchstart 当下就分发按钮/结算页点击（surface 内部持有该回调），不等被屏蔽的合成 mousedown
+    surface.onTouchTap(handleTap);
     surface.onPointerDown((x, y) => {
         sfx.unlock();
         handleTap(x, y);
