@@ -3858,7 +3858,7 @@ class Game {
         this.particles = [];
         this.rings = []; // 断尾冲击光圈
         this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
-        this.corpses = []; // 头头对撞失败方尸体：彩色→灰→浅灰→透明，2 秒后消失
+        this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失
         this.phase = 'playing';
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.elapsed = 0;
@@ -4657,7 +4657,7 @@ class Game {
             // 得分：对撞拿不到高分——玩家与 NPC 同长（8 节）时最低，长度差越大略高但仍低于爆头。
             if (this.player.cells.length >= e.cells.length) {
                 const ramDiff = this.player.cells.length - e.cells.length; // 先算长度差（e.cells 随后清空）
-                this.makeCorpse(e); // 留尸体：彩色→灰→浅灰→透明，2 秒渐隐
+                this.makeCorpse(e); // 留尸体：原色→深灰→透明，2 秒渐隐
                 this.explodeCreature(e);
                 e.alive = false;
                 e.cells = [];
@@ -4717,7 +4717,7 @@ class Game {
     debugSpawnFruitAt(x, y) {
         this.fruits.push({ x, y, kind: 0, born: this.elapsed });
     }
-    /** 头头对撞失败方：留一具「尸体」快照，2 秒内彩色→灰→浅灰→透明再消失（身体不瞬间消失）。 */
+    /** 头头对撞失败方：留一具「尸体」快照，2 秒内原色→深灰→透明再消失（身体不瞬间消失，也不变白）。 */
     makeCorpse(c) {
         if (!c || !c.cells || !c.cells.length) return;
         this.corpses.push({
@@ -5132,22 +5132,20 @@ function hexRgb(hex) {
 function rgbStr(c, alpha) {
     return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + alpha + ')';
 }
-/** 尸体 2 秒渐隐：0~0.5s 彩色→灰，0.5~1.2s 灰→浅灰，1.2~2.0s 浅灰→透明。 */
+/** 尸体 2 秒渐隐：0~0.5s 原色不灰；0.5~1.2s 原色→深灰（原色×0.35 变暗，不灰不白）；1.2~2.0s 深灰→透明，不再变白。 */
 function corpseColor(hex, age) {
     const src = hexRgb(hex);
-    const gray = Math.round(0.299 * src[0] + 0.587 * src[1] + 0.114 * src[2]); // 亮度加权灰
     let col, alpha;
     if (age < 0.5) {
-        const k = age / 0.5; // 彩色 → 灰
-        col = [src[0] + (gray - src[0]) * k, src[1] + (gray - src[1]) * k, src[2] + (gray - src[2]) * k];
+        col = src;
         alpha = 1;
     } else if (age < 1.2) {
-        const k = (age - 0.5) / 0.7; // 灰 → 浅灰（亮度抬到 200）
-        col = [gray + (200 - gray) * k, gray + (200 - gray) * k, gray + (200 - gray) * k];
+        // 原色变暗成深灰：每通道 ×0.35，红色变暗红、白色变中灰，不是按亮度转白
+        col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35];
         alpha = 1;
     } else {
-        const k = Math.min(1, (age - 1.2) / 0.8); // 浅灰 → 透明
-        col = [200, 200, 200];
+        const k = Math.min(1, (age - 1.2) / 0.8); // 深灰 → 透明
+        col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35];
         alpha = 1 - k;
     }
     return { color: rgbStr(col, 1), alpha: alpha };
