@@ -3126,7 +3126,7 @@ const I18N = {
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
-        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…',
+        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', victoryDelay: '全清倒计时 {0}s',
         lifeBonus: '★ 得分奖励：+1 命！',
         enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
         mazeName: '随机迷巢 {0}',
@@ -3148,7 +3148,7 @@ const I18N = {
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
-        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…',
+        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', victoryDelay: 'Victory countdown {0}s',
         lifeBonus: '★ Score bonus: +1 Life!',
         enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
         mazeName: 'Random Maze {0}',
@@ -3756,6 +3756,7 @@ class Game {
         this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
         this.corpses = []; // 头头对撞失败方尸体：彩色→灰→浅灰→透明，2 秒后消失
         this.phase = 'playing';
+        this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
@@ -3959,9 +3960,28 @@ class Game {
     }
     update(dt) {
         var _a, _b;
-        if (this.phase !== 'playing')
+        if (this.phase !== 'playing' && this.phase !== 'victory_delay')
             return;
         dt = Math.min(dt, 0.05); // 后台切回时不让一帧跳过整局
+        // victory_delay 阶段：自由活动倒计时，玩家可吃果子，不再补 NPC，不能死
+        if (this.phase === 'victory_delay') {
+            this.victoryDelayTimer -= dt;
+            this.elapsed += dt;
+            this.player.invincible = Math.max(0, this.player.invincible - dt);
+            this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
+            this.updateFruits(dt);
+            this.updateParticles(dt);
+            this.updateFloatTexts(dt);
+            this.updateEnemyColors();
+            this.updateCorpses(dt);
+            // 吃果子在 updateFruits 里已处理（玩家分+1/长一节），无需重复。
+            if (this.victoryDelayTimer <= 0) {
+                this.phase = 'victory';
+                this.score += 300;
+                if (this.events && this.events.onVictory) this.events.onVictory();
+            }
+            return;
+        }
         this.elapsed += dt;
         this.player.invincible = Math.max(0, this.player.invincible - dt);
         // 预警倒计时 → 落地；落地后尾巴逐节跟进（头先入场）。
@@ -4023,9 +4043,9 @@ class Game {
         }
         // 第 3 条：杀满 10 个才赢；时间到算失败（超时未清场）。
         if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
-            this.phase = 'victory';
-            this.score += 300;
-            (_b = (_a = this.events).onVictory) === null || _b === void 0 ? void 0 : _b.call(_a);
+            this.phase = 'victory_delay';
+            this.victoryDelayTimer = 10;
+            (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
         }
     }
     advance(c, dt, speed) {
@@ -4514,6 +4534,7 @@ class Game {
     /** 长吃短、短撞长死；头部交错或玩家头撞进敌身即判定。 */
     resolveHeadCollisions() {
         var _a, _b, _c, _d;
+        if (this.phase === 'victory_delay') return; // 全清自由活动期不会撞死
         const playerHead = this.player.cells[0];
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
@@ -5239,7 +5260,7 @@ function drawTouchControls(ctx, app) {
     ctx.fill();
     // 中心按钮三态：开始 → 暂停 → 继续；结算后回到「开始」（点了开始=重开并开跑）
     const { x: px, y: py, r: pr } = PAUSE_BUTTON;
-    const over = app.game.phase !== 'playing';
+    const over = app.game.phase !== 'playing' && app.game.phase !== 'victory_delay';
     const label = over ? t('start') : !app.started ? t('start') : app.paused ? t('resume') : t('pause');
     const playState = over || !app.started || app.paused; // 青绿=可开跑/继续；暗色=运行中
     ctx.fillStyle = playState ? '#48e5c2' : '#173a4d';
@@ -5280,12 +5301,16 @@ function drawTouchControls(ctx, app) {
 const LANG_BUTTON = { x: 176, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
 function drawOverlay(ctx, app) {
     const { game } = app;
-    if (game.phase === 'playing')
-        return;
-    ctx.fillStyle = 'rgba(3,10,17,0.78)';
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    if (game.phase === 'playing') return;
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    // 全清后自由活动阶段：只画倒计时，不遮罩，玩家可继续吃果子
+    if (game.phase === 'victory_delay') {
+        const remain = Math.max(0, Math.ceil(game.victoryDelayTimer));
+        text(ctx, t('victoryDelay', remain), cx, cy, 18, '#8affdc', 'center', '700');
+        return;
+    }
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const win = game.phase === 'victory';
     ctx.fillStyle = 'rgba(9,28,39,0.94)';
     roundedRect(ctx, cx - 170, cy - 110, 340, 250, 18);
@@ -5564,6 +5589,7 @@ function boot() {
         hud.bannerTimer = 3;
     };
     const togglePause = () => {
+        if (app.game.phase === 'victory_delay') return; // 全清倒计时期间不响应重开/暂停，让玩家安心吃果子
         // 三态循环：开始 → 暂停 → 继续 →（结算后）开始
         if (app.game.phase !== 'playing') {
             // 结算页中间按钮：胜利=下一关；失败=重打本关
