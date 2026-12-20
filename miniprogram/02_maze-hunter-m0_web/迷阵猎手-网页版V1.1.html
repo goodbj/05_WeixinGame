@@ -4138,7 +4138,7 @@ class Game {
         // 第 3 条：杀满 10 个才赢；时间到算失败（超时未清场）。
         if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
             this.phase = 'victory_delay';
-            this.victoryDelayTimer = 10;
+            this.victoryDelayTimer = 5;
             (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
         }
     }
