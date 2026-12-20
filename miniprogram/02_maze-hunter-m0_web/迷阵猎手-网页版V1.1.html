@@ -5387,8 +5387,9 @@ function drawOverlay(ctx, app) {
     text(ctx, win ? t('victory') : t('defeat'), cx, cy - 76, 28, win ? '#8affdc' : '#ff8fa0', 'center', '700');
     const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc') : game.cause;
     text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
-    text(ctx, `${t('score')} ${game.score}  ·  ${t('kills')} ${game.kills}`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
-    if (game.score > 0 && game.score >= app.hud.best) {
+    const shownScore = (app.runScore || 0) + game.score;
+    text(ctx, `${t('score')} ${shownScore}  ·  ${t('kills')} ${game.kills}`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
+    if (shownScore > 0 && shownScore >= app.hud.best) {
         text(ctx, t('newRecord'), cx, cy + 12, 12, '#8affdc', 'center', '700');
     }
     else {
@@ -5530,7 +5531,8 @@ function boot() {
     let shake = 0;
     let resultSaved = false;
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
-    let totalScore = 0; // 跨关累计分（用于得分加命）
+    let totalScore = 0; // 跨轮累计分（历史保留，供兼容；得分加命与 HUD 显示改用 runScore）
+    let runScore = 0; // 本轮累计分：过关跨关累加、死亡重开清零（HUD 显示 runScore + 当前关 game.score）
     let totalHeadShots = 0; // 跨局累计子弹爆头数（用于头命奖励，不刷新页面也持续）
     let lifeGranted = 0; // 已发整命次数（每 200 分一条，按全局累计分判定）
     let headLifeGranted = 0; // 已发头命次数（每 3 次爆头一颗，按全局累计爆头判定）
@@ -5549,6 +5551,7 @@ function boot() {
         setLang: (lang) => { setLang(lang); hud.banner = t('startTip'); hud.bannerTimer = 4; }, // 切语言时重设 banner，避免中文提示残留到英文界面
         // 奖励计数器（读闭包变量，供 HUD 显示与自测验证；之前外部看不到，误以为没累加）
         get totalScore() { return totalScore; },
+        get runScore() { return runScore; },
         get totalHeadShots() { return totalHeadShots; },
         get lifeGranted() { return lifeGranted; },
         get headLifeGranted() { return headLifeGranted; },
@@ -5589,6 +5592,9 @@ function boot() {
         const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 0 ? app.game.headLives : null;
         const carryHeadShots = app.game && app.game.phase === 'victory' && app.game.headShots >= 0 ? app.game.headShots : null;
         const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
+        // 分数跨关累加：过关（victory）把当关分结算进 runScore；死亡重开（非 victory）清零重来
+        if (app.game && app.game.phase === 'victory') runScore += app.game.score;
+        else runScore = 0;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level, app.round);
         currentTemplate = app.level === LEVELS.length
@@ -5814,13 +5820,13 @@ function boot() {
         shake = Math.max(0, shake - dt * 26);
         app.shake = shake;
         hud.time = app.game.elapsed;
-        hud.score = app.game.score;
+        hud.score = runScore + app.game.score; // 分数跨关累加显示（本轮累计 + 当前关实时）
         hud.kills = app.game.kills;
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
-        // 得分加命：跨关累计分每满 200 分 +1 命（固定 200，不翻倍；上限 lifeCap），不刷新页面也持续
+        // 得分加命：本轮累计分每满 200 分 +1 命（固定 200，不翻倍；上限 lifeCap），跨关累加、重开清零
         if (app.game.phase === 'playing') {
-            const scoreNow = totalScore + app.game.score;
+            const scoreNow = runScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
                 if (app.game.lives < TUNING.lifeCap) {
                     app.game.lives += 1;
@@ -5844,9 +5850,10 @@ function boot() {
         // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）
         if (app.game.phase !== 'playing' && !resultSaved) {
             resultSaved = true;
-            totalScore += app.game.score; // 跨关累计分（得分加命用）
-            if (app.game.score > best) {
-                best = app.game.score;
+            const finalScore = runScore + app.game.score; // 本轮最终累计分
+            totalScore = finalScore; // 历史字段同步（不再逐关累加，避免重复）
+            if (finalScore > best) {
+                best = finalScore;
                 saveString('maze-hunter-best', String(best));
             }
             hud.best = best;
