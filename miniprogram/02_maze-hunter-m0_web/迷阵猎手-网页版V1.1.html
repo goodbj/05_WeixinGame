@@ -5145,43 +5145,9 @@ function drawHud(ctx, app) {
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
     text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
-    // 命图标：右侧分两行，整命和单头分开算、分开显示，不相加
-    // 第一行：整命（青色，满血复活，最多 lifeCap 个位置）
-    for (let i = 0; i < TUNING.lifeCap; i++) {
-        const hx = VIEW_W - 14 - i * 12;
-        const lit = i < game.lives;
-        ctx.fillStyle = lit ? '#8affdc' : 'rgba(138,255,220,0.16)';
-        ctx.beginPath();
-        ctx.arc(hx, 39, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        if (lit) {
-            ctx.fillStyle = '#eafff6';
-            ctx.beginPath();
-            ctx.arc(hx - 1.5, 37.5, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.arc(hx + 1.5, 37.5, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
-    // 第二行：单头奖励（金色，只有头，跑得最快，最多 lifeCap 个位置）
-    for (let i = 0; i < TUNING.lifeCap; i++) {
-        const hx = VIEW_W - 14 - i * 12;
-        const lit = i < game.headLives;
-        ctx.fillStyle = lit ? '#ffd45c' : 'rgba(255,212,92,0.16)';
-        ctx.beginPath();
-        ctx.arc(hx, 52, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        if (lit) {
-            ctx.fillStyle = '#eafff6';
-            ctx.beginPath();
-            ctx.arc(hx - 1.5, 50.5, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.arc(hx + 1.5, 50.5, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
+    // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
+    text(ctx, '命x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
+    text(ctx, '头x' + game.headLives, VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
     // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
     if (hud.bannerTimer > 0) {
         ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
