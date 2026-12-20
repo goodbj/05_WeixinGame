@@ -5695,6 +5695,12 @@ function boot() {
     const startLevelAsync = (level, usePrefetched) => {
         if (generating) return;
         const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;
+        // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图
+        if (cached) {
+            startLevel(level, cached); // startLevel 里会把 nextTemplateCache 清掉
+            return;
+        }
+        // 无缓存（或重开/换关）：兜底走异步生成，先画“生成中”提示，别让玩家以为死机
         generating = true;
         app.generating = true;
         hud.banner = t('generating');
