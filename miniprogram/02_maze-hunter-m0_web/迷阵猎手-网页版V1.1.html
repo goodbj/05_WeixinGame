@@ -3112,7 +3112,7 @@
 /* ==== i18n.js ==== */
 const I18N = {
     zh: {
-        title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', kills: '击败', goal: '目标', best: '最佳',
+        title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点击 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
         paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',
@@ -3134,7 +3134,7 @@ const I18N = {
         tip: '手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P',
     },
     en: {
-        title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'Lives', kills: 'Kills', goal: 'Goal', best: 'Best',
+        title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'Lives', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
         paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
@@ -3235,11 +3235,21 @@ const LEVELS = [
     { speedScale: 1.8, chaseRange: 16, chaseChance: 1 / 1.6, chaseDurationMin: 18, chaseDurationMax: 34, enemyFireMin: 0.35, enemyFireMax: 0.7, tailChaseInterval: 3, tailChaseDuration: 48,
       palette: { bg: '#2a0e18', grid: 'rgba(255,90,130,0.07)', border: 'rgba(255,90,130,0.08)', stroke: 'rgba(255,90,130,0.7)', stroke2: 'rgba(255,90,130,0.25)', wall: [72, 22, 38], wallPulse: [32, 8, 16], wallTop: '255,130,165' } },
 ];
-/** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值。 */
-function applyLevel(level) {
+/** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值，最后按轮数倍率整体加压（1-1=1.0，5-1=1.5）。 */
+function applyLevel(level, round) {
     Object.assign(TUNING, TUNING_DEFAULTS);
     const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))];
     Object.assign(TUNING, cfg);
+    // 轮数倍率：1-1 为基准 1.0，5-1 = 1.5（整体难度提高 50%）。每轮 +12.5%（(round-1)*0.125）。
+    const r = Math.max(1, Math.min(5, round || 1));
+    const mul = 1 + (r - 1) * 0.125;
+    TUNING.roundMul = mul;
+    TUNING.speedScale *= mul;                       // 速度整体 ×倍率
+    TUNING.chaseRange = Math.round(TUNING.chaseRange * mul); // 追人视野
+    TUNING.chaseChance = Math.min(1, TUNING.chaseChance * mul); // 追人概率（封顶 1）
+    TUNING.chaseDurationMin *= mul; TUNING.chaseDurationMax *= mul; // 追人时长
+    TUNING.enemyFireMin /= mul; TUNING.enemyFireMax /= mul;   // 开火间隔 ÷倍率（更频繁）
+    TUNING.tailChaseInterval /= mul; TUNING.tailChaseDuration *= mul; // 追尾更频繁更久
     return cfg;
 }
 const CELL = 24; // 逻辑格边长（像素）
@@ -4403,6 +4413,7 @@ class Game {
                         } else {
                             if (this.headLives > 0) {
                                 this.headLives -= 1;
+                                if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
                                 this.respawnPlayer(1);
                             } else {
                                 this.lives -= 1;
@@ -4637,6 +4648,7 @@ class Game {
                 } else {
                     if (this.headLives > 0) {
                         this.headLives -= 1;
+                        if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
                         this.respawnPlayer(1);
                     } else {
                         this.lives -= 1;
@@ -5273,14 +5285,17 @@ function drawHud(ctx, app) {
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
     text(ctx, '命x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
-    text(ctx, '头x' + game.headLives, VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
+    text(ctx, '头x' + (app.bankedHeadLives || 0), VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
     // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
     if (hud.bannerTimer > 0) {
         ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
-        text(ctx, hud.banner, VIEW_W / 2, 57, 11, '#ffe9a8', 'center', '700');
+        // 长提示截断，避免溢出 HUD 压住第二行「命xN/头xN」（老泡儿反馈头命显示被盖）
+        const bannerText = hud.banner.length > 20 ? hud.banner.slice(0, 19) + '…' : hud.banner;
+        text(ctx, bannerText, VIEW_W / 2, 57, 10, '#ffe9a8', 'center', '700');
         ctx.globalAlpha = 1;
     } else {
-        text(ctx, `${t('kills')} ${hud.kills} · ${t('goal')} ${TUNING.killsToWin} · ${t('best')} ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
+        const headshotCount = app.totalHeadShots || 0; // 爆头累计计数（跨局），奖励了要看得见
+        text(ctx, `${t('kills')} ${hud.kills} · ${t('goal')} ${TUNING.killsToWin} · ${t('headshots')} ${headshotCount} · ${t('best')} ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
     }
 }
 function drawTouchControls(ctx, app) {
@@ -5519,6 +5534,7 @@ function boot() {
     let totalHeadShots = 0; // 跨局累计子弹爆头数（用于头命奖励，不刷新页面也持续）
     let lifeGranted = 0; // 已发整命次数（每 200 分一条，按全局累计分判定）
     let headLifeGranted = 0; // 已发头命次数（每 3 次爆头一颗，按全局累计爆头判定）
+    let bankedHeadLives = 0; // 当前持有的头命库存（跨局持久！重开不清零，修「后台发了2颗显示头x1」的 bug）
     let nextLifeAt = TUNING.extraLifeScore; // 下一次得分加命阈值：固定每 200 分
     let nextHeadLifeAt = TUNING.killLifeEvery; // 下一次头命阈值：固定每 3 次爆头
     const hud = {
@@ -5531,6 +5547,13 @@ function boot() {
         game: null, hud, control, surface, level: 1, round: 1,
         paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         setLang: (lang) => setLang(lang),
+        // 奖励计数器（读闭包变量，供 HUD 显示与自测验证；之前外部看不到，误以为没累加）
+        get totalScore() { return totalScore; },
+        get totalHeadShots() { return totalHeadShots; },
+        get lifeGranted() { return lifeGranted; },
+        get headLifeGranted() { return headLifeGranted; },
+        get bankedHeadLives() { return bankedHeadLives; },
+        get nextHeadLifeAt() { return nextHeadLifeAt; },
         // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
         provideRevive: (done) => { setBanner(t('adSoon')); done(false); },
     };
@@ -5548,6 +5571,7 @@ function boot() {
         },
         onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
         onRespawn: (lives, headLives) => { sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
+        onHeadLifeSpent: () => { bankedHeadLives = Math.max(0, bankedHeadLives - 1); }, // 用掉一颗头命，全局库存同步扣
         onHit: (victim) => { sfx.play('hit'); setBanner(t('hit', victim.label)); },
         onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },
@@ -5566,13 +5590,17 @@ function boot() {
         const carryHeadShots = app.game && app.game.phase === 'victory' && app.game.headShots >= 0 ? app.game.headShots : null;
         const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
-        applyLevel(app.level);
+        applyLevel(app.level, app.round);
         currentTemplate = app.level === LEVELS.length
             ? buildLevel5Maze()
             : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         app.game = makeGame();
+        // 头命库存跨局持久：新局从全局 bankedHeadLives 恢复，不再清零（旧 bug：后台发2颗，重开显示头x0）
+        app.game.headLives = bankedHeadLives;
         if (carryLives !== null) app.game.lives = carryLives;
-        if (carryHeadLives !== null) app.game.headLives = carryHeadLives;
+        // 头命统一从全局库存恢复（carryHeadLives 与 banked 同源，避免两处不一致）
+        if (carryHeadLives !== null) bankedHeadLives = carryHeadLives;
+        app.game.headLives = bankedHeadLives;
         // 爆头计数跨关累计：否则下一关 headShots 从 0 开始，而发奖门槛已涨到 4/6…，再也不会奖励头命
         if (carryHeadShots !== null) app.game.headShots = carryHeadShots;
         if (carryLength && carryLength !== app.game.player.cells.length) {
@@ -5803,8 +5831,9 @@ function boot() {
             }
             // 爆头加头命：全局累计每 3 次子弹爆头 +1 颗头命（只有头没尾巴，上限 lifeCap）
             while (totalHeadShots >= nextHeadLifeAt) {
-                if (app.game.headLives < TUNING.lifeCap) {
-                    app.game.headLives += 1;
+                if (bankedHeadLives < TUNING.lifeCap) {
+                    bankedHeadLives += 1;
+                    app.game.headLives = bankedHeadLives; // HUD 与库存同步
                     setBanner(t('killLife3'));
                 }
                 headLifeGranted++;
