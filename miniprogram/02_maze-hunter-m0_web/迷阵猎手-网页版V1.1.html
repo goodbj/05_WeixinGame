@@ -3835,6 +3835,7 @@ class Game {
         this.particles = [];
         this.rings = []; // 断尾冲击光圈
         this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
+        this.corpses = []; // 头头对撞失败方尸体：彩色→灰→浅灰→透明，2 秒后消失
         this.phase = 'playing';
         this.elapsed = 0;
         this.score = 0;
@@ -4610,6 +4611,7 @@ class Game {
             // 得分：对撞拿不到高分——玩家与 NPC 同长（8 节）时最低，长度差越大略高但仍低于爆头。
             if (this.player.cells.length >= e.cells.length) {
                 const ramDiff = this.player.cells.length - e.cells.length; // 先算长度差（e.cells 随后清空）
+                this.makeCorpse(e); // 留尸体：彩色→灰→浅灰→透明，2 秒渐隐
                 this.explodeCreature(e);
                 e.alive = false;
                 e.cells = [];
@@ -4623,6 +4625,7 @@ class Game {
                 (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player, false);
             }
             else {
+                this.makeCorpse(this.player); // 玩家对撞失败也留 2 秒渐隐尸体
                 this.explodeCreature(this.player);
                 this.burst(playerHead.x, playerHead.y, this.player.color, 20);
                 // 先判还有没有命可扣，没命直接结束；有命才扣并复活
@@ -4666,6 +4669,25 @@ class Game {
     }
     debugSpawnFruitAt(x, y) {
         this.fruits.push({ x, y, kind: 0, born: this.elapsed });
+    }
+    /** 头头对撞失败方：留一具「尸体」快照，2 秒内彩色→灰→浅灰→透明再消失（身体不瞬间消失）。 */
+    makeCorpse(c) {
+        if (!c || !c.cells || !c.cells.length) return;
+        this.corpses.push({
+            cells: c.cells.slice(),
+            trail: (c.trail || []).slice(),
+            dir: { x: c.dir.x, y: c.dir.y },
+            color: c.color || '#ffffff',
+            accent: c.accent || '#ffffff',
+            age: 0,
+        });
+    }
+    /** 推进尸体动画：由主循环调用，游戏结算后也照常走完 2 秒。 */
+    updateCorpses(dt) {
+        for (let i = this.corpses.length - 1; i >= 0; i--) {
+            this.corpses[i].age += dt;
+            if (this.corpses[i].age >= 2) this.corpses.splice(i, 1);
+        }
     }
     /** 自爆动画：身体从头部开始逐节炸开消失，每节延迟 0.16 秒；残骸留得更久。 */
     explodeCreature(c) {
@@ -5054,6 +5076,110 @@ function drawCreature(ctx, c, time, debug) {
         text(ctx, `${c.label} ${n}节`, (c.cells[0].x + 0.5) * CELL, HUD_TOP + (c.cells[0].y - 0.35) * CELL, 10, c.accent, 'center');
     }
 }
+/** 颜色工具：hex → [r,g,b]，用于尸体彩色→灰→浅灰插值。 */
+function hexRgb(hex) {
+    const s = String(hex || '#ffffff').replace('#', '');
+    const v = s.length === 3 ? s.split('').map(function (ch) { return ch + ch; }).join('') : s;
+    return [parseInt(v.slice(0, 2), 16) || 0, parseInt(v.slice(2, 4), 16) || 0, parseInt(v.slice(4, 6), 16) || 0];
+}
+function rgbStr(c, alpha) {
+    return 'rgba(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ',' + alpha + ')';
+}
+/** 尸体 2 秒渐隐：0~0.5s 彩色→灰，0.5~1.2s 灰→浅灰，1.2~2.0s 浅灰→透明。 */
+function corpseColor(hex, age) {
+    const src = hexRgb(hex);
+    const gray = Math.round(0.299 * src[0] + 0.587 * src[1] + 0.114 * src[2]); // 亮度加权灰
+    let col, alpha;
+    if (age < 0.5) {
+        const k = age / 0.5; // 彩色 → 灰
+        col = [src[0] + (gray - src[0]) * k, src[1] + (gray - src[1]) * k, src[2] + (gray - src[2]) * k];
+        alpha = 1;
+    } else if (age < 1.2) {
+        const k = (age - 0.5) / 0.7; // 灰 → 浅灰（亮度抬到 200）
+        col = [gray + (200 - gray) * k, gray + (200 - gray) * k, gray + (200 - gray) * k];
+        alpha = 1;
+    } else {
+        const k = Math.min(1, (age - 1.2) / 0.8); // 浅灰 → 透明
+        col = [200, 200, 200];
+        alpha = 1 - k;
+    }
+    return { color: rgbStr(col, 1), alpha: alpha };
+}
+/** 画一具尸体：几何同 drawCreature，但颜色灰化并按阶段渐隐。 */
+function drawCorpse(ctx, corpse) {
+    const cells = corpse.cells;
+    const n = cells.length;
+    if (!n) return;
+    const fx = corpseColor(corpse.color, corpse.age);
+    const ac = corpseColor(corpse.accent, corpse.age);
+    const pts = [];
+    const trail = corpse.trail || [];
+    for (let i = 0; i < n; i++) {
+        const cur = trail[i] || cells[i];
+        const prev = trail[i + 1] || cur;
+        pts.push({
+            x: (prev.x + (cur.x - prev.x) * 1 + 0.5) * CELL,
+            y: HUD_TOP + (prev.y + (cur.y - prev.y) * 1 + 0.5) * CELL,
+        });
+    }
+    const tailEnd = pts[n - 1];
+    const tailPrev = pts[n - 2] || tailEnd;
+    let tx = tailPrev.x - tailEnd.x, ty = tailPrev.y - tailEnd.y;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl; ty /= tl;
+    const backX = -tx, backY = -ty;
+    const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
+    const SPREAD = 0.85;
+    const cosS = Math.cos(SPREAD), sinS = Math.sin(SPREAD);
+    const prong = (dirX, dirY, len, w) => {
+        const tipX = tailEnd.x + dirX * len;
+        const tipY = tailEnd.y + dirY * len;
+        const px = -dirY, py = dirX;
+        const rootX = tailEnd.x - dirX * w * 0.5;
+        const rootY = tailEnd.y - dirY * w * 0.5;
+        ctx.moveTo(tipX, tipY);
+        ctx.quadraticCurveTo(tailEnd.x + px * w, tailEnd.y + py * w, rootX, rootY);
+        ctx.quadraticCurveTo(tailEnd.x - px * w, tailEnd.y - py * w, tipX, tipY);
+    };
+    ctx.save();
+    ctx.globalAlpha = fx.alpha * 0.55;
+    ctx.fillStyle = fx.color;
+    ctx.beginPath();
+    prong(backX, backY, CELL * 0.55, tailBase * 0.8);
+    prong(backX * cosS - backY * sinS, backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
+    prong(backX * cosS + backY * sinS, -backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
+    ctx.fill();
+    ctx.restore();
+    for (let i = n - 1; i >= 0; i--) {
+        const p = pts[i];
+        const nx = i > 0 ? pts[i - 1] : { x: p.x - corpse.dir.x * CELL, y: p.y - corpse.dir.y * CELL };
+        const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
+        const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(angle + Math.PI / 2);
+        ctx.fillStyle = fx.color;
+        ctx.globalAlpha = fx.alpha * (1 - i / (n * 2.4));
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size, size * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ac.color;
+        ctx.globalAlpha = fx.alpha * (1 - i / (n * 2.4)) * 0.75;
+        ctx.beginPath();
+        ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (i === 0) {
+            ctx.globalAlpha = fx.alpha;
+            ctx.fillStyle = '#08131c';
+            for (const sign of [-1, 1]) {
+                ctx.beginPath();
+                ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
+    }
+}
 function drawMaze(ctx, maze, time, level) {
     const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
     ctx.fillStyle = pal.bg;
@@ -5319,6 +5445,8 @@ function render(ctx, app, options = {}) {
         ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
+    for (const corpse of game.corpses)
+        drawCorpse(ctx, corpse);
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
@@ -5653,6 +5781,8 @@ function boot() {
         last = now;
         if (!paused)
             app.game.update(dt);
+        // 尸体动画独立推进：玩家对撞死亡后 phase=dead，仍要把 2 秒灰化渐隐走完
+        app.game.updateCorpses(dt);
         shake = Math.max(0, shake - dt * 26);
         app.shake = shake;
         hud.time = app.game.elapsed;
@@ -5709,7 +5839,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, I18N, t, setLang };
+globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang };
 
 })();
 
