@@ -4946,7 +4946,7 @@ function createBrowserSurface() {
 const HUD_TOP = 64;
 /** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
-    x: 190, // 从 204 左移：开火圆心 256、判定半径 32（热区 224 起），本按钮判定半径 30（热区右缘 220），留 4px 缝，点开火不误触
+    x: 176, // 从 190 左移：开火热区（圆心256半径32）左缘 224，本按钮热区（半径30）右缘 206，留 18px 缝，点开火绝不误触
     y: HUD_TOP + MAP_ROWS * CELL + 64,
     r: 22,
 };
@@ -5368,7 +5368,7 @@ function drawTouchControls(ctx, app) {
     ctx.stroke();
     text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 11, '#8affdc', 'center', '700');
 }
-const LANG_BUTTON = { x: 190, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
+const LANG_BUTTON = { x: 176, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing')
