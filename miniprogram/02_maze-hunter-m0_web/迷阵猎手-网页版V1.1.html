@@ -3503,7 +3503,7 @@ function mazeMeetsSpec(g, targets) {
         }
         if (allOpen) return false;
     }
-    // ≥8 格无墙双排通道（唯一一条宽走廊，老泡儿：允许有一个双排长廊，别到处都是）
+    // ≥8 格无墙双排通道：至少一条，给玩家一条能跑开的长廊，别满屏都是格子阵
     let corridor = false;
     for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 8; x++) {
         let ok = true;
@@ -3646,18 +3646,6 @@ function generateMaze(seed) {
                 g[py][px] = '.';
             }
             if (!done) break;
-        }
-        // ⑤ 温和打散 2×2 全空档（只压一轮，不破坏“恰好 1 死端”，保留双排长廊）
-        // 老泡儿要的是“别太多”不是“绝迹”：能塞就塞一块，塞不动就跳过，绝不强求。
-        for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 2; x++) {
-            if (g[y][x] !== '.' || g[y][x + 1] !== '.' || g[y + 1][x] !== '.' || g[y + 1][x + 1] !== '.') continue;
-            const cand = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
-            for (const [px, py] of cand) {
-                if (corridorCore[px + ',' + py] || g[py][px] !== '.') continue;
-                g[py][px] = '#';
-                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) break;
-                g[py][px] = '.';
-            }
         }
         // 评估候选
         const rows = g.map((r) => r.join(''));
