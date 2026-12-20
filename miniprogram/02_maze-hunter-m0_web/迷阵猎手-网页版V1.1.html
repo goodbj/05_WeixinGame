@@ -3112,7 +3112,7 @@
 /* ==== i18n.js ==== */
 const I18N = {
     zh: {
-        title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
+        title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', headLives: '头', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点击 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
         paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',
@@ -3134,7 +3134,7 @@ const I18N = {
         tip: '手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P',
     },
     en: {
-        title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'Lives', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
+        title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
         paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
@@ -3823,9 +3823,9 @@ function openCellCount(maze) {
 /* ==== game/game.js ==== */
 
 const BEHAVIOR_META = {
-    chase: { label: '赤鳞游蛇', key: 'enemyChase', color: '#ff5d73', accent: '#ffd0d8' },
-    wander: { label: '金鳞游蛇', key: 'enemyWander', color: '#ffcf5a', accent: '#fff3c4' },
-    ambush: { label: '幽影游蛇', key: 'enemyAmbush', color: '#9b7bff', accent: '#e2d8ff' },
+    chase: { label: t('enemyChase'), key: 'enemyChase', color: '#ff5d73', accent: '#ffd0d8' },
+    wander: { label: t('enemyWander'), key: 'enemyWander', color: '#ffcf5a', accent: '#fff3c4' },
+    ambush: { label: t('enemyAmbush'), key: 'enemyAmbush', color: '#9b7bff', accent: '#e2d8ff' },
 };
 /** 可注入随机源，保证自测可复现。 */
 class Rng {
@@ -5284,8 +5284,8 @@ function drawHud(ctx, app) {
     text(ctx, t('level', app.round, app.level), 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
-    text(ctx, '命x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
-    text(ctx, '头x' + (app.bankedHeadLives || 0), VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
+    text(ctx, t('lives') + 'x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
+    text(ctx, t('headLives') + 'x' + (app.bankedHeadLives || 0), VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
     // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
     if (hud.bannerTimer > 0) {
         ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
@@ -5546,7 +5546,7 @@ function boot() {
     const app = {
         game: null, hud, control, surface, level: 1, round: 1,
         paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
-        setLang: (lang) => setLang(lang),
+        setLang: (lang) => { setLang(lang); hud.banner = t('startTip'); hud.bannerTimer = 4; }, // 切语言时重设 banner，避免中文提示残留到英文界面
         // 奖励计数器（读闭包变量，供 HUD 显示与自测验证；之前外部看不到，误以为没累加）
         get totalScore() { return totalScore; },
         get totalHeadShots() { return totalHeadShots; },
@@ -5698,7 +5698,7 @@ function boot() {
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
     const handleTap = (x, y) => {
         if (nearLangButton(x, y)) {
-            setLang(LANG === 'zh' ? 'en' : 'zh');
+            app.setLang(LANG === 'zh' ? 'en' : 'zh'); // 走 app.setLang：切语言同时重置 banner，避免中文残留
             refreshTip();
             return true;
         }
