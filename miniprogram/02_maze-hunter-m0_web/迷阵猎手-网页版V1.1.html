@@ -3201,7 +3201,7 @@ const TUNING = {
     baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（保持不变）
-    playerBulletSpeed: 12, // 格/秒，玩家弹速（12 为基准，随轮数倍率同步提速，单头不再跑过子弹）
+    playerBulletSpeed: 9, // 格/秒，玩家弹速（9 为基准，和 NPC 子弹同速，避免太快降低难度；随轮数倍率同步提速）
     enemyInitialLength: NPC_BODY,
     chaseRange: 8,       // 敌头距玩家≤8格才可能启动追随
     chaseChance: 1 / 8,  // 每秒触发概率 1/8
