@@ -4020,11 +4020,13 @@ class Game {
         if (this.phase !== 'playing' || inField >= 2)
             return;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
-        const head = this.player.cells[0];
+        // 从第二节身体发射：长龙时子弹从身侧出膛，观感上是「甩尾射击」；
+        // 只有一颗头时（头命复活）没有第二节，回退到头部发射。
+        const body = this.player.cells.length >= 2 ? this.player.cells[1] : this.player.cells[0];
         const dir = this.player.dir;
         this.bullets.push({
             id: ++this.bulletSeq,
-            x: head.x, y: head.y,
+            x: body.x, y: body.y,
             dir, owner: 'player', life: 1.6,
         });
     }
