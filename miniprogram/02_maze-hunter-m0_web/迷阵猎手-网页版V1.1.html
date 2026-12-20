@@ -3126,7 +3126,7 @@ const I18N = {
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
-        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', victoryDelay: '全清倒计时 {0}s',
+        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…',
         lifeBonus: '★ 得分奖励：+1 命！',
         enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
         mazeName: '随机迷巢 {0}',
@@ -3148,7 +3148,7 @@ const I18N = {
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
-        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', victoryDelay: 'Victory countdown {0}s',
+        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…',
         lifeBonus: '★ Score bonus: +1 Life!',
         enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
         mazeName: 'Random Maze {0}',
@@ -5406,15 +5406,8 @@ function drawTouchControls(ctx, app) {
 const LANG_BUTTON = { x: 176, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
 function drawOverlay(ctx, app) {
     const { game } = app;
-    if (game.phase === 'playing') return;
+    if (game.phase === 'playing' || game.phase === 'victory_delay') return;
     const cx = VIEW_W / 2;
-    const cy = HUD_TOP + MAP_ROWS * CELL / 2;
-    // 全清后自由活动阶段：只画倒计时，不遮罩，玩家可继续吃果子
-    if (game.phase === 'victory_delay') {
-        const remain = Math.max(0, Math.ceil(game.victoryDelayTimer));
-        text(ctx, t('victoryDelay', remain), cx, cy, 18, '#8affdc', 'center', '700');
-        return;
-    }
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const win = game.phase === 'victory';
     ctx.fillStyle = 'rgba(9,28,39,0.94)';
@@ -5696,7 +5689,7 @@ function boot() {
     const togglePause = () => {
         if (app.game.phase === 'victory_delay') return; // 全清倒计时期间不响应重开/暂停，让玩家安心吃果子
         // 三态循环：开始 → 暂停 → 继续 →（结算后）开始
-        if (app.game.phase !== 'playing') {
+        if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') {
             // 结算页中间按钮：胜利=下一关；失败=重打本关
             if (app.game.phase === 'victory') app.nextLevel();
             else restart();
@@ -5770,7 +5763,7 @@ function boot() {
             refreshTip();
             return true;
         }
-        if (app.game.phase !== 'playing') {
+        if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') {
             if (inAdButton(x, y) && app.game.phase !== 'victory') {
                 app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
                 return true;
@@ -5891,7 +5884,7 @@ function boot() {
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
         // 得分加命：本轮累计分每满 200 分 +1 命（固定 200，不翻倍；上限 lifeCap），跨关累加、重开清零
-        if (app.game.phase === 'playing') {
+        if (app.game.phase === 'playing' || app.game.phase === 'victory_delay') {
             const scoreNow = runScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
                 if (app.game.lives < TUNING.lifeCap) {
@@ -5913,8 +5906,8 @@ function boot() {
             }
         }
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
-        // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）
-        if (app.game.phase !== 'playing' && !resultSaved) {
+        // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）。自由活动结束进入 victory 后再落定。
+        if (app.game.phase === 'victory' || app.game.phase === 'dead') {
             resultSaved = true;
             const finalScore = runScore + app.game.score; // 本轮最终累计分
             totalScore = finalScore; // 历史字段同步（不再逐关累加，避免重复）
