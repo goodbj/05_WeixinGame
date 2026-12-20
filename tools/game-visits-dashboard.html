@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>访问量看板</title>
+<style>
+  html,body { margin:0;padding:0;background:#050d15;color:#cbe9e2;font-family:"Microsoft YaHei",sans-serif; }
+  .wrap { max-width:960px;margin:0 auto;padding:24px 16px; }
+  h1 { font-size:20px;margin:0 0 4px;color:#e8fff8; }
+  .sub { font-size:12px;color:#557982;margin-bottom:18px; }
+  .bar { display:flex;gap:10px;margin-bottom:16px;align-items:center; }
+  button { background:#0e2a36;color:#8affdc;border:1px solid #2a6e78;border-radius:6px;padding:6px 14px;cursor:pointer;font-size:13px; }
+  button:hover { background:#164055; }
+  #chart { background:#081822;border:1px solid #1c3d48;border-radius:10px;padding:18px;min-height:240px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📈 网页游戏访问量</h1>
+  <div class="sub">数据存在 CloudBase PostgreSQL · 同标签页刷新不重复计</div>
+  <div class="bar">
+    <button onclick="render(7)">近 7 天</button>
+    <button onclick="render(14)">近 14 天</button>
+    <button onclick="render(30)">近 30 天</button>
+    <span id="status" style="font-size:12px;color:#557982"></span>
+  </div>
+  <div id="chart">加载中…</div>
+</div>
+<script src="game-visits.js"></script>
+<script>
+  function render(days) {
+    var el = document.getElementById('chart');
+    el.innerHTML = '加载中…';
+    if (window.GameVisits) window.GameVisits.showStats(el, days);
+    else el.innerHTML = '<div style="color:#ff9aaa">探针脚本未加载</div>';
+  }
+  render(14);
+</script>
+</body>
+</html>
