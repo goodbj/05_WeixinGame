@@ -4020,14 +4020,14 @@ class Game {
         if (this.phase !== 'playing' || inField >= 2)
             return;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
-        // 从第一节（头）发射，出膛点取头格子的最下沿：b.x/b.y 是格索引，渲染画在 (b.x+0.5,b.y+0.5)*CELL，
-        // 所以 y 加 0.5 才能让子弹画在头格下沿 (head.y+1)*CELL。别从第二节发射——
+        // 从第一节（头）发射，出膛点在头格下沿稍往上一点：b.y=head.y+0.35 渲染在 (head.y+0.85)*CELL，
+        // 比正下沿(head.y+0.5)上抬约 3.6px，还在头格下半部。别从第二节发射——
         // 蛇一转弯第二节会横向偏出头一格，子弹从脖子旁边冒出来，看着像拐了 90 度。
         const head = this.player.cells[0];
         const dir = this.player.dir;
         this.bullets.push({
             id: ++this.bulletSeq,
-            x: head.x, y: head.y + 0.5,
+            x: head.x, y: head.y + 0.35,
             dir, owner: 'player', life: 1.6,
         });
     }
