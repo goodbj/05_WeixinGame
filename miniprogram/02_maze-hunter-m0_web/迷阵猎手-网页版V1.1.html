@@ -5146,8 +5146,8 @@ function drawHud(ctx, app) {
     text(ctx, t('level', app.level) + ' · ' + t('time') + ' ' + hud.time.toFixed(1) + 's', 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命图标：右侧分两行，整命和单头分开算、分开显示，不相加
-    // 第一行：整命（青色，满血复活，最多 maxLives 个位置）
-    for (let i = 0; i < TUNING.maxLives; i++) {
+    // 第一行：整命（青色，满血复活，最多 lifeCap 个位置）
+    for (let i = 0; i < TUNING.lifeCap; i++) {
         const hx = VIEW_W - 14 - i * 12;
         const lit = i < game.lives;
         ctx.fillStyle = lit ? '#8affdc' : 'rgba(138,255,220,0.16)';
