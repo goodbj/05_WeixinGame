@@ -4031,7 +4031,7 @@ class Game {
         var _a, _b;
         // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。
         const inField = this.bullets.filter((b) => b.owner === 'player').length;
-        if (this.phase !== 'playing' || inField >= 2)
+        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)
             return;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
@@ -5397,6 +5397,7 @@ function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
     const cx = VIEW_W / 2;
+    const cy = HUD_TOP + MAP_ROWS * CELL / 2;
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const win = game.phase === 'victory';
     ctx.fillStyle = 'rgba(9,28,39,0.94)';
