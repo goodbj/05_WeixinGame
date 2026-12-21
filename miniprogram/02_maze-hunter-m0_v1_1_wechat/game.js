@@ -4210,6 +4210,8 @@ class Game {
         enemy.accent = meta.accent;
         enemy.warning = TUNING.npcSpawnWarning; // >0 = 预警中（不可打、不可碰、不移动）
         enemy.spawnDir = { x: enemy.desiredDir.x, y: enemy.desiredDir.y }; // 龙头朝向 = 落地首步方向
+        enemy.dir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y }; // 身体朝向同步锁死，避免预警头与落地身子岔劈
+        enemy.desiredDir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y };
         enemy.firstStepPending = true; // 落地后首步沿用 spawnDir，保证预警朝向与实走一致
         this.enemies.push(enemy);
         this.aiStates.push('预警');
@@ -4336,7 +4338,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: sx, y: sy,
-            dir, owner: 'player', life: 1.6,
+            dir, owner: 'player', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,
         });
     }
     update(dt) {
@@ -4834,7 +4836,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: head.x, y: head.y,
-            dir, owner: 'enemy', life: 1.6,
+            dir, owner: 'enemy', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,
         });
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }

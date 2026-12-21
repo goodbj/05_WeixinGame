@@ -1789,6 +1789,22 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
         if (!js.includes(from)) die('计时降维锚点未找到: ' + from);
         js = js.split(from).join(to);
     }
+
+    // 4c3. 子弹寿命按「地图对角线 / 当前弹速」给足，不再写死 1.6s：
+    //      老泡儿真机发现子弹从上往下飞半截凭空消失（没碰墙）——1-1 弹速 5.4 格/秒 ×1.6s 只飞 8.64 格，
+    //      迷宫高 17 格，根本到不了底。改为足飞越全图对角线的寿命，墙/命中照常拦截。
+    js = js.split('dir, owner: \'player\', life: 1.6,').join('dir, owner: \'player\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,');
+    js = js.split('dir, owner: \'enemy\', life: 1.6,').join('dir, owner: \'enemy\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,');
+    if (!js.includes('Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed')) die('玩家子弹寿命锚点未找到');
+    if (!js.includes('Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed')) die('敌方子弹寿命锚点未找到');
+
+    // 4c4. NPC 出生朝向统一：预警头 spawnDir、落地首步、身体渲染 dir 三处彻底一致。
+    //      原来 makeCreature 给 dir/desiredDir 随机方向、spawnDir 只拷一份，落地后身子朝向有时跟预警头岔劈。
+    const npcSpawnDirAnchor = `        enemy.spawnDir = { x: enemy.desiredDir.x, y: enemy.desiredDir.y }; // 龙头朝向 = 落地首步方向`;
+    if (!js.includes(npcSpawnDirAnchor)) die('NPC 出生朝向锚点未找到');
+    js = js.replace(npcSpawnDirAnchor, `        enemy.spawnDir = { x: enemy.desiredDir.x, y: enemy.desiredDir.y }; // 龙头朝向 = 落地首步方向
+        enemy.dir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y }; // 身体朝向同步锁死，避免预警头与落地身子岔劈
+        enemy.desiredDir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y };`);
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）

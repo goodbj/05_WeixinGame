@@ -135,6 +135,14 @@ ok('规则：星果按玩家节数动态调频——满节慢出、节数越少�
     assert(/fruitIntervalMin: 30,/.test(src) && /fruitIntervalMax: 90,/.test(src), '星果基础 30~90s 保持原值');
 });
 
+ok('真机修复：子弹寿命按地图对角线算，不再半截凭空消失；NPC 出生朝向三处一致', () => {
+    assert(/dir, owner: 'player', life: Math\.hypot\(this\.maze\.cols, this\.maze\.rows\) \/ TUNING\.playerBulletSpeed \+ 0\.5,/.test(src), '玩家子弹寿命应覆盖全图对角线');
+    assert(/dir, owner: 'enemy', life: Math\.hypot\(this\.maze\.cols, this\.maze\.rows\) \/ TUNING\.bulletSpeed \+ 0\.5,/.test(src), '敌方子弹寿命应覆盖全图对角线');
+    assert(!/life: 1\.6,/.test(src), '不应再写死 1.6s 子弹寿命');
+    assert(/enemy\.spawnDir = \{ x: enemy\.desiredDir\.x, y: enemy\.desiredDir\.y \};[\s\S]{0,160}enemy\.dir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 dir 应与 spawnDir 锁死');
+    assert(/enemy\.desiredDir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 desiredDir 应与 spawnDir 锁死');
+});
+
 ok('规则：迷宫生成连通且规格合规', () => {
     const t = sandbox.__mazeTest;
     for (let i = 0; i < 5; i++) {
