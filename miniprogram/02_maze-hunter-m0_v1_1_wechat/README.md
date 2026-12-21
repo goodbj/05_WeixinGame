@@ -35,9 +35,11 @@
    `getSystemInfoSync`），4 处触摸回调全部走换算。见 `坑 1`。
 2. **存储**：音乐开关/语言原本裸写 `localStorage`，改用已有的 `loadString/saveString`
    （微信端走 `wx.getStorageSync/setStorageSync`，浏览器端走 localStorage）。
-3. **音频降级**：微信无 `AudioContext`，`createBgm/createSfx` 的 `ensure()` 返回 null →
-   静默降级，不影响玩法。音乐默认关，5 首 BGM base64 保留在包内（将来可接
-   `wx.createInnerAudioContext` + 写临时文件）。
+3. **音频降级 + BGM 剥离**：微信无 `AudioContext`，`createBgm/createSfx` 的 `ensure()` 返回
+   null → 静默降级，不影响玩法。音乐默认关；**微信版产物已剥离 5 首 BGM base64**（真机
+   JSCore 解析 1.48MB 单行 base64 会卡在启动，模拟器 V8 无碍），`game.js` 从 1.6MB 瘦到
+   177KB。网页版真源仍保留 base64（双击 file:// 能听歌）。将来要换更好听的音乐，走
+   `wx.createInnerAudioContext` + 外部音频文件，别再内联 base64。
 4. **game.json**：删掉 `workers` 字段（2.32.3 对 `""` 和 `{}` 都挑刺），让微信用默认值。
 5. **ES2020 合规**：`grep -nE '\?\?|\?\.' game.js`（排除 base64 行）为空。
 6. **指针/触摸双发**：网页版 `createWechatSurface` 的 `wx.onTouchStart` 只调 tap/start
