@@ -156,6 +156,21 @@ const bgmRe = /const BGM_TRACKS = \/\*__BGM_DATA__\*\/ \{[^\n]*\};/;
 if (!bgmRe.test(js)) die('BGM_TRACKS 数据行未找到');
 js = js.replace(bgmRe, 'const BGM_TRACKS = {}; // 微信端剥离：无 AudioContext，避免真机解析超长 base64 卡死');
 
+// 4b. performance.now() → nowMs()：微信真机 JSCore 没有 performance 全局（模拟器 V8 有），
+//     帧循环第一帧就 ReferenceError。在 IIFE 顶部注入 nowMs 兜底函数，并替换所有调用点。
+{
+    const pfRe = /performance\.now\(\)/g;
+    const n = (js.match(pfRe) || []).length;
+    if (n !== 2) die('performance.now() 调用点数量异常: ' + n);
+    js = js.replace(pfRe, 'nowMs()');
+    // 注入 nowMs：插到 IIFE 开头 `(function () { 'use strict';` 之后（兼容空格/CRLF）
+    const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
+    if (!iifeAnchor.test(js)) die('IIFE 锚点未找到');
+    js = js.replace(iifeAnchor, (m0) => m0 + `
+    // 帧时钟：微信真机无 performance（模拟器有），统一兜底 Date.now()
+    const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? function () { return performance.now(); } : function () { return Date.now(); };`);
+}
+
 // ============================================================
 // 5. 写产物
 // ============================================================

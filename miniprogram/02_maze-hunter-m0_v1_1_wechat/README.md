@@ -61,7 +61,7 @@
 ## 六、验收
 
 ```bash
-node tools/smoke-test.js   # 7 PASS
+node tools/smoke-test.js   # 8 PASS（含无 performance 真机兼容场景）
 node tools/coord-test.js   # 8 PASS
 grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
 ```
@@ -72,3 +72,8 @@ grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
 - 画布铺满：主 canvas 物理 1170×2532 铺满窗口；逻辑 312×600 按 scale=3.75 等比居中（ox=0, oy=141），上下留白属正常比例信箱。
 - 按钮命中：触摸逆变换实测 `client(287.09,610.52) → 逻辑(230,451)` 精准落入「开始」按钮；开始→游戏正常运行、暂停/开火按钮命中一致。
 - **关键修复**：`boot()` 里游离的 `canvas.style.width/height='312px'/'600px'` 在微信端可写，会把主画布强行压成 312×600 CSS px，导致画面只占屏上部、按钮显示与命中错位。已把 style 赋值收进浏览器分支，微信端不再设置。
+
+### 真机预览卡死/报错修复（2026-12-21）
+
+- 现象 1：电脑模拟器正常，手机预览弹出页面卡住进不去。根因=顶层 `const BGM_TRACKS` 内嵌 1.48MB 单行 base64，真机 JSCore 解析超长单行卡死（模拟器 V8 无事）。已剥离 BGM 数据，`game.js` 1.6MB→177KB。
+- 现象 2：真机报 `ReferenceError: performance is not defined`（`boot` 里 `performance.now()`）。微信真机 JSCore 无 `performance` 全局（模拟器/Node 有，掩盖了坑）。已加 `nowMs()` 兜底：`typeof performance !== 'undefined'` 时用 `performance.now()`，否则 `Date.now()`；2 处调用点全替换。smoke 测试新增"无 performance 环境 boot 不崩"专测此项。

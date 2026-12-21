@@ -118,5 +118,29 @@ ok('规则：迷宫生成连通且规格合规', () => {
     }
 });
 
+ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore 场景）', () => {
+    // 真机 JSCore 没有 performance；模拟器 V8 / Node 有，会掩盖这个坑。
+    // 这里造一个完全不含 performance 的独立 sandbox 跑整段 game.js。
+    const wxStub2 = Object.assign({}, wxStub, {
+        createCanvas: () => ({ width: 300, height: 150, style: {}, getContext: () => ctxStub }),
+        onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
+        onShow: () => {}, onHide: () => {},
+    });
+    const sb2 = {
+        wx: wxStub2, console,
+        Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        setTimeout: () => 0, clearTimeout: () => {},
+        requestAnimationFrame: () => 0,
+        atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+        AudioContext: undefined,
+        // 关键：故意不提供 performance
+    };
+    sb2.globalThis = sb2;
+    vm.createContext(sb2);
+    vm.runInContext(src, sb2, { filename: 'game.js(no-performance)' });
+    assert(sb2.__mazeHunter && sb2.__mazeTest, '无 performance 时应照常 boot 并暴露钩子');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);

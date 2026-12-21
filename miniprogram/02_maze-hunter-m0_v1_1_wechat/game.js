@@ -3088,6 +3088,8 @@
  */
 (function () {
 'use strict';
+    // 帧时钟：微信真机无 performance（模拟器有），统一兜底 Date.now()
+    const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? function () { return performance.now(); } : function () { return Date.now(); };
 
 /* ==== i18n.js ==== */
 const I18N = {
@@ -6049,7 +6051,7 @@ function boot() {
             control.fire = false;
     });
     surface.onVisibilityChange((hidden) => {
-        last = performance.now();
+        last = nowMs();
         // 切后台自动暂停，回到前台不偷跑
         if (hidden && app.game.phase === 'playing' && !paused) {
             paused = true;
@@ -6058,7 +6060,7 @@ function boot() {
         }
     });
     // 主循环
-    let last = performance.now();
+    let last = nowMs();
     const loop = (now) => {
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
