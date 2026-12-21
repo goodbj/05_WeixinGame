@@ -4719,8 +4719,10 @@ class Game {
         const playerHead = this.player.cells[0];
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
-            if (!e.alive || e.warning > 0 || e.invincible > 0 || this.player.invincible > 0)
+            if (!e.alive || e.warning > 0)
                 continue;
+            // 2026-12-21 合伙人发现：有免疫时短NPC从玩家身上钻出去。
+            // 免疫只防子弹，不防头头对撞：对撞一律按长度判生死，杜绝穿模。
             const enemyHead = e.cells[0];
             // 只判头头：同格或交错；头撞到身体/尾巴一律无感。
             const headTouch = playerHead.x === enemyHead.x && playerHead.y === enemyHead.y;
