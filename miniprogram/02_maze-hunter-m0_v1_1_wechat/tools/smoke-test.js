@@ -100,14 +100,15 @@ ok('规则：五关难度梯度 speedScale 1.0→1.8', () => {
     assert(Math.abs(t.LEVELS[4].speedScale - 1.8) < 0.001, '5 关 speedScale=1.8');
 });
 
-ok('规则：轮次倍率不封顶', () => {
+ok('规则：轮次倍率不封顶（手机端整体降维 40%：基准 0.6，每轮仍 +12.5% 相对增幅）', () => {
     const t = sandbox.__mazeTest;
     t.applyLevel(1, 1);
     const s1 = t.TUNING.speedScale;
     t.applyLevel(1, 10);
     const s10 = t.TUNING.speedScale;
-    assert(Math.abs(s1 - 1.0) < 0.001, '1轮 speedScale=1.0');
-    assert(s10 > 2.0, '10轮 speedScale 应 >2.0（不封顶），实为 ' + s10);
+    assert(Math.abs(s1 - 0.6) < 0.001, '1轮 speedScale=0.6（手机降维 40%），实为 ' + s1);
+    assert(s10 > s1 * 1.9, '10轮 speedScale 应 >1轮 1.9 倍（不封顶），实为 ' + s10);
+    assert(Math.abs(s10 - 0.6 * 2.125) < 0.001, '10轮应为 0.6*2.125=1.275');
 });
 
 ok('规则：迷宫生成连通且规格合规', () => {

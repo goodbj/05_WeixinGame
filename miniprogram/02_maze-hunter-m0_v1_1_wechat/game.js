@@ -3226,7 +3226,7 @@ function applyLevel(level, round) {
     // 轮数倍率：1-1 为基准 1.0，往后每轮 +12.5%（(round-1)*0.125），轮次不封顶 → 难度随轮次一直涨（6-1=1.625、7-1=1.75…）。
     // 第1轮（round=1）mul=1.0，1-1 是最低难度；1-5 通关进入 2-1 时 round=2，mul=1.125，难度增大。
     const r = Math.max(1, round || 1);
-    const mul = 1 + (r - 1) * 0.125;
+    const mul = 0.6 * (1 + (r - 1) * 0.125); // 手机端整体难度 ×0.6（老泡儿 2026-12-22 定策：初始难度降 40%）
     TUNING.roundMul = mul;
     TUNING.speedScale *= mul;                       // 速度整体 ×倍率
     TUNING.chaseRange = Math.round(TUNING.chaseRange * mul); // 追人视野
@@ -3646,6 +3646,43 @@ function mazeMeetsSpec(g, targets) {
       if(cnt===1)out.add(ox+','+oy);
     }return out;}
     function hasLoneDead(g){for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)return true;}return false;}
+    // 死端入口岔口化：死端尽头 S 的唯一空邻 A 若有 >=3 出口，S 就是孤零零挂在岔口上，玩家拐不进去打不了头
+    function deadJunction(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+      if(g[y][x]!=='.')continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
+      const ax=x+sn[0][0],ay=y+sn[0][1];const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
+      if(an.length>=3)n++;
+    }return n;}
+    function fixDeadJunction(g){
+      // 死端尽头 S 挂在岔口 A（A 出口>=3）→ 堵掉 A 的多余出口，让 A 只剩 S + 来路 2 出口，玩家拐得进去
+      for(let guard=0;guard<24;guard++){
+        if(deadJunction(g)===0)return true;
+        let did=false;
+        for(let y=1;y<ROWS-1&&!did;y++)for(let x=1;x<COLS-1&&!did;x++){
+          if(g[y][x]!=='.')continue;
+          const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
+          if(sn.length!==1)continue;
+          const ax=x+sn[0][0],ay=y+sn[0][1];
+          const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
+          if(an.length<3)continue;
+          // A 的多余出口（除 S 外）逐个试堵，保留一个来路
+          // 边路禁放砖是硬规则（smoke 断言最终图边路全空），A 在边上时只能堵内圈方向的出口
+          for(const[dx,dy]of an){
+            const bx=ax+dx,by=ay+dy;
+            if(bx===x&&by===y)continue;
+            if(bx<1||by<1||bx>COLS-2||by>ROWS-2||g[by][bx]!=='.')continue;
+            g[by][bx]='#';
+            const after=DIRS.filter(([ex,ey])=>at(g,ax+ex,ay+ey)==='.');
+            // 不再要求一次堵到 <=2：4 出口堵一块变 3 出口也要留着，guard 循环继续堵下一块
+            if(after.length<an.length&&openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
+               &&doubleRatio(g)<=dblTarget+0.005&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
+               &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2&&!hasLoneDead(g)){did=true;break;}
+            g[by][bx]='.';
+          }
+        }
+        if(!did)return false;
+      }
+      return deadJunction(g)===0;
+    }
     function fixLoneOpen(g){
       // 老泡儿图14：孤空尽头 S 是 1 格死端 → 补砖消掉（补一块不行补两块）
       // 只动内圈，守住全连通/死端1~2/空场/双排/中字形/窄通道/单线路/拐角
@@ -3722,13 +3759,13 @@ function mazeMeetsSpec(g, targets) {
       // ② 按老泡儿顺序补空场：4xN → 3xN → 2xN，剩余即保留的双通道
       const fitAndScore=(cells,mode)=>{
         for(const[x,y]of cells){if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')return null;}
-        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g);
+        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g), dj0=deadJunction(g);
         for(const[x,y]of cells)g[y][x]='#';
         const b1=big3(g).n, w1=wideSpots(g,4).length, o21=open2x2(g), dr1=doubleRatio(g), dg1=diagWall(g), tj1=tinyJunction(g);
         const ok=openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
                &&maxCorridorRun(g)<=(relax?5:4)&&(relax||blobOk(g))
                &&fourWay(g)<=(relax?fw0+2:fw0)&&o21<=o20&&dg1<=dg0&&maxCornerChain(g)<=2
-               &&!hasLoneDead(g)
+               &&!hasLoneDead(g)&&deadJunction(g)<=dj0
                &&(mode===4?w1<w0:(mode===3?b1<b0:dr1<dr0&&b1<=b0));
         if(!ok){for(const[x,y]of cells)g[y][x]='.';return null;}
         return true;
@@ -3819,20 +3856,24 @@ function mazeMeetsSpec(g, targets) {
       finish2x2();
       clearBig3();
       fixLoneOpen(g);
-      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g)};
+      fixDeadJunction(g);
+      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g)};
     }
 
       // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
       const targetDead = 1 + ((seed >>> 0) % 2);
       const dblTarget = 0.10 + ((seed >>> 0) % 21) / 100;
-      var best_r = null;
+      var best_r = null, fallback_r = null;
+      // 16 候选：死端岔口化残留靠候选池挑 dj=0 的图；24 候选残留数不降（那几个 seed 的候选池里就没 dj=0 图），回退省时间
       for (var a = 0; a < 16; a++) {
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 8 ? 0 : 1, targetDead);
-        if (r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob) {
-          if (!best_r || r.dbl < best_r.dbl) best_r = r;
-          if (r.dbl <= dblTarget) break;
-        } else if (!best_r) best_r = r;
+        var ok = r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob && r.dbl <= dblTarget + 0.005;
+        if (ok) {
+          if (!best_r || r.dj < best_r.dj || (r.dj === best_r.dj && r.dbl < best_r.dbl)) best_r = r;
+          if (r.dj === 0) break;
+        } else if (!fallback_r || r.dbl < fallback_r.dbl || (r.dbl === fallback_r.dbl && r.dj < fallback_r.dj)) fallback_r = r;
       }
+      if (!best_r) best_r = fallback_r;
       var rows = best_r.g.map(function(r){return r.join('');});
       function gAt(g,x,y){return at(g,x,y);}
       function postConn(g){var seen=new Set(['0,0']),q=[[0,0]];for(var h=0;h<q.length;h++){var x=q[h][0],y=q[h][1];for(var d=0;d<4;d++){var ax=x+DIRS[d][0],ay=y+DIRS[d][1];if(ax<0||ay<0||ax>=COLS||ay>=ROWS)continue;var k=ax+','+ay;if(seen.has(k)||g[ay][ax]==='#')continue;seen.add(k);q.push([ax,ay]);}}var o=0;for(var y2=0;y2<ROWS;y2++)for(var x2=0;x2<COLS;x2++)if(g[y2][x2]==='.')o++;return seen.size===o;}
@@ -3851,7 +3892,8 @@ function mazeMeetsSpec(g, targets) {
           if(wCount!==1||bx<1||bx>COLS-2||by<1||by>ROWS-2)continue;
           best_r.g[by][bx]='.';
           if(big3(best_r.g).n===0&&postDead(best_r.g)>=1&&postDead(best_r.g)<=2
-             &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.005&&!postHasLoneDead(best_r.g)){changed=true;}
+             &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.005&&!postHasLoneDead(best_r.g)
+             &&maxCornerChain(best_r.g)<=2){changed=true;}
           else best_r.g[by][bx]='#';
         }
         if(!changed)break;
@@ -3898,8 +3940,9 @@ function mazeMeetsSpec(g, targets) {
         if(!cut)break;
       }
       if(typeof fixLoneOpen==='function')fixLoneOpen(best_r.g);
-      // 图10「3空1墙拆孤砖」后处理会造出孤空死端，补跑一轮 fixLoneOpen 清掉
+      // 图10「3空1墙拆孤砖」后处理会造出孤空死端/岔口死端，补跑一轮清掉
       if(typeof fixLoneOpen==='function')fixLoneOpen(best_r.g);
+      if(typeof fixDeadJunction==='function')fixDeadJunction(best_r.g);
       rows = best_r.g.map(function(r){return r.join('');});
       var isOpenAt = function(x, y) { return y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.'; };
       var exits2 = function(p) { return DIRS.filter(function(d){return isOpenAt(p[0]+d[0], p[1]+d[1]);}).length; };
