@@ -4797,9 +4797,22 @@ class Game {
     /** 头头对撞失败方：留一具「尸体」快照，2 秒内原色→深灰→透明再消失（身体不瞬间消失，也不变白）。 */
     makeCorpse(c) {
         if (!c || !c.cells || !c.cells.length) return;
+        // 对撞瞬间头已探进对方格；尸体回退到碰撞前位置（lastHead），别让输家"往前探一下"再死。
+        let cells = c.cells.slice();
+        if (c.lastHead && cells.length > 1) {
+            const headNow = cells[0];
+            if (headNow.x !== c.lastHead.x || headNow.y !== c.lastHead.y) {
+                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));
+            }
+        }
+        // trail 也要同步回退：尸体渲染优先读 trail[0]，不回退头还是探出去的
+        let trail = (c.trail || []).slice();
+        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {
+            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));
+        }
         this.corpses.push({
-            cells: c.cells.slice(),
-            trail: (c.trail || []).slice(),
+            cells: cells,
+            trail: trail,
             dir: { x: c.dir.x, y: c.dir.y },
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
@@ -5504,6 +5517,7 @@ function drawOverlay(ctx, app) {
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    ctx.fillStyle = 'rgba(4,14,21,0.82)'; // 结算遮罩底：先设暗色再刷，别继承上一段绘制的薄荷绿
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const win = game.phase === 'victory';
     ctx.fillStyle = 'rgba(9,28,39,0.94)';
@@ -5820,7 +5834,18 @@ function boot() {
             }
         }, 32);
     };
-    const restart = () => { bankedHeadLives = 0; app.round = 1; startLevelAsync(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/关卡/命数/尾巴/头命全重置，和刚打开一样）
+    /** 重开归零：命没了/再来一局都要把本轮所有计数器复位，和刚打开游戏一样，否则奖励阈值越推越高再也发不出。 */
+    const resetRunCounters = () => {
+        bankedHeadLives = 0;
+        totalHeadShots = 0;
+        lifeGranted = 0;
+        headLifeGranted = 0;
+        runScore = 0;
+        nextLifeAt = TUNING.extraLifeScore;
+        nextHeadLifeAt = TUNING.killLifeEvery;
+        app.round = 1;
+    };
+    const restart = () => { resetRunCounters(); startLevelAsync(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/命数/头命/尾巴/所有奖励计数器全重置）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
@@ -5846,7 +5871,7 @@ function boot() {
         app.paused = paused;
         if (paused) bgm.pause(); else bgm.resume();
     };
-    app.restart = () => { app.round = 1; startLevelAsync(1); }; // 从第一轮第一关开始重开游戏（轮次/关卡/命数/尾巴全重置）
+    app.restart = () => { resetRunCounters(); startLevelAsync(1); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
     app.togglePause = togglePause;
     app.nextLevel = () => {
         const nextRound = app.level >= LEVELS.length && app.round < 5 ? app.round + 1 : app.round;
