@@ -3157,10 +3157,10 @@ const I18N = {
     },
 };
 let LANG = 'zh';
-let MUSIC_ON = true; // 音乐开关，默认开；localStorage 持久化
+let MUSIC_ON = false; // 音乐开关，默认关；localStorage 持久化（只有玩家主动存 'on' 才开）
 /** 取当前语言字典（自动跟随系统语言，localStorage 手动覆盖）。 */
 function initLang() {
-    try { MUSIC_ON = localStorage.getItem('maze-hunter-music') !== 'off'; } catch {}
+    try { MUSIC_ON = localStorage.getItem('maze-hunter-music') === 'on'; } catch {}
     let saved = '';
     try { saved = localStorage.getItem('maze-hunter-lang') || ''; } catch {}
     if (saved === 'zh' || saved === 'en') { LANG = saved; return; }
