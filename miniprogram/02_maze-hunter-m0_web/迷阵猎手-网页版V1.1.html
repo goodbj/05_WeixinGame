@@ -3191,7 +3191,7 @@ const TUNING = {
     initialLength: 7,
     maxLength: NPC_BODY,        // 玩家尾巴上限 = NPC 初始尾部长度，不无限加长
     killsToWin: 10,          // 每关击杀 10 个 NPC 才算赢
-    maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives/lifeCap）
+    maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
     npcSpawnWarning: 3,      // 秒，出生前闪烁预警
@@ -3220,7 +3220,6 @@ const TUNING = {
     killLifeEvery: 3,       // 每 3 次子弹爆头奖励 1 颗「头命」（只有头，跑得最快）
     speedScale: 1,          // 关卡速度倍率（玩家/NPC 同步）
     extraLifeScore: 200,    // 得分加命固定步长：每满 200 分 +1 命（200→400→600→800…，不是翻倍）
-    lifeCap: 5,             // 命数上限（奖励命不无限堆）
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
@@ -3237,14 +3236,14 @@ const LEVELS = [
     { speedScale: 1.8, chaseRange: 16, chaseChance: 1 / 1.6, chaseDurationMin: 18, chaseDurationMax: 34, enemyFireMin: 0.35, enemyFireMax: 0.7, tailChaseInterval: 3, tailChaseDuration: 48,
       palette: { bg: '#2a0e18', grid: 'rgba(255,90,130,0.07)', border: 'rgba(255,90,130,0.08)', stroke: 'rgba(255,90,130,0.7)', stroke2: 'rgba(255,90,130,0.25)', wall: [72, 22, 38], wallPulse: [32, 8, 16], wallTop: '255,130,165' } },
 ];
-/** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值，最后按轮数倍率整体加压（1-1=1.0，5-1=1.5）。 */
+/** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值，最后按轮数倍率整体加压（1-1=1.0，往后每轮 +12.5%，不封顶）。 */
 function applyLevel(level, round) {
     Object.assign(TUNING, TUNING_DEFAULTS);
     const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))];
     Object.assign(TUNING, cfg);
-    // 轮数倍率：1-1 为基准 1.0，5-1 = 1.5（整体难度提高 50%）。每轮 +12.5%（(round-1)*0.125）。
+    // 轮数倍率：1-1 为基准 1.0，往后每轮 +12.5%（(round-1)*0.125），轮次不封顶 → 难度随轮次一直涨（6-1=1.625、7-1=1.75…）。
     // 第1轮（round=1）mul=1.0，1-1 是最低难度；1-5 通关进入 2-1 时 round=2，mul=1.125，难度增大。
-    const r = Math.max(1, Math.min(5, round || 1));
+    const r = Math.max(1, round || 1);
     const mul = 1 + (r - 1) * 0.125;
     TUNING.roundMul = mul;
     TUNING.speedScale *= mul;                       // 速度整体 ×倍率
@@ -5741,7 +5740,7 @@ function boot() {
             setTimeout(() => {
                 try {
                     const nextLevel = app.level >= LEVELS.length ? 1 : app.level + 1;
-                    const nextRound = app.level >= LEVELS.length && app.round < 5 ? app.round + 1 : app.round;
+                    const nextRound = app.level >= LEVELS.length ? app.round + 1 : app.round;
                     nextTemplateCache = {
                         level: nextLevel,
                         round: nextRound,
@@ -5874,10 +5873,10 @@ function boot() {
     app.restart = () => { resetRunCounters(); startLevelAsync(1); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
     app.togglePause = togglePause;
     app.nextLevel = () => {
-        const nextRound = app.level >= LEVELS.length && app.round < 5 ? app.round + 1 : app.round;
+        const nextRound = app.level >= LEVELS.length ? app.round + 1 : app.round;
         if (nextTemplateCache && nextTemplateCache.round === nextRound) app.round = nextRound;
-        if (app.level >= LEVELS.length) { // 第5关通关 → 进下一轮第1关（最多到 5-1）
-            if (app.round < 5) app.round++;
+        if (app.level >= LEVELS.length) { // 第5关通关 → 进下一轮第1关（轮次不封顶，难度随轮次一直涨）
+            app.round = nextRound;
             startLevelAsync(1, true);
         }
         else startLevelAsync(app.level + 1, true);
@@ -6066,26 +6065,24 @@ function boot() {
         hud.kills = app.game.kills;
         hud.length = app.game.player.cells.length;
         hud.speed = speedForLength(hud.length);
-        // 得分加命：本轮累计分每满 200 分 +1 命（固定 200，不翻倍；上限 lifeCap），跨关累加、重开清零
+        // 得分加命：本轮累计分每满 200 分 +1 命（固定 200，不翻倍；命数不封顶），跨关累加、重开清零
         if (app.game.phase === 'playing' || app.game.phase === 'victory_delay') {
             const scoreNow = runScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
                 // 全命没了（lives=0，玩头命阶段）不再发普通命：否则得分把命从 0 加回 4，「头命没了结束游戏」直接失效。
-                // lifeGranted 照常推进（阈值 200,400,600…继续走），既不补命也不让 while 死循环。
-                if (app.game.lives > 0 && app.game.lives < TUNING.lifeCap) {
+                // lifeGranted 照常推进（阈值 200,400,600…继续走），既不补命也不让 while 死循环。命数不封顶，上不封顶地攒。
+                if (app.game.lives > 0) {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
                 }
                 lifeGranted++;
                 nextLifeAt = (lifeGranted + 1) * TUNING.extraLifeScore; // 200,400,600,800... 固定步长
             }
-            // 爆头加头命：全局累计每 3 次子弹爆头 +1 颗头命（只有头没尾巴，上限 lifeCap）
+            // 爆头加头命：全局累计每 3 次子弹爆头 +1 颗头命（只有头没尾巴，头命不封顶）
             while (totalHeadShots >= nextHeadLifeAt) {
-                if (bankedHeadLives < TUNING.lifeCap) {
-                    bankedHeadLives += 1;
-                    app.game.headLives = bankedHeadLives; // HUD 与库存同步
-                    setBanner(t('killLife3'));
-                }
+                bankedHeadLives += 1;
+                app.game.headLives = bankedHeadLives; // HUD 与库存同步
+                setBanner(t('killLife3'));
                 headLifeGranted++;
                 nextHeadLifeAt = (headLifeGranted + 1) * TUNING.killLifeEvery; // 3,6,9... 固定步长
             }
