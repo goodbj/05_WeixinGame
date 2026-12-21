@@ -143,6 +143,32 @@ ok('真机修复：子弹寿命按地图对角线算，不再半截凭空消失�
     assert(/enemy\.desiredDir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 desiredDir 应与 spawnDir 锁死');
 });
 
+ok('规则：吃果后下一颗——玩家 1 节立刻刷（谁吃都刷），>=2 节 3~10 秒随机刷', () => {
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    const g = t.createGame(t.generateMaze(4242), 4242);
+    assert(g && g.updateFruits, '应能建局并有 updateFruits');
+    // 玩家 1 节：敌方吃掉果子也应立刻刷下一颗
+    g.debugSetLength(g.player, 1);
+    g.fruits.length = 0;
+    g.fruitTimer = 999;
+    const e = g.enemies[0];
+    e.warning = 0;
+    g.debugSetLength(e, 3);
+    g.debugSpawnFruitAt(e.cells[0].x, e.cells[0].y);
+    g.updateFruits(0.016);
+    assert(g.fruits.length === 1, '玩家 1 节时敌吃果也应立刻刷下一颗，实为 ' + g.fruits.length);
+    assert(g.fruitTimer === 0, '玩家 1 节吃完下一颗 timer 应为 0');
+    // 玩家 2 节：吃完 timer 落在 3~10 秒
+    g.debugSetLength(g.player, 2);
+    g.fruits.length = 0;
+    g.fruitTimer = 999;
+    g.debugSpawnFruitAt(g.player.cells[0].x, g.player.cells[0].y);
+    g.updateFruits(0.016);
+    assert(g.fruitTimer >= 3 && g.fruitTimer <= 10, '玩家 2 节吃完应在 3~10 秒随机刷，实为 ' + g.fruitTimer);
+    assert(g.fruits.length === 0, '3~10 秒等待期场上不应立刻补果');
+});
+
 ok('规则：迷宫生成连通且规格合规', () => {
     const t = sandbox.__mazeTest;
     for (let i = 0; i < 5; i++) {

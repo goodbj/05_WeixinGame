@@ -1805,6 +1805,18 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     js = js.replace(npcSpawnDirAnchor, `        enemy.spawnDir = { x: enemy.desiredDir.x, y: enemy.desiredDir.y }; // 龙头朝向 = 落地首步方向
         enemy.dir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y }; // 身体朝向同步锁死，避免预警头与落地身子岔劈
         enemy.desiredDir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y };`);
+
+    // 4c5. 吃果后触发下一颗（老泡儿 2026-12-22 定）：
+    //      玩家 1 节时吃完立刻刷（谁吃都刷）；玩家 >=2 节时吃完后 3~10 秒随机刷，
+    //      仍维持「场上最多 1 颗」规则，倒计时直接接管 fruitTimer。
+    // 真源 HTML 是 CRLF，锚点只用单行，避开换行符差异
+    const fruitEatenAnchor = '                this.events.onEnemyFruit(c);\r\n            }';
+    if (!js.includes(fruitEatenAnchor)) die('吃果结算锚点未找到');
+    js = js.replace(fruitEatenAnchor, fruitEatenAnchor + `
+            // 吃完就定下一颗：玩家 1 节立刻刷（谁吃都刷），>=2 节 3~10 秒随机刷
+            this.fruitTimer = this.player.cells.length <= 1 ? 0 : 3 + this.rng.next() * 7;
+            if (this.fruitTimer <= 0) this.spawnFruit();`);
+    if (!js.includes('3 + this.rng.next() * 7')) die('吃果后 3~10s 随机刷注入失败');
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）

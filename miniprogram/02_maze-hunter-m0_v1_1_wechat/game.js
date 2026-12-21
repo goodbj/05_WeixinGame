@@ -4924,6 +4924,9 @@ class Game {
             } else if (this.events && this.events.onEnemyFruit) {
                 this.events.onEnemyFruit(c);
             }
+            // 吃完就定下一颗：玩家 1 节立刻刷（谁吃都刷），>=2 节 3~10 秒随机刷
+            this.fruitTimer = this.player.cells.length <= 1 ? 0 : 3 + this.rng.next() * 7;
+            if (this.fruitTimer <= 0) this.spawnFruit();
         }
     }
     spawnFruit() {
