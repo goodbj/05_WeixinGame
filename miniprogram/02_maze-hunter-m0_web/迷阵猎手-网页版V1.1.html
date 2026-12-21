@@ -4510,7 +4510,7 @@ class Game {
                 } else {
                     const p = this.player;
                     this.tailBurst(b.x, b.y, '#ff8a5c');
-                    p.invincible = 0.5;
+                    // 2026-12-21 老泡儿拍板：消尾不要免疫，被打掉尾巴立刻可再受击（删除了原 p.invincible = 0.5）
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
                         // 扣命顺序（2026-12-21 老泡儿定稿）：先扣普通命 3→2→1→0，全命没了才烧头命；扣完两种都没了立刻结束，命0不白送复活（堵死「四条命」）
