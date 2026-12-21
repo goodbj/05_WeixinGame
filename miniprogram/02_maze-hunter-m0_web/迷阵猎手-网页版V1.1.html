@@ -6070,7 +6070,9 @@ function boot() {
         if (app.game.phase === 'playing' || app.game.phase === 'victory_delay') {
             const scoreNow = runScore + app.game.score;
             while (scoreNow >= nextLifeAt) {
-                if (app.game.lives < TUNING.lifeCap) {
+                // 全命没了（lives=0，玩头命阶段）不再发普通命：否则得分把命从 0 加回 4，「头命没了结束游戏」直接失效。
+                // lifeGranted 照常推进（阈值 200,400,600…继续走），既不补命也不让 while 死循环。
+                if (app.game.lives > 0 && app.game.lives < TUNING.lifeCap) {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
                 }
