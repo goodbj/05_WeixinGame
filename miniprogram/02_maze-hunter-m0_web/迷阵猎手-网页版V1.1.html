@@ -3251,8 +3251,8 @@ function applyLevel(level, round) {
     TUNING.chaseDurationMin *= mul; TUNING.chaseDurationMax *= mul; // 追人时长
     TUNING.enemyFireMin /= mul; TUNING.enemyFireMax /= mul;   // 开火间隔 ÷倍率（更频繁）
     TUNING.tailChaseInterval /= mul; TUNING.tailChaseDuration *= mul; // 追尾更频繁更久
-    TUNING.playerBulletSpeed *= mul;   // 玩家弹速随轮次提速（单头也追得上子弹）
-    TUNING.bulletSpeed *= mul;         // NPC 弹速随轮次提速
+    TUNING.playerBulletSpeed *= TUNING.speedScale; // 玩家弹速随关卡+轮数同步提速（与单头同倍率，子弹永远追得上头）
+    TUNING.bulletSpeed *= TUNING.speedScale;       // NPC 弹速随关卡+轮数同步提速
     return cfg;
 }
 const CELL = 24; // 逻辑格边长（像素）
