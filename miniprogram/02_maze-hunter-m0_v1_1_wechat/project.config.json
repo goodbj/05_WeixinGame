@@ -1,0 +1,43 @@
+{
+  "description": "迷阵猎手 V1.1 微信小游戏（网页版单文件抽出移植；AppID 测试号，不碰生产）",
+  "packOptions": {
+    "ignore": [
+      { "value": "scripts", "type": "folder" },
+      { "value": "tools", "type": "folder" },
+      { "value": "node_modules", "type": "folder" }
+    ],
+    "include": []
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": false,
+    "enhance": false,
+    "postcss": false,
+    "minified": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "libVersion": "2.32.3",
+  "appid": "wx180412ccc1fa40e6",
+  "projectname": "maze-hunter-v1-1-wechat",
+  "simulatorType": "wechat",
+  "simulatorPluginLibVersion": {},
+  "condition": {},
+  "isGameTourist": false,
+  "editorSetting": {}
+}
