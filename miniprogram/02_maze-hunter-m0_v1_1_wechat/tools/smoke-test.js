@@ -100,15 +100,23 @@ ok('规则：五关难度梯度 speedScale 1.0→1.8', () => {
     assert(Math.abs(t.LEVELS[4].speedScale - 1.8) < 0.001, '5 关 speedScale=1.8');
 });
 
-ok('规则：轮次倍率不封顶（手机端整体降维 40%：基准 0.6，每轮仍 +12.5% 相对增幅）', () => {
+ok('规则：轮次倍率不封顶（手机端全局 GAME_TIME_SCALE=0.6 降维 40%，玩家容错计时不动）', () => {
     const t = sandbox.__mazeTest;
     t.applyLevel(1, 1);
     const s1 = t.TUNING.speedScale;
     t.applyLevel(1, 10);
     const s10 = t.TUNING.speedScale;
-    assert(Math.abs(s1 - 0.6) < 0.001, '1轮 speedScale=0.6（手机降维 40%），实为 ' + s1);
+    assert(Math.abs(s1 - 0.6) < 0.001, '1轮 speedScale=0.6（降维 40%），实为 ' + s1);
     assert(s10 > s1 * 1.9, '10轮 speedScale 应 >1轮 1.9 倍（不封顶），实为 ' + s10);
     assert(Math.abs(s10 - 0.6 * 2.125) < 0.001, '10轮应为 0.6*2.125=1.275');
+    // 全局时间缩放常量 + 难度计时联动，玩家容错计时保持原样
+    assert(/const GAME_TIME_SCALE = 0\.6;/.test(src), '应有全局 GAME_TIME_SCALE=0.6');
+    t.applyLevel(1, 1);
+    assert(Math.abs(t.TUNING.timeScale - 1 / 0.6) < 0.001, '1轮 timeScale 应为 1/0.6，实为 ' + t.TUNING.timeScale);
+    assert(Math.abs(t.TUNING.npcSpawnWarning - 3) < 0.001, '出生预警 3s 不动');
+    assert(Math.abs(t.TUNING.respawnInvincible - 1.6) < 0.001, '复活免疫 1.6s 不动');
+    assert(/this\.respawnTimer=2\.0;/.test(src), '死后重生预告 2s 不动（别拉成煎熬）');
+    assert(/if \(e\.deadEndTime >= 10 \* TUNING\.timeScale\)/.test(src), '死路自爆 10s 要按 timeScale 拉长');
 });
 
 ok('规则：迷宫生成连通且规格合规', () => {

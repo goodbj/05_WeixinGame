@@ -1733,14 +1733,44 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? function () { return performance.now(); } : function () { return Date.now(); };`);
 }
 
-// 4c. 手机端整体难度降维 40%：老泡儿定策（2026-12-22）——现在 1-1 的难度像电脑玩 3-1，
-//     手机玩家初始难度降 40% 才友好。玩家/敌人/子弹/追人/开火全走 applyLevel 的 mul，
-//     一处乘 0.6 即整体降维（纯放慢节奏，相对难度不变，只是给足反应时间）。
-//     mul 原计算：1 + (round-1)*0.125；改成 0.6*(1+(round-1)*0.125)，轮差仍是每轮 +12.5% 相对增幅。
+// 4c. 手机端整体难度降维 40%（老泡儿 2026-12-22 定策 + 拍板）：
+//     一处全局常量 GAME_TIME_SCALE=0.6，只作用于「难度相关」的速度/计时；
+//     与难度无关的玩家容错与视觉节奏保持原样：死后重生预告 2s / 出生预警 3s / 复活免疫 1.6s /
+//     尸体动画 / 视觉脉冲 / 横幅，都不乘这个系数。
+//     applyLevel 里 mul = GAME_TIME_SCALE * (1+(round-1)*0.125)，让移动速度、子弹速度、
+//     追人视野概率时长、开火间隔、追尾全降维；timeScale=1/mul 再把写死的难度计时同步拉长。
+//     轮次相对梯度（每轮 +12.5%、不封顶）100% 保留。要调快慢只改 GAME_TIME_SCALE 一处。
 {
+    const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
+    if (!iifeAnchor.test(js)) die('IIFE 锚点未找到');
+    js = js.replace(iifeAnchor, (m0) => m0 + `
+    // 手机端整体难度降维系数（老泡儿 2026-12-22 定策：0.6=降40%，1.0=电脑原速）
+    // 只作用于难度相关参数；与难度无关的死后重生2s/出生预警3s/复活免疫1.6s/视觉脉冲保持原样
+    const GAME_TIME_SCALE = 0.6;`);
+
     const mulRe = /const mul = 1 \+ \(r - 1\) \* 0\.125;/;
     if (!mulRe.test(js)) die('applyLevel 轮数倍率锚点未找到（真源结构变了？）');
-    js = js.replace(mulRe, `const mul = 0.6 * (1 + (r - 1) * 0.125); // 手机端整体难度 ×0.6（老泡儿 2026-12-22 定策：初始难度降 40%）`);
+    js = js.replace(mulRe, `const mul = GAME_TIME_SCALE * (1 + (r - 1) * 0.125); // 手机端整体难度降维（GAME_TIME_SCALE=0.6）`);
+
+    const roundAnchor = '    TUNING.roundMul = mul;';
+    if (!js.includes(roundAnchor)) die('applyLevel roundMul 锚点未找到');
+    js = js.replace(roundAnchor, roundAnchor + '\n    TUNING.timeScale = 1 / mul; // 难度相关写死计时按 1/mul 同步拉长（玩家容错类不乘）');
+
+    // 只补难度相关的写死计时点；玩家容错（respawnTimer=2.0/npcSpawnWarning=3/respawnInvincible=1.6）与视觉脉冲一律不动
+    const subs = [
+        ['const stuck = stall.time > 1.2;', 'const stuck = stall.time > 1.2 * TUNING.timeScale;'],
+        ['if (e.deadEndTime >= 10) {', 'if (e.deadEndTime >= 10 * TUNING.timeScale) {'],
+        ['this.enemyFireTimers.push(3 + this.rng.next() * 2);', 'this.enemyFireTimers.push((3 + this.rng.next() * 2) * TUNING.timeScale);'],
+        ['this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);', 'this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);'],
+        ['this.victoryDelayTimer = 5;', 'this.victoryDelayTimer = 5 * TUNING.timeScale;'],
+        ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);',
+         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale;'],
+        ['this.rng.next() < dt * 0.6', 'this.rng.next() < dt * 0.6 / TUNING.timeScale'],
+    ];
+    for (const [from, to] of subs) {
+        if (!js.includes(from)) die('计时降维锚点未找到: ' + from);
+        js = js.split(from).join(to);
+    }
 }
 
 // ============================================================

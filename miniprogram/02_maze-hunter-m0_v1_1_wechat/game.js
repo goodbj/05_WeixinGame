@@ -3088,6 +3088,9 @@
  */
 (function () {
 'use strict';
+    // 手机端整体难度降维系数（老泡儿 2026-12-22 定策：0.6=降40%，1.0=电脑原速）
+    // 只作用于难度相关参数；与难度无关的死后重生2s/出生预警3s/复活免疫1.6s/视觉脉冲保持原样
+    const GAME_TIME_SCALE = 0.6;
     // 帧时钟：微信真机无 performance（模拟器有），统一兜底 Date.now()
     const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? function () { return performance.now(); } : function () { return Date.now(); };
 
@@ -3226,8 +3229,9 @@ function applyLevel(level, round) {
     // 轮数倍率：1-1 为基准 1.0，往后每轮 +12.5%（(round-1)*0.125），轮次不封顶 → 难度随轮次一直涨（6-1=1.625、7-1=1.75…）。
     // 第1轮（round=1）mul=1.0，1-1 是最低难度；1-5 通关进入 2-1 时 round=2，mul=1.125，难度增大。
     const r = Math.max(1, round || 1);
-    const mul = 0.6 * (1 + (r - 1) * 0.125); // 手机端整体难度 ×0.6（老泡儿 2026-12-22 定策：初始难度降 40%）
+    const mul = GAME_TIME_SCALE * (1 + (r - 1) * 0.125); // 手机端整体难度降维（GAME_TIME_SCALE=0.6）
     TUNING.roundMul = mul;
+    TUNING.timeScale = 1 / mul; // 难度相关写死计时按 1/mul 同步拉长（玩家容错类不乘）
     TUNING.speedScale *= mul;                       // 速度整体 ×倍率
     TUNING.chaseRange = Math.round(TUNING.chaseRange * mul); // 追人视野
     TUNING.chaseChance = Math.min(1, TUNING.chaseChance * mul); // 追人概率（封顶 1）
@@ -4125,7 +4129,7 @@ class Game {
         this.tailChaseRemain = 0; // 追尾剩余秒数
         this.maze = maze;
         this.rng = new Rng(seed);
-        this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场第一颗 30~90 秒后随机出现
+        this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale; // 开场第一颗 30~90 秒后随机出现
         this.events = events;
         this.spawns = spawns;
         this.player = this.makeCreature('player', spawns.player, (() => {
@@ -4203,7 +4207,7 @@ class Game {
         this.aiStates.push('预警');
         this.aiStalls.push({ key: '', time: 0 });
         this.chaseTimers.push(0);
-        this.enemyFireTimers.push(3 + this.rng.next() * 2);
+        this.enemyFireTimers.push((3 + this.rng.next() * 2) * TUNING.timeScale);
         this.spawnedCount++;
         if (this.events && this.events.onWarn) this.events.onWarn(enemy);
     }
@@ -4423,7 +4427,7 @@ class Game {
         // 第 3 条：杀满 10 个才赢；时间到算失败（超时未清场）。
         if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
             this.phase = 'victory_delay';
-            this.victoryDelayTimer = 5;
+            this.victoryDelayTimer = 5 * TUNING.timeScale;
             (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
         }
     }
@@ -4535,12 +4539,12 @@ class Game {
             stall.key = stallKey;
             stall.time = 0;
         }
-        const stuck = stall.time > 1.2;
+        const stuck = stall.time > 1.2 * TUNING.timeScale;
         // 死胡同自爆：可走方向 ≤1 且持续 10 秒，自爆消失
         const openDirs = DIRECTIONS.filter((d) => this.maze.canStep(head.x, head.y, d.x, d.y));
         if (openDirs.length <= 1) {
             e.deadEndTime = (e.deadEndTime || 0) + dt;
-            if (e.deadEndTime >= 10) {
+            if (e.deadEndTime >= 10 * TUNING.timeScale) {
                 this.retireEnemy(e, 'deadend'); // 自爆计入击杀 + 补位，游戏不再卡住
                 return;
             }
@@ -4561,7 +4565,7 @@ class Game {
         }
         this.chaseTimers[index] = chase;
         this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
-        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6)
+        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6 / TUNING.timeScale)
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);
         this.updateCreature(e, dt);
     }
@@ -4805,7 +4809,7 @@ class Game {
             this.enemyFireTimers[i] -= dt;
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
             if (this.tailChaseTarget === e && this.player.cells.length >= TUNING.maxLength)
-                this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);
+                this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);
             if (this.enemyFireTimers[i] > 0)
                 continue;
             this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
@@ -4880,7 +4884,7 @@ class Game {
         var _a, _b;
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
-            this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);
+            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale;
             this.spawnFruit();
         }
         const eaters = [{ c: this.player, isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
