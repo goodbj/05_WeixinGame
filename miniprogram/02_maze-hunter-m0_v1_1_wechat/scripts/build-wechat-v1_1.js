@@ -1,7 +1,7 @@
 /**
  * 迷阵猎手 V1.1 网页版 → 微信小游戏 转换脚本
  * 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽 <script>，
- * 修掉微信端 DOM/音频/触摸坐标坑，输出单文件 game.js。
+ * 修掉微信端 DOM/音频/触摸坐标/画布铺满坑，输出单文件 game.js。
  * 真源只读；本脚本与产物都落 02_maze-hunter-m0_v1_1_wechat/。
  */
 'use strict';
@@ -20,41 +20,88 @@ if (!m) {
 let js = m[1];
 const beforeLen = js.length;
 
-// ---- 1. 修微信端触摸坐标：createWechatSurface 用 clientX/clientY 直接用，需按窗口尺寸换算 ----
-function patchWechatTouchCoords(src) {
-    // 在 createWechatSurface 开头插入窗口尺寸与换算函数
-    const anchor = /function createWechatSurface\(wx\) \{\r?\n\s*const canvas = wx\.createCanvas\(\);/;
-    const inject = `function createWechatSurface(wx) {
-    // 微信 touch.clientX/clientY 是屏幕 CSS 像素；画布是 312×600 逻辑像素，必须换算。
-    let _winW = 0, _winH = 0;
+function die(msg) { console.error(msg); process.exit(1); }
+
+// ============================================================
+// 1. 微信端布局统一层：画布铺满窗口 + 逻辑 312×600 等比居中 + 触摸逆变换
+//    ——网页版靠 CSS 把 canvas 等比缩放居中；微信没 CSS，必须手动做。
+// ============================================================
+
+// 1a. 在 createWechatSurface 开头注入布局计算 + 触摸逆变换
+//     画布物理尺寸 = 窗口 CSS 尺寸 * dpr；逻辑内容按 short 边等比居中。
+const surfaceAnchor = /function createWechatSurface\(wx\) \{\r?\n\s*const canvas = wx\.createCanvas\(\);/;
+const surfaceInject = `function createWechatSurface(wx) {
+    // === 微信布局层：主 canvas 铺满窗口，逻辑 312×600 等比居中 ===
+    let _winW = 0, _winH = 0, _dpr = 1;
     try {
         const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
-        _winW = wi.windowWidth || wi.screenWidth || 0;
-        _winH = wi.windowHeight || wi.screenHeight || 0;
+        _winW = wi.windowWidth || wi.screenWidth || 375;
+        _winH = wi.windowHeight || wi.screenHeight || 667;
+        _dpr = wi.pixelRatio || 1;
     } catch (e) {}
-    const toX = (clientX) => (_winW > 0 ? Math.round(clientX * canvas.width / _winW) : clientX);
-    const toY = (clientY) => (_winH > 0 ? Math.round(clientY * canvas.height / _winH) : clientY);
-    const canvas = wx.createCanvas();`;
-    if (!anchor.test(src)) {
-        console.error('createWechatSurface 锚点未找到');
-        process.exit(1);
-    }
-    src = src.replace(anchor, inject);
-    // 把 createWechatSurface 内部的 t.clientX/t.clientY 换成 toX/toY（只在这个函数体范围内）
-    const start = src.indexOf('function createWechatSurface(wx) {');
-    const end = src.indexOf('function createBrowserSurface()', start);
-    if (start < 0 || end < 0) {
-        console.error('createWechatSurface 范围定位失败');
-        process.exit(1);
-    }
-    let body = src.slice(start, end);
-    body = body.replace(/t\.clientX/g, 'toX(t.clientX)').replace(/t\.clientY/g, 'toY(t.clientY)');
-    src = src.slice(0, start) + body + src.slice(end);
-    return src;
-}
-js = patchWechatTouchCoords(js);
+    const canvas = wx.createCanvas();
+    // 物理像素铺满窗口（微信主 canvas 必须等于窗口物理尺寸才铺满）
+    canvas.width = Math.round(_winW * _dpr);
+    canvas.height = Math.round(_winH * _dpr);
+    // 逻辑比例 VIEW_W×VIEW_H 在物理画布里的缩放与居中偏移（VIEW_W/VIEW_H 在 boot 前已定义）
+    const _scale = Math.min(canvas.width / VIEW_W, canvas.height / VIEW_H);
+    const _ox = (canvas.width - VIEW_W * _scale) / 2;
+    const _oy = (canvas.height - VIEW_H * _scale) / 2;
+    // 暴露给 render：setTransform(_scale,0,0,_scale,_ox,_oy) 后按逻辑坐标绘制
+    globalThis.__wxLayout = { scale: _scale, ox: _ox, oy: _oy, physW: canvas.width, physH: canvas.height, dpr: _dpr };
+    // 触摸逆变换：clientX/clientY(CSS px) → 物理(*dpr) → 逻辑((phys-ox)/scale)
+    const toX = (clientX) => Math.round((clientX * _dpr - _ox) / _scale);
+    const toY = (clientY) => Math.round((clientY * _dpr - _oy) / _scale);`;
+if (!surfaceAnchor.test(js)) die('createWechatSurface 锚点未找到');
+js = js.replace(surfaceAnchor, surfaceInject);
 
-// ---- 2. localStorage → loadString/saveString（仅 initLang 与 handleTap 里裸写的几处） ----
+// 1b. 把 createWechatSurface 内部的 t.clientX/t.clientY 换成 toX/toY（只在该函数体）
+{
+    const s = js.indexOf('function createWechatSurface(wx) {');
+    const e = js.indexOf('function createBrowserSurface()', s);
+    if (s < 0 || e < 0) die('createWechatSurface 范围定位失败');
+    let body = js.slice(s, e);
+    body = body.replace(/t\.clientX/g, 'toX(t.clientX)').replace(/t\.clientY/g, 'toY(t.clientY)');
+    js = js.slice(0, s) + body + js.slice(e);
+}
+
+// 1c. boot()：微信端不再把 canvas 暴力设成 312×600（那是画布没铺满的根儿）。
+//     浏览器端保持原样（CSS 控制显示尺寸）。
+const bootCanvasAnchor = `    const canvas = surface.canvas;\r\n    canvas.width = VIEW_W;\r\n    canvas.height = VIEW_H;`;
+const bootCanvasReplace = `    const canvas = surface.canvas;
+    // 微信端主 canvas 已在 createWechatSurface 里按窗口物理尺寸铺满（铺满+居中由 __wxLayout 负责），
+    // 这里只给浏览器端设 312×600 逻辑尺寸（浏览器靠 CSS 等比缩放居中）。
+    if (typeof wx === 'undefined' || typeof wx.createCanvas !== 'function') {
+        canvas.width = VIEW_W;
+        canvas.height = VIEW_H;
+    }`;
+if (js.indexOf(bootCanvasAnchor) >= 0) {
+    js = js.replace(bootCanvasAnchor, bootCanvasReplace);
+} else {
+    // 兼容 LF 换行
+    const lf = `    const canvas = surface.canvas;\n    canvas.width = VIEW_W;\n    canvas.height = VIEW_H;`;
+    if (js.indexOf(lf) < 0) die('boot canvas 锚点未找到');
+    js = js.replace(lf, bootCanvasReplace);
+}
+
+// 1d. render()：每帧开头先清空整个物理画布，再设逻辑变换。
+//     clearRect 必须在 setTransform 之前用物理尺寸清（否则只清逻辑 312×600 那块，边上留残影）。
+const renderAnchor = `    ctx.clearRect(0, 0, VIEW_W, VIEW_H);`;
+const renderReplace = `    // 微信端：先按物理尺寸清全屏，再设逻辑变换（浏览器端无 __wxLayout，变换为单位阵）
+    const _wx = globalThis.__wxLayout;
+    if (_wx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, _wx.physW, _wx.physH);
+        ctx.setTransform(_wx.scale, 0, 0, _wx.scale, _wx.ox, _wx.oy);
+    } else {
+        ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    }`;
+if (js.indexOf(renderAnchor) < 0) die('render clearRect 锚点未找到');
+js = js.replace(renderAnchor, renderReplace);
+
+// ============================================================
+// 2. localStorage → loadString/saveString（微信端走 wx.storage）
+// ============================================================
 js = js.replace("MUSIC_ON = localStorage.getItem('maze-hunter-music') === 'on';",
     "MUSIC_ON = loadString('maze-hunter-music') === 'on';");
 js = js.replace("saved = localStorage.getItem('maze-hunter-lang') || '';",
@@ -66,30 +113,25 @@ js = js.replace("localStorage.setItem('maze-hunter-lang', LANG);",
 js = js.replace("try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on' : 'off'); } catch {}",
     "saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');");
 
-// ---- 3. refreshTip 里的 document.getElementById('tip') 在微信端已 try/catch 吞掉，保留无害；
-//        但 initLang 里 navigator 引用已上面替换。 ----
-
-// ---- 3.5 指针/触摸双发铁律：微信端 onPointerDown 强制 noop。
-//        网页版 createWechatSurface 的 wx.onTouchStart 本来就不调 pointerDownHandlers，
-//        但 main.js 同时注册了 onTouchTap(handleTap) 与 onPointerDown(handleTap)。
-//        这里把微信 surface 的 onPointerDown 换空，确保单指只走 onTouchTap 一套，
-//        绝不开→关/暂→恢复双发。 ----
+// ============================================================
+// 3. 指针/触摸双发铁律：微信端 onPointerDown noop
+// ============================================================
 js = js.replace(
     /onPointerDown\(h\) \{ pointerDownHandlers\.push\(h\); \},/,
     `onPointerDown(h) { void h; /* 微信端禁用 pointer 回调：触摸只走 onTouchTap，防双发 */ },`
 );
 
-// ---- 4. BGM：微信端无 AudioContext，createBgm 的 ensure() 返回 null → 静默。
-//        这里不改逻辑（音乐默认关，用户主动开才尝试；微信端静默不影响玩法），
-//        保留 base64 内联（1.48MB）以便将来接 wx.createInnerAudioContext。 ----
+// ============================================================
+// 4. BGM：微信无 AudioContext → 静默降级（音乐默认关，不影响玩法）
+// ============================================================
 
-// ---- 5. boot 判断：微信端认 wx.createCanvas，网页端认 document ——原文已兼容，保留。 ----
-
-// ---- 6. 写产物 ----
+// ============================================================
+// 5. 写产物
+// ============================================================
 const header = `/**
  * 迷阵猎手 V1.1 · 微信小游戏单文件入口
  * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽出并转换。
- * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（触摸坐标换算、存储、音频降级）。
+ * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（画布铺满+等比居中、触摸逆变换、存储、音频降级）。
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 `;

@@ -62,8 +62,9 @@ vm.createContext(sandbox);
 
 ok('game.js 能在模拟 wx 环境 boot 不崩', () => {
     vm.runInContext(src, sandbox, { filename: 'game.js' });
-    assert(canvasStub.width === 312, 'canvas.width 应为 312，实为 ' + canvasStub.width);
-    assert(canvasStub.height === 600, 'canvas.height 应为 600，实为 ' + canvasStub.height);
+    assert(canvasStub.width === 750, 'canvas.width 应为 375*2=750（铺满窗口），实为 ' + canvasStub.width);
+    assert(canvasStub.height === 1624, 'canvas.height 应为 812*2=1624（铺满窗口），实为 ' + canvasStub.height);
+    assert(sandbox.__wxLayout && sandbox.__wxLayout.scale > 0, '__wxLayout 布局层应存在');
 });
 
 ok('__mazeTest 钩子暴露核心规则', () => {
@@ -71,7 +72,7 @@ ok('__mazeTest 钩子暴露核心规则', () => {
     assert(t && t.Game && t.Maze && t.TUNING && t.generateMaze, '__mazeTest 缺核心对象');
 });
 
-ok('触摸坐标换算：clientX/clientY → 312×600 画布', () => {
+ok('触摸坐标换算：clientX/clientY → 逻辑坐标（铺满+居中逆变换）', () => {
     // 注入一个探针：替换 app 的 handleTap 捕获坐标不方便，直接看 surface 的 toX/toY 行为。
     // 触发一次 touchstart，坐标 (375, 812) 应换算成 (312, 600)。
     // 用 __mazeHunter 暴露的 surface  indirect：我们检查注册进 startHandlers 的回调收到的坐标。

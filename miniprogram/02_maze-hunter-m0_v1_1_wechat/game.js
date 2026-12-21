@@ -1,7 +1,7 @@
 /**
  * 迷阵猎手 V1.1 · 微信小游戏单文件入口
  * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽出并转换。
- * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（触摸坐标换算、存储、音频降级）。
+ * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（画布铺满+等比居中、触摸逆变换、存储、音频降级）。
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 
@@ -4911,16 +4911,27 @@ function createSurface() {
     return createBrowserSurface();
 }
 function createWechatSurface(wx) {
-    // 微信 touch.clientX/clientY 是屏幕 CSS 像素；画布是 312×600 逻辑像素，必须换算。
-    let _winW = 0, _winH = 0;
+    // === 微信布局层：主 canvas 铺满窗口，逻辑 312×600 等比居中 ===
+    let _winW = 0, _winH = 0, _dpr = 1;
     try {
         const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
-        _winW = wi.windowWidth || wi.screenWidth || 0;
-        _winH = wi.windowHeight || wi.screenHeight || 0;
+        _winW = wi.windowWidth || wi.screenWidth || 375;
+        _winH = wi.windowHeight || wi.screenHeight || 667;
+        _dpr = wi.pixelRatio || 1;
     } catch (e) {}
-    const toX = (clientX) => (_winW > 0 ? Math.round(clientX * canvas.width / _winW) : clientX);
-    const toY = (clientY) => (_winH > 0 ? Math.round(clientY * canvas.height / _winH) : clientY);
     const canvas = wx.createCanvas();
+    // 物理像素铺满窗口（微信主 canvas 必须等于窗口物理尺寸才铺满）
+    canvas.width = Math.round(_winW * _dpr);
+    canvas.height = Math.round(_winH * _dpr);
+    // 逻辑比例 VIEW_W×VIEW_H 在物理画布里的缩放与居中偏移（VIEW_W/VIEW_H 在 boot 前已定义）
+    const _scale = Math.min(canvas.width / VIEW_W, canvas.height / VIEW_H);
+    const _ox = (canvas.width - VIEW_W * _scale) / 2;
+    const _oy = (canvas.height - VIEW_H * _scale) / 2;
+    // 暴露给 render：setTransform(_scale,0,0,_scale,_ox,_oy) 后按逻辑坐标绘制
+    globalThis.__wxLayout = { scale: _scale, ox: _ox, oy: _oy, physW: canvas.width, physH: canvas.height, dpr: _dpr };
+    // 触摸逆变换：clientX/clientY(CSS px) → 物理(*dpr) → 逻辑((phys-ox)/scale)
+    const toX = (clientX) => Math.round((clientX * _dpr - _ox) / _scale);
+    const toY = (clientY) => Math.round((clientY * _dpr - _oy) / _scale);
     const startHandlers = [];
     const moveHandlers = [];
     const endHandlers = [];
@@ -5550,7 +5561,15 @@ function render(ctx, app, options = {}) {
     var _a, _b;
     const { game, hud } = app;
     const time = game.elapsed;
-    ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    // 微信端：先按物理尺寸清全屏，再设逻辑变换（浏览器端无 __wxLayout，变换为单位阵）
+    const _wx = globalThis.__wxLayout;
+    if (_wx) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, _wx.physW, _wx.physH);
+        ctx.setTransform(_wx.scale, 0, 0, _wx.scale, _wx.ox, _wx.oy);
+    } else {
+        ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    }
     // 屏幕震动只作用在世界层，HUD 保持稳定
     ctx.save();
     if (app.shake > 0.1) {
@@ -5648,8 +5667,12 @@ const DIRS = {
 function boot() {
     const surface = createSurface();
     const canvas = surface.canvas;
-    canvas.width = VIEW_W;
-    canvas.height = VIEW_H;
+    // 微信端主 canvas 已在 createWechatSurface 里按窗口物理尺寸铺满（铺满+居中由 __wxLayout 负责），
+    // 这里只给浏览器端设 312×600 逻辑尺寸（浏览器靠 CSS 等比缩放居中）。
+    if (typeof wx === 'undefined' || typeof wx.createCanvas !== 'function') {
+        canvas.width = VIEW_W;
+        canvas.height = VIEW_H;
+    }
     try {
         // 浏览器需要 CSS 尺寸；微信小游戏主屏 canvas 尺寸由 width/height 决定，style 可能不存在
         canvas.style.width = `${VIEW_W}px`;
