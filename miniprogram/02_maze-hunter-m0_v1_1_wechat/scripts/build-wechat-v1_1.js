@@ -687,6 +687,8 @@ function __respawnDir(maze,spot){
         const spot=__respawnSpot(this.maze);
         this.respawnSpot=spot;
         this.respawnDir=__respawnDir(this.maze,spot);
+        // 有命死亡也要在撞的瞬间播死亡音（原来只有全命没了才 onDeath 播，3条命+头命阶段全静音）
+        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();
     }
 ` + '$1');
     // respPlayer 内把写死 dir {1,0} 换成随机方向（scheduleRespawn 算好的）
@@ -738,6 +740,12 @@ function __respawnDir(maze,spot){
         ctx.restore();
         clearShadow(ctx);
     }`);
+
+    // (g) app 事件绑定：有命死亡也播死亡音+轻震（撞的瞬间给反馈，原来只有最后一条命才响）
+    const appDeathAnchor = /(        onDeath: \(cause\) => \{ sfx\.play\('death'\); shake = 14; setBanner\(cause\); \},)/;
+    if (!appDeathAnchor.test(js)) die('重生缓冲：onDeath 绑定锚点未找到');
+    js = js.replace(appDeathAnchor, (m0, a) => a + `
+        onPlayerDeath: () => { sfx.play('death'); shake = 10; },`);
 }
 
 // 4h. UI 改版「深空水晶舱」（老泡儿 2026-12-22：别照搬换色，要真好看）。

@@ -4179,6 +4179,8 @@ class Game {
         const spot=__respawnSpot(this.maze);
         this.respawnSpot=spot;
         this.respawnDir=__respawnDir(this.maze,spot);
+        // 有命死亡也要在撞的瞬间播死亡音（原来只有全命没了才 onDeath 播，3条命+头命阶段全静音）
+        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();
     }
 /** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
     respawnPlayer(length) {
@@ -6188,6 +6190,7 @@ function boot() {
         onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(t('enemyFruit', e.label)); },
         onTailChase: (e) => { sfx.play('warn'); setBanner(t('tailChase', e.label, TUNING.tailChaseDuration)); },
         onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
+        onPlayerDeath: () => { sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
         onVictoryDelay: () => {

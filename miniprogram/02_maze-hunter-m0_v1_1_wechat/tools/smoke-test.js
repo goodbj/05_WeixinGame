@@ -460,6 +460,16 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(game.player.invincible >= 1.5, '复活后应有 ~2 秒防撞免疫，实为 ' + game.player.invincible);
 });
 
+ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.play(death)', () => {
+    assert(src.indexOf('if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();') >= 0,
+        'scheduleRespawn 应触发 onPlayerDeath（撞的瞬间播死亡音）');
+    assert(src.indexOf("onPlayerDeath: () => { sfx.play('death'); shake = 10; }") >= 0,
+        'app 层应把 onPlayerDeath 绑定到 death 音+轻震');
+    // 全命没死仍走 onDeath（不会双响：if/else 互斥）
+    const deathBranch = src.match(/if \(this\.lives <= 0 && this\.headLives <= 0\) \{([\s\S]*?)\n\s*\} else \{[\s\S]*?scheduleRespawn/);
+    assert(deathBranch && deathBranch[1].indexOf('onDeath') >= 0, '最终死亡仍走 onDeath');
+});
+
 ok('撞头死回退：第二节身体不会弹到头前（用碰撞前第二节，不用探出去的当前头）', () => {
     assert(src.indexOf('cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));') >= 0,
         '回退头时第二节应取 cells.slice(1)（碰撞前第二节），不是 slice(0,len-1)（探出去的当前头）');
