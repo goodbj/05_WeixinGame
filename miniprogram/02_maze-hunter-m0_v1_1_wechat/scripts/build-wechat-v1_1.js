@@ -1756,6 +1756,16 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (!js.includes(roundAnchor)) die('applyLevel roundMul 锚点未找到');
     js = js.replace(roundAnchor, roundAnchor + '\n    TUNING.timeScale = 1 / mul; // 难度相关写死计时按 1/mul 同步拉长（玩家容错类不乘）');
 
+    // 星果基础间隔改 8~54s（老泡儿 2026-12-22 定），仍挂 TUNING.timeScale 全局联动
+    const fruitMinRe = /fruitIntervalMin: 30, \/\/ [^\n]*/;
+    if (!fruitMinRe.test(js)) die('fruitIntervalMin 锚点未找到');
+    js = js.replace(fruitMinRe, 'fruitIntervalMin: 8, // 8~54s 随机，乘 timeScale 后随全局降维联动');
+    const fruitMaxRe = /fruitIntervalMax: 90, \/\/ [^\n]*/;
+    if (!fruitMaxRe.test(js)) die('fruitIntervalMax 锚点未找到');
+    js = js.replace(fruitMaxRe, 'fruitIntervalMax: 54, // 8~54s 随机，乘 timeScale 后随全局降维联动');
+    js = js.split('开场第一颗 30~90 秒后随机出现').join('开场第一颗 8~54 秒后随机出现');
+    js = js.split('之后每颗 30~90 秒循环').join('之后每颗 8~54 秒循环');
+
     // 只补难度相关的写死计时点；玩家容错（respawnTimer=2.0/npcSpawnWarning=3/respawnInvincible=1.6）与视觉脉冲一律不动
     const subs = [
         ['const stuck = stall.time > 1.2;', 'const stuck = stall.time > 1.2 * TUNING.timeScale;'],

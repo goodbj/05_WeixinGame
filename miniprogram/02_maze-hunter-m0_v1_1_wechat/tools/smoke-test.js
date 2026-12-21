@@ -117,6 +117,11 @@ ok('规则：轮次倍率不封顶（手机端全局 GAME_TIME_SCALE=0.6 降维 
     assert(Math.abs(t.TUNING.respawnInvincible - 1.6) < 0.001, '复活免疫 1.6s 不动');
     assert(/this\.respawnTimer=2\.0;/.test(src), '死后重生预告 2s 不动（别拉成煎熬）');
     assert(/if \(e\.deadEndTime >= 10 \* TUNING\.timeScale\)/.test(src), '死路自爆 10s 要按 timeScale 拉长');
+    // 星果仍挂全局 timeScale 联动，基础间隔 8~54s（1-1 实际约 13.3~90s，出果更勤）
+    assert(Math.abs(t.TUNING.fruitIntervalMin - 8) < 0.001, '星果下限基础应为 8s，实为 ' + t.TUNING.fruitIntervalMin);
+    assert(Math.abs(t.TUNING.fruitIntervalMax - 54) < 0.001, '星果上限基础应为 54s，实为 ' + t.TUNING.fruitIntervalMax);
+    assert(/this\.fruitTimer = \(TUNING\.fruitIntervalMin \+ this\.rng\.next\(\) \* \(TUNING\.fruitIntervalMax - TUNING\.fruitIntervalMin\)\) \* TUNING\.timeScale;/.test(src),
+        '星果 Timer 必须仍乘 TUNING.timeScale（不摘出全局联动）');
 });
 
 ok('规则：迷宫生成连通且规格合规', () => {
