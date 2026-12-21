@@ -3341,12 +3341,18 @@ function createSfx() {
             return null;
         try {
             if (!ctx) {
-                const Ctor = globalThis.AudioContext;
-                if (!Ctor) {
+                // 微信真机 JSCore 无 AudioContext，优先用 wx.createWebAudioContext（2.19+）
+                try {
+                    if (typeof wx !== 'undefined' && typeof wx.createWebAudioContext === 'function')
+                        ctx = wx.createWebAudioContext();
+                } catch (e) {}
+                if (!ctx && globalThis.AudioContext) {
+                    try { ctx = new globalThis.AudioContext(); } catch (e) {}
+                }
+                if (!ctx) {
                     failed = true;
                     return null;
                 }
-                ctx = new Ctor();
             }
             if (ctx.state === 'suspended')
                 void ctx.resume();
@@ -3941,7 +3947,10 @@ class Game {
         this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场第一颗 30~90 秒后随机出现
         this.events = events;
         this.spawns = spawns;
-        this.player = this.makeCreature('player', spawns.player, { x: 1, y: 0 }, TUNING.initialLength);
+        this.player = this.makeCreature('player', spawns.player, (() => {
+            const opts = DIRECTIONS.filter((d) => this.maze.canStep(spawns.player.x, spawns.player.y, d.x, d.y));
+            return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
+        })(), TUNING.initialLength);
         this.player.label = t('enemyPlayer');
         this.player.color = '#ffffff';
         this.player.accent = '#ffffff';
@@ -3998,12 +4007,17 @@ class Game {
         const behaviors = ['chase', 'wander', 'ambush'];
         const behavior = behaviors[idx % behaviors.length];
         const meta = BEHAVIOR_META[behavior];
-        const enemy = this.makeCreature(behavior === 'chase' ? 'hunter' : behavior === 'wander' ? 'drifter' : 'ambusher', { x, y }, { x: -1, y: 0 }, TUNING.enemyInitialLength);
+        const enemy = this.makeCreature(behavior === 'chase' ? 'hunter' : behavior === 'wander' ? 'drifter' : 'ambusher', { x, y }, (() => {
+            const opts = DIRECTIONS.filter((d) => this.maze.canStep(x, y, d.x, d.y));
+            return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
+        })(), TUNING.enemyInitialLength);
         enemy.behavior = behavior;
         enemy.label = t(meta.key);
         enemy.color = meta.color;
         enemy.accent = meta.accent;
         enemy.warning = TUNING.npcSpawnWarning; // >0 = 预警中（不可打、不可碰、不移动）
+        enemy.spawnDir = { x: enemy.desiredDir.x, y: enemy.desiredDir.y }; // 龙头朝向 = 落地首步方向
+        enemy.firstStepPending = true; // 落地后首步沿用 spawnDir，保证预警朝向与实走一致
         this.enemies.push(enemy);
         this.aiStates.push('预警');
         this.aiStalls.push({ key: '', time: 0 });
@@ -4293,6 +4307,15 @@ class Game {
         }
     }
     updateAi(e, index, dt) {
+        if (e.firstStepPending) {
+            e.firstStepPending = false;
+            if (e.spawnDir && this.maze.canStep(e.cells[0].x, e.cells[0].y, e.spawnDir.x, e.spawnDir.y)) {
+                e.dir = { x: e.spawnDir.x, y: e.spawnDir.y };
+                e.desiredDir = { x: e.spawnDir.x, y: e.spawnDir.y };
+                this.updateCreature(e, dt);
+                return;
+            }
+        }
         const head = e.cells[0];
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。
         const stallKey = keyOf(head.x, head.y);
@@ -5085,6 +5108,7 @@ const JOYSTICK = {
     r: 46,
     knob: 16,
 };
+
 /** 自定义圆形/弧线绘制（微信小游戏 Canvas 无 roundRect）。 */
 function roundedRect(ctx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
@@ -5101,85 +5125,129 @@ function roundedRect(ctx, x, y, w, h, r) {
     ctx.closePath();
 }
 function text(ctx, str, x, y, size, color, align = 'left', weight = '600') {
+    clearShadow(ctx);
     ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
     ctx.fillText(str, x, y);
 }
+// 真龙头样式（预警预览与实走身体共用）：局部坐标，前端朝 -Y。
+// 含额头高光、复眼、龙嘴凹陷；调用前 translate 到头中心并 rotate 使 -Y 指向前进方向。
+/* ==== 龙皮肤系统 ====
+ * 换肤：写一个皮肤对象 { head, segment, tail }，调 setDragonSkin('名字', 对象)。
+ * 坐标约定：head/segment 调用前已 translate 到该节中心、rotate 使局部 -Y 指向前进方向；
+ *           tail 收世界坐标的尾端与背离方向。换肤不影响玩法/碰撞/AI。
+ */
+function clearShadow(ctx) {
+    ctx.shadowColor = 'rgba(0,0,0,0)';
+    ctx.shadowBlur = 0; // CLEAR_SHADOW_INTERNAL
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+}
+const DRAGON_SKINS = {};
+const CLASSIC_DRAGON_SKIN = {
+    head(ctx, size, color, accent, alpha, showMouth) {
+        ctx.fillStyle = color; ctx.globalAlpha = alpha;
+        ctx.beginPath(); ctx.arc(0, 0, size, 0, Math.PI * 2); ctx.fill(); // 正圆龙头（老泡儿 2026-12-22 定：鸭蛋型太丑）
+        clearShadow(ctx);
+        ctx.fillStyle = accent; ctx.globalAlpha *= 0.75;
+        ctx.beginPath(); ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = alpha; ctx.fillStyle = '#08131c';
+        for (const sign of [-1, 1]) { ctx.beginPath(); ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2); ctx.fill(); }
+        if (showMouth) {
+            ctx.fillStyle = '#08131c'; ctx.globalAlpha = alpha;
+            ctx.beginPath(); ctx.moveTo(-size * 0.26, -size * 0.92); ctx.lineTo(size * 0.26, -size * 0.92);
+            ctx.lineTo(0, -size * 0.62); ctx.closePath(); ctx.fill();
+        }
+    },
+    segment(ctx, size, color, accent, alpha) {
+        ctx.fillStyle = color; ctx.globalAlpha = alpha;
+        ctx.beginPath(); ctx.ellipse(0, 0, size, size * 1.15, 0, 0, Math.PI * 2); ctx.fill();
+        clearShadow(ctx);
+        ctx.fillStyle = accent; ctx.globalAlpha *= 0.75;
+        ctx.beginPath(); ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    },
+    tail(ctx, tailEnd, backX, backY, tailBase, color, alpha) {
+        const prong = (dirX, dirY, len, w) => {
+            const tipX = tailEnd.x + dirX * len, tipY = tailEnd.y + dirY * len;
+            const px = -dirY, py = dirX;
+            const rootX = tailEnd.x - dirX * w * 0.5, rootY = tailEnd.y - dirY * w * 0.5;
+            ctx.moveTo(tipX, tipY);
+            ctx.quadraticCurveTo(tailEnd.x + px * w, tailEnd.y + py * w, rootX, rootY);
+            ctx.quadraticCurveTo(tailEnd.x - px * w, tailEnd.y - py * w, tipX, tipY);
+        };
+        const SPREAD = 0.85, cosS = Math.cos(SPREAD), sinS = Math.sin(SPREAD);
+        ctx.fillStyle = color; ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        prong(backX, backY, CELL * 0.55, tailBase * 0.8);
+        prong(backX * cosS - backY * sinS, backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
+        prong(backX * cosS + backY * sinS, -backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
+        ctx.fill();
+    },
+};
+DRAGON_SKINS.classic = CLASSIC_DRAGON_SKIN;
+let activeDragonSkin = CLASSIC_DRAGON_SKIN;
+/** 换肤入口：setDragonSkin('classic') 恢复默认；setDragonSkin('名字', 皮肤对象) 注册并切换。 */
+function setDragonSkin(name, skin) {
+    if (skin) DRAGON_SKINS[name] = skin;
+    const s = DRAGON_SKINS[name];
+    if (!s || typeof s.head !== 'function' || typeof s.segment !== 'function' || typeof s.tail !== 'function') {
+        if (typeof console !== 'undefined' && console.warn) console.warn('[皮肤] 无效皮肤：' + name);
+        return false;
+    }
+    activeDragonSkin = s;
+    return true;
+}
+/** 兼容旧调用：转发到当前皮肤。 */
+function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
+    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth);
+}
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {
-    var _a;
-    if (!c.alive || c.cells.length === 0)
-        return;
-    // 第 2 条：出生预警——四角闪烁的红色虚圈 + 倒计时数字，3 秒后落地。
+    if (!c.alive || c.cells.length === 0) return;
+    // 出生预警：闪烁真龙头（朝向落地首步方向），3 秒后落地
     if (c.warning > 0) {
         const hx = (c.cells[0].x + 0.5) * CELL;
         const hy = HUD_TOP + (c.cells[0].y + 0.5) * CELL;
+        const dir = c.spawnDir || c.dir;
+        const angle = Math.atan2(dir.y, dir.x) + Math.PI / 2; // 前端 -Y 指向 dir
         const blink = 0.35 + 0.65 * Math.abs(Math.sin(time * 9));
         ctx.save();
-        ctx.globalAlpha = blink;
-        ctx.strokeStyle = c.accent;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath(); ctx.arc(hx, hy, CELL * 0.55, 0, Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
-        text(ctx, Math.ceil(c.warning) + 's', hx, hy, 14, c.accent, 'center', '700');
+        ctx.translate(hx, hy);
+        ctx.rotate(angle);
+        ctx.shadowColor = c.color;
+        ctx.shadowBlur = 10;
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true);
         ctx.restore();
         return;
     }
     const n = c.cells.length;
     const t = Math.min(1, Math.max(0, c.moveProgress));
-    // 每节沿自己的历史轨迹插值：第 i 节从 trail[i+1] 滑到 trail[i]。
-    // 头=trail[0]←trail[1]，第二节=trail[1]←trail[2]，永远跟着头的历史走，绝不跳到脑袋前面。
     const pts = [];
     const trail = c.trail || [];
     for (let i = 0; i < n; i++) {
         const cur = trail[i] || c.cells[i];
         const prev = trail[i + 1] || cur;
-        pts.push({
-            x: (prev.x + (cur.x - prev.x) * t + 0.5) * CELL,
-            y: HUD_TOP + (prev.y + (cur.y - prev.y) * t + 0.5) * CELL,
-        });
+        pts.push({ x: (prev.x + (cur.x - prev.x) * t + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) * t + 0.5) * CELL });
     }
-    // 三叉尾：中叉沿背离身体方向直伸，左右两叉外撇——共根于尾节，像把小叉子。
+    // 尾端与背离方向
     const tailEnd = pts[n - 1];
     const tailPrev = pts[n - 2] || tailEnd;
     let tx = tailPrev.x - tailEnd.x, ty = tailPrev.y - tailEnd.y;
     const tl = Math.hypot(tx, ty) || 1;
     tx /= tl; ty /= tl;
-    const backX = -tx, backY = -ty; // 背离身体 = 中叉朝向
+    const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
-    const SPREAD = 0.85; // 左右叉外撇角（弧度 ≈ 49°），分叉更张开更明显（中叉不动，保持命中轴对齐）
-    const cosS = Math.cos(SPREAD), sinS = Math.sin(SPREAD);
-    // 单叉：从尾根（略收向身体）到叉尖，两侧 quadratic 收锥；
-    // 三叉同向缠绕，一次 fill 走 nonzero 并集，重叠根部不打架。
-    const prong = (dirX, dirY, len, w) => {
-        const tipX = tailEnd.x + dirX * len;
-        const tipY = tailEnd.y + dirY * len;
-        const px = -dirY, py = dirX;
-        const rootX = tailEnd.x - dirX * w * 0.5;
-        const rootY = tailEnd.y - dirY * w * 0.5;
-        ctx.moveTo(tipX, tipY);
-        ctx.quadraticCurveTo(tailEnd.x + px * w, tailEnd.y + py * w, rootX, rootY);
-        ctx.quadraticCurveTo(tailEnd.x - px * w, tailEnd.y - py * w, tipX, tipY);
-    };
     ctx.save();
     ctx.shadowColor = c.color;
     ctx.shadowBlur = 6;
-    ctx.fillStyle = c.color;
-    ctx.globalAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55;
-    ctx.beginPath();
-    prong(backX, backY, CELL * 0.55, tailBase * 0.8); // 中叉最长，命中轴与 tailAxis 对齐
-    prong(backX * cosS - backY * sinS, backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58); // 左叉：更长更张开
-    prong(backX * cosS + backY * sinS, -backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58); // 右叉：更长更张开
-    ctx.fill();
+    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, c.color, c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55);
     ctx.restore();
-    // 身段：从尾到头逐节画椭圆，节点随插值连续移动。
+    // 身段：尾→头逐节绘制
     for (let i = n - 1; i >= 0; i--) {
         const p = pts[i];
-        const nx = i > 0 ? pts[i - 1] : { x: p.x - c.dir.x * CELL, y: p.y - c.dir.y * CELL };
+        const nx = i > 0 ? pts[i - 1] : { x: p.x + c.dir.x * CELL, y: p.y + c.dir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
         const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
         ctx.save();
@@ -5187,34 +5255,15 @@ function drawCreature(ctx, c, time, debug) {
         ctx.rotate(angle + Math.PI / 2);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = i === 0 ? 12 : 6;
-        ctx.fillStyle = c.color;
-        ctx.globalAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
-        ctx.beginPath();
-        ctx.ellipse(0, 0, size, size * 1.15, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = c.accent;
-        ctx.globalAlpha *= 0.75;
-        ctx.beginPath();
-        ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            ctx.globalAlpha = 1;
-            ctx.fillStyle = '#08131c';
-            for (const sign of [-1, 1]) {
-                ctx.beginPath();
-                ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            if (c.behavior) {
-                text(ctx, '~', 0, -size - 8, 12, c.accent, 'center', '700'); // 游走标记
-            }
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true); // 当前皮肤的头（含龙嘴）
+        } else {
+            activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
         ctx.restore();
     }
-    if (debug && c.alive) {
-        text(ctx, `${c.label} ${n}节`, (c.cells[0].x + 0.5) * CELL, HUD_TOP + (c.cells[0].y - 0.35) * CELL, 10, c.accent, 'center');
-    }
+    if (debug && c.alive) text(ctx, c.label + ' ' + n + '节', (c.cells[0].x + 0.5) * CELL, HUD_TOP + (c.cells[0].y - 0.35) * CELL, 10, c.accent, 'center');
 }
 /** 颜色工具：hex → [r,g,b]，用于尸体原色→深灰插值。 */
 function hexRgb(hex) {
@@ -5255,10 +5304,7 @@ function drawCorpse(ctx, corpse) {
     for (let i = 0; i < n; i++) {
         const cur = trail[i] || cells[i];
         const prev = trail[i + 1] || cur;
-        pts.push({
-            x: (prev.x + (cur.x - prev.x) * 1 + 0.5) * CELL,
-            y: HUD_TOP + (prev.y + (cur.y - prev.y) * 1 + 0.5) * CELL,
-        });
+        pts.push({ x: (prev.x + (cur.x - prev.x) + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) + 0.5) * CELL });
     }
     const tailEnd = pts[n - 1];
     const tailPrev = pts[n - 2] || tailEnd;
@@ -5267,53 +5313,22 @@ function drawCorpse(ctx, corpse) {
     tx /= tl; ty /= tl;
     const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
-    const SPREAD = 0.85;
-    const cosS = Math.cos(SPREAD), sinS = Math.sin(SPREAD);
-    const prong = (dirX, dirY, len, w) => {
-        const tipX = tailEnd.x + dirX * len;
-        const tipY = tailEnd.y + dirY * len;
-        const px = -dirY, py = dirX;
-        const rootX = tailEnd.x - dirX * w * 0.5;
-        const rootY = tailEnd.y - dirY * w * 0.5;
-        ctx.moveTo(tipX, tipY);
-        ctx.quadraticCurveTo(tailEnd.x + px * w, tailEnd.y + py * w, rootX, rootY);
-        ctx.quadraticCurveTo(tailEnd.x - px * w, tailEnd.y - py * w, tipX, tipY);
-    };
     ctx.save();
-    ctx.globalAlpha = fx.alpha * 0.55;
-    ctx.fillStyle = fx.color;
-    ctx.beginPath();
-    prong(backX, backY, CELL * 0.55, tailBase * 0.8);
-    prong(backX * cosS - backY * sinS, backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
-    prong(backX * cosS + backY * sinS, -backX * sinS + backY * cosS, CELL * 0.52, tailBase * 0.58);
-    ctx.fill();
+    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);
     ctx.restore();
     for (let i = n - 1; i >= 0; i--) {
         const p = pts[i];
-        const nx = i > 0 ? pts[i - 1] : { x: p.x - corpse.dir.x * CELL, y: p.y - corpse.dir.y * CELL };
+        const nx = i > 0 ? pts[i - 1] : { x: p.x + corpse.dir.x * CELL, y: p.y + corpse.dir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
         const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(angle + Math.PI / 2);
-        ctx.fillStyle = fx.color;
-        ctx.globalAlpha = fx.alpha * (1 - i / (n * 2.4));
-        ctx.beginPath();
-        ctx.ellipse(0, 0, size, size * 1.15, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = ac.color;
-        ctx.globalAlpha = fx.alpha * (1 - i / (n * 2.4)) * 0.75;
-        ctx.beginPath();
-        ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
         if (i === 0) {
-            ctx.globalAlpha = fx.alpha;
-            ctx.fillStyle = '#08131c';
-            for (const sign of [-1, 1]) {
-                ctx.beginPath();
-                ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true); // 尸体头也用当前皮肤
+        } else {
+            activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
         }
         ctx.restore();
     }
@@ -5381,7 +5396,7 @@ function drawFruit(ctx, f, time) {
     ctx.beginPath();
     ctx.arc(cx, cy, CELL * 0.26, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
+    clearShadow(ctx);
     ctx.fillStyle = '#fff8dc';
     ctx.beginPath();
     ctx.arc(cx - 3, cy - 3, 2.5, 0, Math.PI * 2);
@@ -5404,7 +5419,7 @@ function drawHud(ctx, app) {
     ctx.fillStyle = 'rgba(72,229,194,0.55)';
     ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
     text(ctx, t('shortTitle'), 16, 18, 14, '#e8fff8', 'left', '700');
-    text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 16, 18, 14, '#ffe27a', 'right', '700');
+    text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 96, 18, 14, '#ffe27a', 'right', '700');
     // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
     const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
     text(ctx, t('level', app.round, app.level), 16, 39, 11, '#b9f4e6', 'left', '700');
@@ -5475,7 +5490,7 @@ function drawTouchControls(ctx, app) {
     ctx.beginPath();
     ctx.arc(fireX, fireY, 24, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
+    clearShadow(ctx);
     if (cooling > 0) {
         ctx.strokeStyle = '#ffd0d8';
         ctx.lineWidth = 3;
@@ -5484,6 +5499,7 @@ function drawTouchControls(ctx, app) {
         ctx.stroke();
     }
     text(ctx, t('fire'), fireX, fireY, 13, '#fff', 'center', '700');
+    clearShadow(ctx);
     // 语言切换按钮（底栏左上角）：中文显示 EN，英文显示 中
     const lg = LANG_BUTTON;
     ctx.fillStyle = '#1c3a4a';
@@ -5563,6 +5579,8 @@ function render(ctx, app, options = {}) {
     var _a, _b;
     const { game, hud } = app;
     const time = game.elapsed;
+    // 真机 JSCore 防 shadow 跨帧泄漏：shadowBlur=0 不清 shadowColor，必须显式双清
+    clearShadow(ctx);
     // 微信端：先按物理尺寸清全屏，再设逻辑变换（浏览器端无 __wxLayout，变换为单位阵）
     const _wx = globalThis.__wxLayout;
     if (_wx) {
@@ -5611,15 +5629,17 @@ function render(ctx, app, options = {}) {
         ctx.shadowColor = ft.color || '#ffe27a';
         ctx.shadowBlur = 8;
         ctx.fillText(ft.text, (ft.x + 0.5) * CELL, ftY);
-        ctx.shadowBlur = 0;
+        clearShadow(ctx);
     }
     ctx.globalAlpha = 1;
+    clearShadow(ctx);
     for (const corpse of game.corpses)
         drawCorpse(ctx, corpse);
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
     ctx.restore();
+    clearShadow(ctx);
     drawHud(ctx, app);
     drawTouchControls(ctx, app);
     if (app.generating) {
@@ -6130,7 +6150,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang };
+globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };
 
 })();
 

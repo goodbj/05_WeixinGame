@@ -118,8 +118,7 @@ ok('规则：迷宫生成连通且规格合规', () => {
     }
 });
 
-ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore 场景）', () => {
-    // 真机 JSCore 没有 performance；模拟器 V8 / Node 有，会掩盖这个坑。
+ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore 场景）', () => {    // 真机 JSCore 没有 performance；模拟器 V8 / Node 有，会掩盖这个坑。
     // 这里造一个完全不含 performance 的独立 sandbox 跑整段 game.js。
     const wxStub2 = Object.assign({}, wxStub, {
         createCanvas: () => ({ width: 300, height: 150, style: {}, getContext: () => ctxStub }),
@@ -140,6 +139,142 @@ ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore �
     vm.createContext(sb2);
     vm.runInContext(src, sb2, { filename: 'game.js(no-performance)' });
     assert(sb2.__mazeHunter && sb2.__mazeTest, '无 performance 时应照常 boot 并暴露钩子');
+});
+
+ok('真机红晕：shadow 泄漏根治——clearShadow 定义无递归、所有 shadowBlur=0 收尾点已替换', () => {
+    // 病根：JSCore 上 shadowBlur=0 不清 shadowColor，开火按钮红影污染同帧后续 UI。
+    // 静态验证构建产物的关键不变量（动态 runInContext 的 Proxy ctx 跑不出视觉，只能查结构）。
+    // ① clearShadow 定义体内不能调用自己（否则无限递归真机必崩）
+    const defBody = src.match(/function clearShadow\(ctx\) \{([\s\S]*?)\n\}/);
+    assert(defBody && defBody[1].indexOf('clearShadow(') < 0, 'clearShadow 定义体出现自调用（递归）');
+    // ② 除定义体内那一处标记行，源码不应再有裸 ctx.shadowBlur = 0（都该换成 clearShadow）
+    const allBlurZero = (src.match(/ctx\.shadowBlur = 0;/g) || []).length;
+    assert(allBlurZero === 1, '裸 shadowBlur=0 应只剩 clearShadow 定义内 1 处，实为 ' + allBlurZero);
+    // ③ 探针动态验证：喂红色 shadow 的假 ctx，调用后必须全清
+    const t = sandbox.__mazeTest;
+    assert(t && t.__clearShadowProbe, '构建产物应暴露 clearShadow 探针供自测');
+    const fake = { shadowColor: '#ff5d73', shadowBlur: 12, shadowOffsetX: 5, shadowOffsetY: 5 };
+    t.__clearShadowProbe(fake);
+    assert(fake.shadowColor === 'rgba(0,0,0,0)' || fake.shadowColor === 'transparent', 'clearShadow 后 shadowColor 应清零，实为 ' + fake.shadowColor);
+    assert(fake.shadowBlur === 0 && fake.shadowOffsetX === 0 && fake.shadowOffsetY === 0, 'clearShadow 后 blur/offset 应归零');
+});
+
+ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不静默）', () => {
+    // 病根：真机 JSCore 无 AudioContext，原 createSfx 直接 failed=true → 所有音效没了。
+    // 修复：优先 wx.createWebAudioContext（2.19+，接口兼容）。这里造一个只提供 wx 版、无全局 AudioContext 的 sandbox。
+    let oscCount = 0, playedFreq = null;
+    const webAudioStub = {
+        state: 'running',
+        currentTime: 0,
+        destination: {},
+        createOscillator() {
+            oscCount++;
+            return {
+                frequency: {
+                    setValueAtTime(v) { playedFreq = v; },
+                    exponentialRampToValueAtTime() {},
+                },
+                connect() {}, start() {}, stop() {},
+            };
+        },
+        createGain() {
+            return {
+                gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                connect() {},
+            };
+        },
+    };
+    const wxStub3 = Object.assign({}, wxStub, {
+        createWebAudioContext: () => webAudioStub,
+    });
+    const sb3 = {
+        wx: wxStub3, console,
+        Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
+        atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+        // 关键：故意不提供 AudioContext，模拟真机 JSCore
+    };
+    sb3.globalThis = sb3;
+    vm.createContext(sb3);
+    vm.runInContext(src, sb3, { filename: 'game.js(web-audio)' });
+    const sfx = sb3.__mazeTest.createSfx();
+    const before = oscCount; // boot 阶段可能已建过若干 oscillator，只认本次增量
+    sfx.play('shoot'); // 应触发一次 blip(880,...)
+    assert(oscCount - before === 1, 'shoot 应新增 1 个 oscillator，实为 ' + (oscCount - before));
+    assert(playedFreq === 880, 'shoot 音对应 880Hz，实为 ' + playedFreq);
+});
+
+ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {
+    const t = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    assert(app && app.game, '应有 game 实例');
+    const game = app.game;
+    // 静态确认：绘制分支里已无虚圈与倒计时数字
+    const drawBranch = src.match(/if \(c\.warning > 0\) \{([\s\S]*?)\n        return;/);
+    assert(drawBranch && drawBranch[1].indexOf('Math.ceil(c.warning)') < 0, '预警分支不应再画倒计时数字');
+    assert(drawBranch && drawBranch[1].indexOf('setLineDash') < 0, '预警分支不应再画虚框');
+    assert(drawBranch && drawBranch[1].indexOf('Math.atan2') >= 0, '预警分支应画带朝向的龙头');
+    // 预警与实走共用真龙头 drawHeadShape（不另设计）；朝向角 = atan2 + PI/2（前端 -Y 指向前进方向）
+    assert(drawBranch && drawBranch[1].indexOf('drawHeadShape(') >= 0, '预警分支应复用 drawHeadShape 真龙头');
+    assert(drawBranch && drawBranch[1].indexOf('Math.PI / 2') >= 0, '预警龙头朝向应含 +PI/2 修正');
+    // 龙嘴凹陷现在在经典皮肤对象的 head() 里（换肤系统），NPC 玩家尸体都走它
+    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth\) \{([\s\S]*?)\n    \}/);
+    assert(skinHead && skinHead[1].indexOf('moveTo(-size * 0.26, -size * 0.92)') >= 0, '经典皮肤 head 应画龙嘴凹陷');
+    // 实走身段也调用 drawHeadShape（头节），且朝向修复用 +dir（不是 -dir 画反）
+    assert(src.indexOf('drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true)') >= 0, '实走身段头节应复用真龙头');
+    assert(src.indexOf('x: p.x + c.dir.x * CELL') >= 0, '头部朝向应指向前进方向（+dir），复眼不再画反');
+    // 动态确认：造一个预警敌人，spawnDir 应为可行方向，且 dir/desiredDir 与之一致
+    const before = game.enemies.length;
+    game.beginSpawnWarning();
+    const enemy = game.enemies[game.enemies.length - 1];
+    assert(game.enemies.length === before + 1, 'beginSpawnWarning 应新增 1 个敌人');
+    assert(enemy.spawnDir && typeof enemy.spawnDir.x === 'number', '敌人应有 spawnDir');
+    assert(game.maze.canStep(enemy.cells[0].x, enemy.cells[0].y, enemy.spawnDir.x, enemy.spawnDir.y), 'spawnDir 应是可行方向');
+    assert(enemy.dir.x === enemy.spawnDir.x && enemy.dir.y === enemy.spawnDir.y, 'enemy.dir 应与 spawnDir 一致');
+    assert(enemy.desiredDir.x === enemy.spawnDir.x && enemy.desiredDir.y === enemy.spawnDir.y, 'desiredDir 应与 spawnDir 一致');
+    assert(enemy.firstStepPending === true, '应设 firstStepPending 保证落地首步沿 spawnDir');
+});
+
+ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', () => {
+    // ① 尸体头朝向必须与活体同向（+dir），否则被撞瞬间翻 180° 看着像颠倒
+    assert(src.indexOf('x: p.x + corpse.dir.x * CELL') >= 0, '尸体头朝向应 +dir（与活体一致，不能颠倒）');
+    assert(src.indexOf('x: p.x - corpse.dir.x * CELL') < 0, '尸体头朝向不应是 -dir（颠倒 bug）');
+    // ② NPC 头顶 ~ 游走符号已去掉
+    assert(src.indexOf("text(ctx, '~'") < 0, '不应再画 ~ 游走标记');
+    // ③ 经典皮肤龙头是正圆（arc），不是鸭蛋椭圆
+    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth\) \{([\s\S]*?)\n    \}/);
+    assert(skinHead && /ctx\.arc\(0, 0, size, 0, Math\.PI \* 2\)/.test(skinHead[1]), '经典皮肤龙头应是正圆 arc');
+    assert(!(skinHead && /ctx\.ellipse\(0, 0, size, size \* 1\.15/.test(skinHead[1])), '经典皮肤龙头不应是鸭蛋椭圆');
+});
+
+ok('龙皮肤系统：可注册/切换/恢复默认，换肤不碰玩法', () => {
+    const t = sandbox.__mazeTest;
+    assert(t && t.setDragonSkin && t.DRAGON_SKINS, '应暴露换肤接口与注册表');
+    assert(t.DRAGON_SKINS.classic, '应内置 classic 默认皮肤');
+    // 造一个最小合法皮肤（三个函数都在）
+    const stub = { head() {}, segment() {}, tail() {} };
+    assert(t.setDragonSkin('test-skin', stub) === true, '注册并切换皮肤应成功');
+    assert(t.DRAGON_SKINS['test-skin'] === stub, '皮肤应进注册表');
+    assert(t.setDragonSkin('classic') === true, '切回 classic 应成功');
+    // 非法皮肤（缺方法）应拒绝且不破坏当前皮肤
+    assert(t.setDragonSkin('bad', { head() {} }) === false, '缺方法的皮肤应被拒绝');
+});
+
+ok('开局玩家随机方向：出生即可行方向，开局自动往前走（不写死右）', () => {
+    const t = sandbox.__mazeTest;
+    const dirs = new Set();
+    for (let seed = 1; seed <= 12; seed++) {
+        const tpl = t.generateMaze(seed * 7919);
+        const game = t.createGame(tpl, seed * 7919);
+        const p = game.player;
+        const dir = p.desiredDir;
+        assert(dir && typeof dir.x === 'number', 'seed ' + seed + ' 玩家应有 desiredDir');
+        assert(game.maze.canStep(p.cells[0].x, p.cells[0].y, dir.x, dir.y), 'seed ' + seed + ' 出生方向应是可走方向（否则原地不动）');
+        assert(dir.x === p.dir.x && dir.y === p.dir.y, 'seed ' + seed + ' dir 应与 desiredDir 一致');
+        dirs.add(dir.x + ',' + dir.y);
+    }
+    assert(dirs.size >= 2, '多个 seed 应至少出现 2 种不同方向（证明随机，不是写死右）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

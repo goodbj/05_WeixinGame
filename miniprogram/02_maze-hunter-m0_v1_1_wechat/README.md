@@ -1,5 +1,6 @@
 # 迷阵猎手 V1.1 · 微信小游戏（网页版抽 JS 直改）
 
+> **微信小游戏版本：v1.0**（2026-12-22 真机修复 + 内容打磨收口，提审基线）
 > 05_01 工位 · 2026-12-21 移植 · 真源只读，产物落本目录。
 > 磁盘绝对路径：`E:/AI/orca_workspaces/05_AI2Godot/05_WeixinGame/miniprogram/02_maze-hunter-m0_v1_1_wechat/`
 
