@@ -65,6 +65,8 @@ js = js.replace(surfaceAnchor, surfaceInject);
     js = js.slice(0, s) + body + js.slice(e);
 }
 
+// 1b1. 触摸换算已真机验证（390×844 dpr3：client→逻辑坐标精准，按钮命中一致）
+
 // 1c. boot()：微信端不再把 canvas 暴力设成 312×600（那是画布没铺满的根儿）。
 //     浏览器端保持原样（CSS 控制显示尺寸）。
 const bootCanvasAnchor = `    const canvas = surface.canvas;\r\n    canvas.width = VIEW_W;\r\n    canvas.height = VIEW_H;`;
@@ -74,6 +76,10 @@ const bootCanvasReplace = `    const canvas = surface.canvas;
     if (typeof wx === 'undefined' || typeof wx.createCanvas !== 'function') {
         canvas.width = VIEW_W;
         canvas.height = VIEW_H;
+        try {
+            canvas.style.width = VIEW_W + 'px';
+            canvas.style.height = VIEW_H + 'px';
+        } catch (e) {}
     }`;
 if (js.indexOf(bootCanvasAnchor) >= 0) {
     js = js.replace(bootCanvasAnchor, bootCanvasReplace);
@@ -82,6 +88,24 @@ if (js.indexOf(bootCanvasAnchor) >= 0) {
     const lf = `    const canvas = surface.canvas;\n    canvas.width = VIEW_W;\n    canvas.height = VIEW_H;`;
     if (js.indexOf(lf) < 0) die('boot canvas 锚点未找到');
     js = js.replace(lf, bootCanvasReplace);
+}
+
+// 1c2. boot() 里游离的 canvas.style.width/height 赋值：
+//      微信端若 style 可写会把主 canvas 显示尺寸强行压成 312×600 CSS px → 画面只占屏上部。
+//      style 已挪进上面的浏览器分支，这里按行删掉原来游离的 try/catch 块。
+{
+    const lines = js.split('\n');
+    const hit = lines.findIndex(l => l.indexOf('canvas.style.width = `${VIEW_W}px`') >= 0 && l.indexOf('try') < 0);
+    if (hit < 0) die('游离 style 赋值行未找到');
+    // 该块结构：注释行 / try { / style.width / style.height / } / catch {...}
+    // 从命中行向上找 try {，向下找 catch 行
+    let start = hit, end = hit;
+    while (start > 0 && lines[start].indexOf('try {') < 0) start--;
+    while (end < lines.length - 1 && lines[end].indexOf('catch') < 0) end++;
+    // 把注释行也带上（try 上面一行）
+    if (start > 0 && lines[start - 1].indexOf('浏览器需要 CSS 尺寸') >= 0) start--;
+    lines.splice(start, end - start + 1);
+    js = lines.join('\n');
 }
 
 // 1d. render()：每帧开头先清空整个物理画布，再设逻辑变换。
@@ -98,6 +122,8 @@ const renderReplace = `    // 微信端：先按物理尺寸清全屏，再设�
     }`;
 if (js.indexOf(renderAnchor) < 0) die('render clearRect 锚点未找到');
 js = js.replace(renderAnchor, renderReplace);
+
+// 1d2. 布局变换已真机验证（画布铺满、等比居中，无诊断残留）
 
 // ============================================================
 // 2. localStorage → loadString/saveString（微信端走 wx.storage）

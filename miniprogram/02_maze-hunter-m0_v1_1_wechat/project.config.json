@@ -2,9 +2,18 @@
   "description": "迷阵猎手 V1.1 微信小游戏（网页版单文件抽出移植；AppID 测试号，不碰生产）",
   "packOptions": {
     "ignore": [
-      { "value": "scripts", "type": "folder" },
-      { "value": "tools", "type": "folder" },
-      { "value": "node_modules", "type": "folder" }
+      {
+        "value": "scripts",
+        "type": "folder"
+      },
+      {
+        "value": "tools",
+        "type": "folder"
+      },
+      {
+        "value": "node_modules",
+        "type": "folder"
+      }
     ],
     "include": []
   },
