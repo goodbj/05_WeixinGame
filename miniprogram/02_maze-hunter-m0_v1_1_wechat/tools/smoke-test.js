@@ -118,6 +118,186 @@ ok('规则：迷宫生成连通且规格合规', () => {
     }
 });
 
+ok('规则：触屏友好迷宫 V5——4xN→3xN→2xN 顺序补砖、双排格占比≤本关随机目标(10%~30%)、随机1~2死端(60/35/10)、禁中字形、禁3xN空场、连续窄通道≤3、单线路通道≤4、两侧夹墙窄走廊≤7、相邻拐角连串≤2、边路纳入判定且禁放砖、全连通', () => {
+    const t = sandbox.__mazeTest;
+    const D = [[1,0],[-1,0],[0,1],[0,-1]];
+    for (let i = 0; i < 20; i++) {
+        const seed = 7919 * (i + 1);
+        const rows = t.generateMaze(seed).rows;
+        const H = rows.length, W = rows[0].length;
+        const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? '#' : rows[y][x];
+        // 连通性
+        const seen = new Set(['0,0']), q = [[0,0]];
+        for (let h = 0; h < q.length; h++) {
+            const p = q[h];
+            for (const d of D) {
+                const nx = p[0] + d[0], ny = p[1] + d[1];
+                if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                const k = nx + ',' + ny;
+                if (seen.has(k) || rows[ny][nx] === '#') continue;
+                seen.add(k); q.push([nx, ny]);
+            }
+        }
+        let open = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (rows[y][x] === '.') open++;
+        assert(seen.size === open, 'seed ' + i + ' 迷宫应全连通');
+        // 四周边路禁放砖（边路仍作为开放通道参与下面所有判定）
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (x === 0 || y === 0 || x === W - 1 || y === H - 1)
+                assert(rows[y][x] === '.', 'seed ' + i + ' 边路不应放砖 (' + x + ',' + y + ')');
+        }
+        // 恰好 1 个死端（全图口径：屏幕外当墙）
+        let dead = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (rows[y][x] !== '.') continue;
+            let e = 0;
+            for (const d of D) if (at(x + d[0], y + d[1]) === '.') e++;
+            if (e <= 1) dead++;
+        }
+        // 随机 1~2 个死端（本关目标 = 1 + seed%2，实际允许 1~2）
+        const targetDead = 1 + (seed % 2);
+        assert(dead >= 1 && dead <= 2, 'seed ' + i + ' 死端数应为 1~2，实为 ' + dead);
+        // 禁中字形：夹心 1 格宽长廊（全图口径）
+        let mid = false;
+        for (let y = 0; y < H; y++) {
+            let run = 0;
+            for (let x = 0; x < W; x++) {
+                if (rows[y][x] === '.' && at(x, y - 1) === '#' && at(x, y + 1) === '#') {
+                    run++; if (run >= 5) mid = true;
+                } else run = 0;
+            }
+        }
+        for (let x = 0; x < W; x++) {
+            let run = 0;
+            for (let y = 0; y < H; y++) {
+                if (rows[y][x] === '.' && at(x - 1, y) === '#' && at(x + 1, y) === '#') {
+                    run++; if (run >= 6) mid = true;
+                } else run = 0;
+            }
+        }
+        assert(!mid, 'seed ' + i + ' 不应出现中字形夹心长廊');
+        // 禁 3xN 空场：任意 3x3 全空块都不允许（等价不存在 3xN / 4xN 及以上空场）
+        for (let y = 0; y + 3 <= H; y++) for (let x = 0; x + 3 <= W; x++) {
+            let allOpen = true;
+            for (let dy = 0; dy < 3 && allOpen; dy++) for (let dx = 0; dx < 3; dx++) {
+                if (rows[y + dy][x + dx] !== '.') { allOpen = false; break; }
+            }
+            assert(!allOpen, 'seed ' + i + ' 不应出现 3x3 空场 (' + x + ',' + y + ')');
+        }
+        // 最长连续 1 格窄通道 ≤3（全图口径）
+        const isN = (x, y) =>
+            (at(x - 1, y) === '#' && at(x + 1, y) === '#') ||
+            (at(x, y - 1) === '#' && at(x, y + 1) === '#');
+        const ns = new Set();
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (rows[y][x] !== '.' || !isN(x, y) || ns.has(x + ',' + y)) continue;
+            const nq = [[x, y]], group = new Set([x + ',' + y]); ns.add(x + ',' + y);
+            for (let h = 0; h < nq.length; h++) {
+                const p = nq[h];
+                for (const d of D) {
+                    const nx = p[0] + d[0], ny = p[1] + d[1];
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                    const k = nx + ',' + ny;
+                    if (group.has(k) || rows[ny][nx] !== '.' || !isN(nx, ny)) continue;
+                    group.add(k); ns.add(k); nq.push([nx, ny]);
+                }
+            }
+            assert(group.size <= 3, 'seed ' + i + ' 连续1格窄通道过长: ' + group.size);
+        }
+        // 单线路（1~2 格宽、两侧夹墙）通道长度 ≤4，防两面夹击（全图口径）
+        for (let w = 1; w <= 2; w++) {
+            for (let y = 0; y + w <= H; y++) {
+                let run = 0;
+                for (let x = 0; x < W; x++) {
+                    let ok = true;
+                    for (let dy = 0; dy < w; dy++) if (rows[y + dy][x] !== '.') { ok = false; break; }
+                    if (ok && (at(x, y - 1) !== '#' || at(x, y + w) !== '#')) ok = false;
+                    if (ok) { run++; assert(run <= 4, 'seed ' + i + ' 横向单线路通道过长: ' + run); }
+                    else run = 0;
+                }
+            }
+            for (let x = 0; x + w <= W; x++) {
+                let run = 0;
+                for (let y = 0; y < H; y++) {
+                    let ok = true;
+                    for (let dx = 0; dx < w; dx++) if (rows[y][x + dx] !== '.') { ok = false; break; }
+                    if (ok && (at(x - 1, y) !== '#' || at(x + w, y) !== '#')) ok = false;
+                    if (ok) { run++; assert(run <= 4, 'seed ' + i + ' 纵向单线路通道过长: ' + run); }
+                    else run = 0;
+                }
+            }
+        }
+        // 两侧夹墙的 1 格窄走廊连续长度 ≤7（老泡儿图11 口径：红框那种 4 格算 4 格，不超）
+        for (let y = 0; y < H; y++) {
+            let run = 0;
+            for (let x = 0; x < W; x++) {
+                if (rows[y][x] === '.' && at(x, y - 1) === '#' && at(x, y + 1) === '#') {
+                    run++; assert(run <= 7, 'seed ' + i + ' 横向两侧夹墙窄走廊超 7 格: ' + run);
+                } else run = 0;
+            }
+        }
+        for (let x = 0; x < W; x++) {
+            let run = 0;
+            for (let y = 0; y < H; y++) {
+                if (rows[y][x] === '.' && at(x - 1, y) === '#' && at(x + 1, y) === '#') {
+                    run++; assert(run <= 7, 'seed ' + i + ' 纵向两侧夹墙窄走廊超 7 格: ' + run);
+                } else run = 0;
+            }
+        }
+        // 相邻拐角连成串 ≤2（拐角格=空且恰有两个垂直邻格为空；正交相邻的最长拐角连通块）
+        const corners = new Set();
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (rows[y][x] !== '.') continue;
+            const nb = D.filter(d => at(x + d[0], y + d[1]) === '.');
+            if (nb.length === 2 && nb[0][0] !== nb[1][0] && nb[0][1] !== nb[1][1]) corners.add(x + ',' + y);
+        }
+        const seenC = new Set();
+        for (const k of corners) {
+            if (seenC.has(k)) continue;
+            const [sx, sy] = k.split(',').map(Number);
+            const q = [[sx, sy]], grp = new Set([k]); seenC.add(k);
+            for (let h = 0; h < q.length; h++) {
+                const p = q[h];
+                for (const d of D) {
+                    const nx = p[0] + d[0], ny = p[1] + d[1], nk = nx + ',' + ny;
+                    if (corners.has(nk) && !grp.has(nk)) { grp.add(nk); seenC.add(nk); q.push([nx, ny]); }
+                }
+            }
+            assert(grp.size <= 2, 'seed ' + i + ' 相邻拐角连成串超 2: ' + grp.size);
+        }
+        // 双排通道占比 ≤ 本关随机目标 10%~30%（按 seed 确定）；另外校验目标区间本身
+        const dblTarget = 0.10 + (seed % 21) / 100;
+        assert(dblTarget >= 0.10 - 1e-9 && dblTarget <= 0.30 + 1e-9, 'seed ' + i + ' 双排目标超区间: ' + dblTarget);
+        const dbl = new Set();
+        for (let y = 0; y + 1 < H; y++) for (let x = 0; x + 1 < W; x++) {
+            if (rows[y][x] === '.' && rows[y][x + 1] === '.' && rows[y + 1][x] === '.' && rows[y + 1][x + 1] === '.') {
+                dbl.add(x + ',' + y); dbl.add((x + 1) + ',' + y);
+                dbl.add(x + ',' + (y + 1)); dbl.add((x + 1) + ',' + (y + 1));
+            }
+        }
+        assert(dbl.size / open <= dblTarget + 0.005, 'seed ' + i + ' 双排通道占比过高: ' + (dbl.size / open * 100).toFixed(1) + '% > 目标 ' + (dblTarget * 100).toFixed(0) + '%');
+    }
+});
+
+ok('规则：死端只建2格/3格，从源头杜绝孤空死端（孤空尽头格在2x2里唯一空）', () => {
+    const t = sandbox.__mazeTest;
+    const D = [[1,0],[-1,0],[0,1],[0,-1]];
+    for (let i = 0; i < 20; i++) {
+        const rows = t.generateMaze(7919 * (i + 1)).rows;
+        const H = rows.length, W = rows[0].length;
+        const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? '#' : rows[y][x];
+        for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) {
+            let cnt = 0, ox = -1, oy = -1;
+            for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+                if (at(x + dx, y + dy) === '.') { cnt++; ox = x + dx; oy = y + dy; }
+            }
+            if (cnt !== 1) continue;
+            const exits = D.filter(d => at(ox + d[0], oy + d[1]) === '.').length;
+            assert(exits >= 2, 'seed ' + i + ' 孤空尽头格不应是1格死端 (' + ox + ',' + oy + ')');
+        }
+    }
+});
+
 ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore 场景）', () => {    // 真机 JSCore 没有 performance；模拟器 V8 / Node 有，会掩盖这个坑。
     // 这里造一个完全不含 performance 的独立 sandbox 跑整段 game.js。
     const wxStub2 = Object.assign({}, wxStub, {
@@ -246,6 +426,38 @@ ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', (
     const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth\) \{([\s\S]*?)\n    \}/);
     assert(skinHead && /ctx\.arc\(0, 0, size, 0, Math\.PI \* 2\)/.test(skinHead[1]), '经典皮肤龙头应是正圆 arc');
     assert(!(skinHead && /ctx\.ellipse\(0, 0, size, size \* 1\.15/.test(skinHead[1])), '经典皮肤龙头不应是鸭蛋椭圆');
+});
+
+ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→到期复活+防撞免疫', () => {
+    // 静态结构：死亡两处都走 scheduleRespawn，不再无缝 respawnPlayer
+    const schedCount = (src.match(/this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1\)/g) || []).length;
+    assert(schedCount === 2, '死亡有命分支应 2 处都走 scheduleRespawn，实为 ' + schedCount);
+    assert(src.indexOf('scheduleRespawn(length){') >= 0, '应有 scheduleRespawn 方法');
+    assert(src.indexOf('this.respawnTimer=2.0;') >= 0, '重生倒计时应为 2 秒');
+    assert(src.indexOf('__respawnDir(this.maze,spot)') >= 0, '重生方向应随机选可行方向');
+    // 倒计时期间玩家不推进：advance 玩家前有 alive && 非预告期 gate
+    assert(src.indexOf('if(this.player.alive && !(this.respawnTimer>0))') >= 0, '预告期玩家应冻结不 advance');
+    // 绘制：出生点闪龙头（复用 drawHeadShape）
+    const drawPart = src.slice(src.indexOf('if(game.respawnTimer>0 && game.respawnSpot)'));
+    assert(drawPart.indexOf('drawHeadShape(ctx, CELL*0.42') >= 0, '重生预告应画闪龙头');
+    assert(src.indexOf('if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞') >= 0, '预告期碰撞应直接跳过');
+    // 动态：造 game，手动 scheduleRespawn，验证倒计时后复活 + 免疫
+    const t = sandbox.__mazeTest;
+    const tpl = t.generateMaze(7919);
+    const game = t.createGame(tpl, 7919);
+    const len = game.player.cells.length;
+    game.lives = 2; game.headLives = 0;
+    game.scheduleRespawn(len);
+    assert(game.player.alive === false, 'scheduleRespawn 后玩家应非 alive');
+    assert(game.respawnTimer === 2.0, 'respawnTimer 应为 2.0');
+    assert(game.respawnSpot && game.respawnDir, '应有出生点与随机方向');
+    // 倒计时未到：update 不复活（碰撞闸已静态确认，不造假敌人跑全 update 以免缺字段）
+    game.update(0.05);
+    assert(game.player.alive === false && game.respawnTimer > 0, '2 秒内不应复活');
+    // 直接把倒计时清零后 update，应复活并带免疫
+    game.respawnTimer = 0.001; game.update(0.05);
+    assert(game.player.alive === true, '倒计时结束应复活');
+    assert(game.player.invincible >= 1.5, '复活后应有 ~2 秒防撞免疫，实为 ' + game.player.invincible);
 });
 
 ok('龙皮肤系统：可注册/切换/恢复默认，换肤不碰玩法', () => {

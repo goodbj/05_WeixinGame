@@ -3123,7 +3123,7 @@ const I18N = {
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap anywhere to restart',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
-        newRecord: '★ NEW RECORD ★', level: 'Level {0}-{1}',
+        newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
         loseLife: 'Lost a life — {0} lives left, {1} head lives!', hit: 'Hit {0}, length -1',
@@ -3239,6 +3239,25 @@ function applyLevel(level, round) {
     return cfg;
 }
 const CELL = 24; // 逻辑格边长（像素）
+
+function __respawnSpot(maze){
+    const cx=Math.floor(maze.cols/2),cy=Math.floor(maze.rows/2);
+    let sx=cx,sy=cy;
+    if(maze.isWall(sx,sy)){
+        let best=null,bestD=Infinity;
+        for(let y=0;y<maze.rows;y++)for(let x=0;x<maze.cols;x++){
+            if(maze.isWall(x,y))continue;
+            const d=(x-cx)*(x-cx)+(y-cy)*(y-cy);
+            if(d<bestD){bestD=d;best=[x,y];}
+        }
+        if(best){sx=best[0];sy=best[1];}
+    }
+    return {x:sx,y:sy};
+}
+function __respawnDir(maze,spot){
+    const opts=DIRECTIONS.filter(d=>maze.canStep(spot.x,spot.y,d.x,d.y));
+    return opts.length?opts[Math.floor(Math.random()*opts.length)]:{x:1,y:0};
+}
 const MAP_COLS = 13; // 含边框 13 列（内圈 11）
 const MAP_ROWS = 17; // 含边框 17 行（内圈 15）——竖屏 9:16
 const VIEW_W = MAP_COLS * CELL;            // 312
@@ -3577,227 +3596,344 @@ function mazeMeetsSpec(g, targets) {
     return corridor;
 }
 
-function generateMaze(seed) {
-    const seedPos = seed >>> 0 || 1;
-    const COLS = 13, ROWS = 17;
-    // 每局随机目标（同 seed 固定）：1拐 1~5、2拐 1~5、3拐 0~2、4拐长墙 ≥1
-    const targetRng = new MazeRng(seedPos ^ 0x27d4eb2f);
-    const targets = {
-        1: [1 + targetRng.int(5), 5],
-        2: [1 + targetRng.int(5), 5],
-        3: [targetRng.int(3), 2],
-    };
-    let best = null, bestScore = -1;
-    // 同一 seed 内确定性重试 N 轮，挑全过的；没全过挑最接近的
-    for (let attempt = 0; attempt < 6; attempt++) {
-        const rng = new MazeRng(seedPos + attempt * 0x9e3779b9);
-        const COLS = 13, ROWS = 17;
-        const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
-        const reserved = {}, corridorCore = {};
-        const corridorY = 3 + rng.int(9), corridorX = 1;
-        for (let x = corridorX; x < corridorX + 10; x++) { reserved[x + ',' + corridorY] = 1; reserved[x + ',' + (corridorY + 1)] = 1; }
-        for (let x = corridorX + 1; x < corridorX + 5; x++) { corridorCore[x + ',' + corridorY] = 1; corridorCore[x + ',' + (corridorY + 1)] = 1; }
-        // 通道两侧 L 挡墙，挡九宫格
-        for (const sideY of [corridorY - 1, corridorY + 2]) {
-            if (sideY < 2 || sideY > ROWS - 2) continue;
-            for (let fx = corridorX + 1; fx < corridorX + 9; fx += 3) {
-                g[sideY][fx] = '#';
-                if (fx + 1 < corridorX + 9) g[sideY][fx + 1] = '#';
-                const otherY = sideY === corridorY - 1 ? sideY - 1 : sideY + 1;
-                if (otherY >= 1 && otherY <= ROWS - 2) g[otherY][fx] = '#';
-            }
+
+    function generateMaze(seed) {
+    // V31 原型：禁 3xN 及以上空场（任意 3x3 全空块都不允许），边路禁放砖、纳入全图判定
+    const COLS=13, ROWS=17;
+    const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
+    const at=(g,x,y)=>(x<0||y<0||x>=COLS||y>=ROWS)?'#':g[y][x];
+    function openConnected(g){const seen=new Set(['0,0']),q=[[0,0]];for(let h=0;h<q.length;h++){const[x,y]=q[h];for(const[dx,dy]of DIRS){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(seen.has(k)||g[ny][nx]==='#')continue;seen.add(k);q.push([nx,ny]);}}let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.')o++;return seen.size===o;}
+    function deadEnds(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.')continue;let e=0;for(const[dx,dy]of DIRS){const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<COLS&&ny<ROWS&&g[ny][nx]==='.')e++;}if(e<=1)n++;}return n;}
+    function maxNarrowRun(g){let best=0;const isN=(x,y)=>(at(g,x-1,y)==='#'&&at(g,x+1,y)==='#')||(at(g,x,y-1)==='#'&&at(g,x,y+1)==='#');const seen=new Set();for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.'||!isN(x,y)||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);for(let h=0;h<q.length;h++){const[cx,cy]=q[h];for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='.'||!isN(nx,ny))continue;s.add(k);seen.add(k);q.push([nx,ny]);}}best=Math.max(best,s.size);}return best;}
+    function hasMiddleShape(g){for(let y=0;y<ROWS;y++){let r=0;for(let x=0;x<COLS;x++){if(g[y][x]==='.'&&at(g,x,y-1)==='#'&&at(g,x,y+1)==='#'){r++;if(r>=5)return true;}else r=0;}}for(let x=0;x<COLS;x++){let r=0;for(let y=0;y<ROWS;y++){if(g[y][x]==='.'&&at(g,x-1,y)==='#'&&at(g,x+1,y)==='#'){r++;if(r>=6)return true;}else r=0;}}for(let y=2;y<ROWS-2;y++){let f=true;for(let x=0;x<COLS;x++)if(g[y][x]!=='.'){f=false;break;}if(!f)continue;let u=0,d=0;for(let x=1;x<COLS-1;x++){if(g[y-1][x]==='#')u++;if(g[y+1][x]==='#')d++;}if(u>=6&&d>=6)return true;}for(let x=2;x<COLS-2;x++){let f=true;for(let y=0;y<ROWS;y++)if(g[y][x]!=='.'){f=false;break;}if(!f)continue;let l=0,r=0;for(let y=1;y<ROWS-1;y++){if(g[y][x-1]==='#')l++;if(g[y][x+1]==='#')r++;}if(l>=9&&r>=9)return true;}return false;}
+    function fourWay(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'&&at(g,x-1,y)==='.'&&at(g,x+1,y)==='.'&&at(g,x,y-1)==='.'&&at(g,x,y+1)==='.')n++;return n;}
+    function maxCorridorRun(g){let best=0;for(let w=1;w<=2;w++){for(let y=0;y+w<=ROWS;y++){let r=0;for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w;dy++)if(g[y+dy][x]!=='.'){ok=false;break;}if(ok&&(at(g,x,y-1)!=='#'||at(g,x,y+w)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}for(let x=0;x+w<=COLS;x++){let r=0;for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w;dx++)if(g[y][x+dx]!=='.'){ok=false;break;}if(ok&&(at(g,x-1,y)!=='#'||at(g,x+w,y)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}}return best;}
+    function open2x2(g){let n=0;for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')n++;return n;}
+    // 3x3 全空块个数 = 3xN / 4xN / 更大空场的充要指标
+    function big3(g){let n=0,spots=[];for(let y=0;y<ROWS-2;y++)for(let x=0;x<COLS-2;x++){let ok=true;for(let dy=0;dy<3&&ok;dy++)for(let dx=0;dx<3;dx++)if(g[y+dy][x+dx]!=='.'){ok=false;break;}if(ok){n++;spots.push([x,y]);}}return {n,spots};}
+    function blobOk(g){const seen=new Set();for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){if(g[y][x]!=='#'||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);let mnx=x,mxx=x,mny=y,mxy=y;for(let h=0;h<q.length;h++){const[cx,cy]=q[h];mnx=Math.min(mnx,cx);mxx=Math.max(mxx,cx);mny=Math.min(mny,cy);mxy=Math.max(mxy,cy);for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='#')continue;s.add(k);seen.add(k);q.push([nx,ny]);}}if(s.size>8||(mxx-mnx+1)>5||(mxy-mny+1)>5)return false;}return true;}
+    function makeCorridor(rng){const c=new Set(),len=5+rng.int(4),width=2;if(rng.int(2)===0){const cy=7+rng.int(2),sx=2+rng.int(COLS-2-len);for(let x=sx;x<sx+len;x++)for(let w=0;w<width;w++)c.add(x+','+(cy+w));}else{const cx=5+rng.int(2),sy=3+rng.int(ROWS-4-len);for(let y=sy;y<sy+len;y++)for(let w=0;w<width;w++)c.add((cx+w)+','+y);}return c;}
+    // 连续 w 行/列全空的带数（4xN / 3xN / 2xN 空场）
+    function wideSpots(g,w){const out=[];for(let y=0;y+w<=ROWS;y++)for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w&&ok;dy++)if(g[y+dy][x]!=='.')ok=false;if(ok)out.push([x,y,0]);}for(let x=0;x+w<=COLS;x++)for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w&&ok;dx++)if(g[y][x+dx]!=='.')ok=false;if(ok)out.push([x,y,1]);}return out;}
+    function doubleRatio(g){const d=new Set();let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'){o++;if(x+1<COLS&&y+1<ROWS&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.'){d.add(x+','+y);d.add((x+1)+','+y);d.add(x+','+(y+1));d.add((x+1)+','+(y+1));}}return o?d.size/o:0;}
+
+    // 错位墙：任意 2x2 内恰好 2 块墙且对角分布（#./.# 或 .#/#.）
+    function diagWall(g){let n=0;for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++){
+      const a=(g[y][x]==='#')?1:0,b=(g[y][x+1]==='#')?1:0,c=(g[y+1][x]==='#')?1:0,d=(g[y+1][x+1]==='#')?1:0;
+      if(a+b+c+d===2&&a===d&&b===c)n++;
+    }return n;}
+    // 1 格 T 字出口：内圈空格有 >=3 个空邻，却不属于任何 2x2 全空块（出口宽度仅 1 格）
+    function in2x2(g,x,y){for(let dy=-1;dy<=0;dy++)for(let dx=-1;dx<=0;dx++){
+      const ox=x+dx,oy=y+dy;if(ox<0||oy<0||ox+1>=COLS||oy+1>=ROWS)continue;
+      if(g[oy][ox]==='.'&&g[oy][ox+1]==='.'&&g[oy+1][ox]==='.'&&g[oy+1][ox+1]==='.')return true;
+    }return false;}
+    function tinyJunction(g){let n=0;for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){
+      if(g[y][x]!=='.'||in2x2(g,x,y))continue;
+      let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;
+      if(e>=3)n++;
+    }return n;}
+    // 相邻拐角连成串 ≤2
+    function maxCornerChain(g){const c=new Set();for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+      if(g[y][x]!=='.')continue;const nb=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
+      if(nb.length===2&&nb[0][0]!==nb[1][0]&&nb[0][1]!==nb[1][1])c.add(x+','+y);
+    }let best=0,seen=new Set();for(const k of c){if(seen.has(k))continue;const[sx,sy]=k.split(',').map(Number);const q=[[sx,sy]],s=new Set([k]);seen.add(k);for(let h=0;h<q.length;h++){const[cx,cy]=q[h];for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy,nk=nx+','+ny;if(c.has(nk)&&!s.has(nk)){s.add(nk);seen.add(nk);q.push([nx,ny]);}}}best=Math.max(best,s.size);}return best;}
+    // 图12 病灶：孤空死端 S 挂在岔路口 A（A 出口≥3）上 → S 是孤零零 1 格，难拐进去打头
+    // 图13 好死路：A 只有 2 出口（S + 通道），那是标准 2 格死端，不动
+    function loneOpenCells(g){const out=new Set();for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++){
+      let cnt=0,ox=-1,oy=-1;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)if(g[y+dy][x+dx]==='.'){cnt++;ox=x+dx;oy=y+dy;}
+      if(cnt===1)out.add(ox+','+oy);
+    }return out;}
+    function hasLoneDead(g){for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)return true;}return false;}
+    function fixLoneOpen(g){
+      // 老泡儿图14：孤空尽头 S 是 1 格死端 → 补砖消掉（补一块不行补两块）
+      // 只动内圈，守住全连通/死端1~2/空场/双排/中字形/窄通道/单线路/拐角
+      const valid=()=>openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=2&&big3(g).n===0
+        &&doubleRatio(g)<=dblTarget+0.005&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
+        &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2;
+      const badCells=()=>{const bad=new Set();for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)bad.add(k);}return bad;};
+      for(let guard=0;guard<48;guard++){
+        const bad=badCells();if(!bad.size)return true;
+        let did=false;
+        for(const k of bad){
+          const[sx,sy]=k.split(',').map(Number);
+          const cand=new Set();
+          for(const[dx,dy]of DIRS){const ax=sx+dx,ay=sy+dy;
+            if(at(g,ax,ay)!=='.')continue;
+            if(ax>=1&&ay>=1&&ax<=COLS-2&&ay<=ROWS-2)cand.add(ax+','+ay);
+            for(const[ex,ey]of DIRS){const bx=ax+ex,by=ay+ey;
+              if(at(g,bx,by)==='.'&&!(bx===sx&&by===sy)&&bx>=1&&by>=1&&bx<=COLS-2&&by<=ROWS-2)cand.add(bx+','+by);}
+          }
+          const list=Array.from(cand);
+          for(const ck of list){const[bx,by]=ck.split(',').map(Number);g[by][bx]='#';
+            if(valid()){did=true;break;}g[by][bx]='.';}
+          if(did)break;
+          outer2: for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+            const[b1x,b1y]=list[i].split(',').map(Number),[b2x,b2y]=list[j].split(',').map(Number);
+            g[b1y][b1x]='#';g[b2y][b2x]='#';
+            if(valid()){did=true;break outer2;}
+            g[b1y][b1x]='.';g[b2y][b2x]='.';
+          }
+          if(did)break;
         }
-        const exitsOf = (x, y) => WALL_DIRS.filter(([dx, dy]) => {
-            const nx = x + dx, ny = y + dy;
-            return nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && g[ny][nx] === '.';
-        }).length;
-        const deadCount = () => {
-            let n = 0;
-            for (let y = 1; y <= ROWS - 2; y++) for (let x = 1; x <= COLS - 2; x++) {
-                if (g[y][x] === '.' && exitsOf(x, y) <= 1) n++;
-            }
-            return n;
-        };
-        // ① 清所有死端
-        for (let iter = 0; iter < 200; iter++) {
-            let fixed = false;
-            for (let y = 1; y < ROWS - 1 && !fixed; y++) for (let x = 1; x < COLS - 1; x++) {
-                if (g[y][x] !== '.' || exitsOf(x, y) !== 1) continue;
-                for (const [dx, dy] of WALL_DIRS) {
-                    const nx = x + dx, ny = y + dy;
-                    if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || g[ny][nx] !== '#') continue;
-                    g[ny][nx] = '.'; fixed = true; break;
-                }
-                if (fixed) break;
-            }
-            if (!fixed) break;
-        }
-        // ② 造唯一死端
-        let deadDone = false;
-        for (let y = ROWS - 3; y >= 1 && !deadDone; y--) for (let x = 1; x <= COLS - 2 && !deadDone; x++) {
-            if (g[y][x] !== '.' || corridorCore[x + ',' + y]) continue;
-            const openDirs = WALL_DIRS.filter(([wx, wy]) => g[y + wy][x + wx] === '.');
-            if (openDirs.length < 2) continue;
-            for (const keep of openDirs) {
-                const walls = openDirs.filter(([wx, wy]) => !(wx === keep[0] && wy === keep[1]));
-                if (!walls.length) continue;
-                let ok = true; const placed = [];
-                for (const [wx, wy] of walls) {
-                    const tx = x + wx, ty = y + wy;
-                    if (tx < 1 || tx > COLS - 2 || ty < 1 || ty > ROWS - 2 || corridorCore[tx + ',' + ty]) { ok = false; break; }
-                    g[ty][tx] = '#'; placed.push([tx, ty]);
-                    if (deadCount() > 1 || !openConnected(g) || hasDiagonal(g)) { ok = false; break; }
-                }
-                if (ok && deadCount() === 1) { deadDone = true; break; }
-                for (const [tx, ty] of placed) g[ty][tx] = '.';
-            }
-        }
-        // ③ 放墙群模板（只验死端与连通、禁对角错位）
-        const plan = [
-            ['turn4long', 1],
-            ['turn3', targets[3][0]],
-            ['turn2', targets[2][0]],
-            ['turn1', targets[1][0]],
-            ['double', 4], ['single', 6],
-        ];
-        for (const [name, want] of plan) {
-            let placed = 0;
-            for (let c = 0; c < want; c++) {
-                for (let att = 0; att < 200 && placed <= c; att++) {
-                    const rot = rng.int(4), mir = rng.int(2);
-                    const cells = xformWall(WALL_TPL[name], rot, mir);
-                    let mw = 0, mh = 0;
-                    for (const q of cells) { if (q[0] > mw) mw = q[0]; if (q[1] > mh) mh = q[1]; }
-                    mw++; mh++;
-                    const ox = 1 + rng.int(12 - mw), oy = 1 + rng.int(16 - mh);
-                    const pts = cells.map((q) => [q[0] + ox, q[1] + oy]);
-                    let fit = true;
-                    for (const [x, y] of pts) {
-                        if (x < 1 || x > 11 || y < 1 || y > 15 || reserved[x + ',' + y] || g[y][x] === '#') { fit = false; break; }
-                        // 长墙允许贴已有墙（形状拐角数不受邻接影响）；其余墙仍留一格间距
-                        if (name !== 'turn4long') {
-                            for (const [dx, dy] of WALL_DIRS) {
-                                const nx = x + dx, ny = y + dy;
-                                if (nx >= 1 && nx <= 11 && ny >= 1 && ny <= 15 && g[ny][nx] === '#') { fit = false; break; }
-                            }
-                        }
-                        if (!fit) break;
-                    }
-                    if (!fit) continue;
-                    for (const [x, y] of pts) g[y][x] = '#';
-                    if (!openConnected(g) || deadCount() !== 1 || hasDiagonal(g)) { for (const [x, y] of pts) g[y][x] = '.'; continue; }
-                    placed++;
-                }
-            }
-        }
-        // ④ 禁九宫格
-        for (let pass = 0; pass < 24; pass++) {
-            let patch = null;
-            for (let y = 1; y < ROWS - 1 && !patch; y++) for (let x = 1; x < COLS - 1; x++) {
-                if (g[y][x] !== '.') continue;
-                let allOpen = true;
-                for (let dy = -1; dy <= 1 && allOpen; dy++) for (let dx = -1; dx <= 1; dx++) {
-                    if (g[y + dy][x + dx] !== '.') { allOpen = false; break; }
-                }
-                if (allOpen) { patch = [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]; break; }
-            }
-            if (!patch) break;
-            let done = false;
-            for (const [px, py] of patch) {
-                if (corridorCore[px + ',' + py] || g[py][px] !== '.') continue;
-                g[py][px] = '#';
-                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) { done = true; break; }
-                g[py][px] = '.';
-            }
-            if (!done) break;
-        }
-        // ⑤ 温和打散 2×2 全空档：只压弱核心，不碰走廊4格核心，每块墙必须过连通/死端/对角规矩。
-        for (let y = 1; y < ROWS - 2; y++) for (let x = 1; x < COLS - 2; x++) {
-            if (g[y][x] !== '.' || g[y][x+1] !== '.' || g[y+1][x] !== '.' || g[y+1][x+1] !== '.') continue;
-            const cand = [[x,y],[x+1,y],[x,y+1],[x+1,y+1]];
-            for (const [px,py] of cand) {
-                if (corridorCore[px+','+py] || g[py][px] !== '.') continue;
-                g[py][px] = '#';
-                if (openConnected(g) && deadCount() === 1 && !hasDiagonal(g)) break;
-                g[py][px] = '.';
-            }
-        }
-        // 评估候选
-        const rows = g.map((r) => r.join(''));
-        if (mazeMeetsSpec(g, targets)) {
-            best = { rows }; break;
-        }
-        // 打分：只记录最佳兜底（结构简单统计）
-        let score = 0;
-        const hist = {};
-        const sw = new Set();
-        for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
-            if (g[y][x] !== '#' || sw.has(x + ',' + y)) continue;
-            const cs = [], qw = [[x, y]]; sw.add(x + ',' + y);
-            for (let wh = 0; wh < qw.length; wh++) {
-                const [cx, cy] = qw[wh]; cs.push([cx, cy]);
-                for (const [dx, dy] of WALL_DIRS) {
-                    const nx = cx + dx, ny = cy + dy;
-                    if (nx < 1 || ny < 1 || nx > COLS - 2 || ny > ROWS - 2) continue;
-                    const k = nx + ',' + ny;
-                    if (!sw.has(k) && g[ny][nx] === '#') { sw.add(k); qw.push([nx, ny]); }
-                }
-            }
-            const st = new Set(cs.map((c) => c[0] + ',' + c[1]));
-            let t = 0;
-            for (const [cx, cy] of cs) {
-                const nb = WALL_DIRS.map(([dx, dy]) => st.has((cx + dx) + ',' + (cy + dy)));
-                const n = nb.filter(Boolean).length;
-                if (n === 2 && (nb[0] || nb[1]) && (nb[2] || nb[3])) t++;
-                else if (n >= 3) t++;
-            }
-            hist[t] = (hist[t] || 0) + 1;
-        }
-        score = -(Math.max(0, 1 - (hist[4] || 0)) +
-            Math.max(0, targets[3][0] - (hist[3] || 0)) + Math.max(0, (hist[3] || 0) - targets[3][1]) +
-            Math.max(0, targets[2][0] - (hist[2] || 0)) + Math.max(0, (hist[2] || 0) - targets[2][1]) +
-            Math.max(0, targets[1][0] - (hist[1] || 0)) + Math.max(0, (hist[1] || 0) - targets[1][1]) +
-            Math.abs(deadCount() - 1));
-        if (best === null || score > bestScore) { bestScore = score; best = { rows }; }
+        if(!did)return false;
+      }
+      return true;
     }
-    const rows = best.rows;
-    // 玩家出生：永远取屏幕中央格（地图 13×17 -> 中心 (6,8)）；
-    // 若中心格不合格，只在中心附近由近到远找开放且出口≥2 的格，绝不随机甩到角落。
-    const isOpenAt = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.';
-    const exits2 = ([x, y]) => WALL_DIRS.filter(([dx, dy]) => isOpenAt(x + dx, y + dy)).length;
-    let player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)]; // (6,8) 屏幕正中
-    if (!isOpenAt(player[0], player[1]) || exits2(player) < 2) {
-        const cx = player[0], cy = player[1];
-        let found = null, bestD = Infinity;
-        for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-            if (!isOpenAt(x, y) || exits2([x, y]) < 2) continue;
-            const d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-            if (d < bestD) { bestD = d; found = [x, y]; }
+    const BRICKS=[[1,1],[1,2],[2,1],[2,2],[1,3],[3,1],[1,4],[4,1],[2,3],[3,2]];
+
+      function genOnce(seed,relax,targetDead) {
+      const rng=new MazeRng(((seed>>>0)||1)^0x5bf03635);
+      // 死端形态：老泡儿定策（2026-12-22）——只建 2 格通道死端 / 3 砖块死端，不建 1 格孤零零死端
+      // 60% 两砖通道（最完美）/ 40% 三砖块，从源头杜绝 1 格孤空死端，不用事后找补
+      const pickKind=()=>{const r=rng.next();return r<0.60?'corridor2':'block3';};
+      const dblTarget=0.10+((seed>>>0)%21)/100-0.015;
+      const g=Array.from({length:ROWS},()=>Array(COLS).fill('.'));
+      const corridor=makeCorridor(rng);
+      // ① 死端骨架（边路禁放砖）：按 60/35/10 权重抽形态，最多试 targetDead 个；落不进就留 1 个
+      let placedDead=0;
+      const order=[];for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++)order.push([x,y]);
+      for(let i=order.length-1;i>0;i--){const j=rng.int(i+1);const t=order[i];order[i]=order[j];order[j]=t;}
+      const deadKinds=[];
+      for(let step=0;step<targetDead;step++){
+        // 按权重抽形态（60% 两砖通道 / 35% 三砖块 / 10% 一砖块，合计 105% 归一化）；
+        // 第一个形态落不进时，再按剩余权重补抽重试，直到成功或试满 targetDead 次
+        const deadKind=pickKind();
+        deadKinds.push(deadKind);
+        const kindsOrder=[deadKind,'corridor2','block3'].filter((v,i,a)=>a.indexOf(v)===i);
+        outer: for(const kind of kindsOrder){
+          const need=kind==='block3'?3:2,needWall=kind==='block3'?0:1;
+          for(const[x,y]of order){
+            if(corridor.has(x+','+y))continue;
+            const wallDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='#');
+            const openDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
+            if(wallDirs.length!==needWall||openDirs.length!==4-needWall)continue;
+            const keep=openDirs[rng.int(openDirs.length)];
+            if(kind==='corridor2'){const tx=x+keep[0]*2,ty=y+keep[1]*2,px=x+keep[0],py=y+keep[1];if(tx<1||ty<1||tx>COLS-2||ty>ROWS-2||g[ty][tx]!=='.')continue;if(corridor.has(px+','+py))continue;}
+            const added=[];
+            for(const d of openDirs){if(d===keep)continue;const nx=x+d[0],ny=y+d[1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2||corridor.has(nx+','+ny)){added.length=0;break;}g[ny][nx]='#';added.push([nx,ny]);}
+            if(added.length===need&&deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)){placedDead++;break outer;}
+            for(const[ax,ay]of added)g[ay][ax]='.';
+          }
+        }
+      }
+      if(!placedDead)g[1][3]='#';
+      // ② 按老泡儿顺序补空场：4xN → 3xN → 2xN，剩余即保留的双通道
+      const fitAndScore=(cells,mode)=>{
+        for(const[x,y]of cells){if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')return null;}
+        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g);
+        for(const[x,y]of cells)g[y][x]='#';
+        const b1=big3(g).n, w1=wideSpots(g,4).length, o21=open2x2(g), dr1=doubleRatio(g), dg1=diagWall(g), tj1=tinyJunction(g);
+        const ok=openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
+               &&maxCorridorRun(g)<=(relax?5:4)&&(relax||blobOk(g))
+               &&fourWay(g)<=(relax?fw0+2:fw0)&&o21<=o20&&dg1<=dg0&&maxCornerChain(g)<=2
+               &&!hasLoneDead(g)
+               &&(mode===4?w1<w0:(mode===3?b1<b0:dr1<dr0&&b1<=b0));
+        if(!ok){for(const[x,y]of cells)g[y][x]='.';return null;}
+        return true;
+      };
+      const pool4=[[1,2],[2,2],[2,3],[2,4],[4,2]];     // 4xN：1x2 / 2x2 / 2xN
+      const poolN=[[1,1],[1,2],[2,1],[1,3],[3,1],[1,4],[4,1]]; // 3xN / 2xN：1x1 / 1x2 / 1xN（横竖排列）
+      let walls=0;
+      const wallCap=88+rng.int(8);
+      const fillStage=(mode,pool,goal)=>{
+        for(let iter=0;iter<320;iter++){
+          if(walls>=wallCap||goal())break;
+          let spots=mode===4?wideSpots(g,4).filter(s=>s[2]===0):mode===3?big3(g).spots.map(s=>[s[0],s[1],0]):[];
+          if(mode===2){spots=[];for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')spots.push([x,y,0]);}
+          if(!spots.length)break;
+          for(let i=spots.length-1;i>0;i--){const j=rng.int(i+1);const t=spots[i];spots[i]=spots[j];spots[j]=t;}
+          let done=false;
+          for(const[sx,sy,dir]of spots){
+            const cands=pool.slice();for(let i=cands.length-1;i>0;i--){const j=rng.int(i+1);const t=cands[i];cands[i]=cands[j];cands[j]=t;}
+            for(const[bw,bh]of cands){
+              let ox,oy;
+              if(dir===0){ox=sx+rng.int(Math.min(bw,3));oy=sy+1-bh+rng.int(bh);}
+              else{ox=sx+1-bw+rng.int(bw);oy=sy+rng.int(Math.min(bh,3));}
+              const cells=[];let good=true;
+              for(let dy=0;dy<bh;dy++)for(let dx=0;dx<bw;dx++){const x=ox+dx,y=oy+dy;if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.'){good=false;break;}cells.push([x,y]);}
+              if(!good)continue;
+              if(fitAndScore(cells,mode)!==null){walls+=cells.length;done=true;break;}
+            }
+            if(done)break;
+          }
+          if(!done)break;
+        }
+      };
+      // 边路 3x3 空场兜底：边路禁放砖，只能在内圈贴边补砖消除
+      const clearBig3=()=>{
+        for(let iter=0;iter<160;iter++){
+          const sp=big3(g).spots;
+          if(!sp.length||walls>=wallCap)break;
+          let doneE=false;
+          for(const[sx,sy]of sp){
+            const cands=poolN.slice();for(let i=cands.length-1;i>0;i--){const j=rng.int(i+1);const t=cands[i];cands[i]=cands[j];cands[j]=t;}
+            for(const[bw,bh]of cands){
+              const ox=sx+1-bw+1+rng.int(Math.min(bw,3)),oy=sy+1-bh+1+rng.int(Math.min(bh,3));
+              const cells=[];let good=true;
+              for(let dy=0;dy<bh;dy++)for(let dx=0;dx<bw;dx++){const x=ox+dx,y=oy+dy;if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.'){good=false;break;}cells.push([x,y]);}
+              if(!good)continue;
+              if(fitAndScore(cells,3)!==null){walls+=cells.length;doneE=true;break;}
+            }
+            if(doneE)break;
+          }
+          if(!doneE)break;
+        }
+      };
+      clearBig3();
+      fillStage(4,pool4,()=>wideSpots(g,4).length===0);
+      fillStage(3,poolN,()=>big3(g).n===0);
+      fillStage(2,poolN,()=>doubleRatio(g)<=dblTarget);
+      // 精修：1x1 单砖逐格拆剩余双排空块（大砖塞不进的角落用单砖收）
+      const finish2x2=()=>{
+        for(let iter=0;iter<600;iter++){
+          if(walls>=wallCap||doubleRatio(g)<=dblTarget)break;
+          const spots=[];
+          for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)
+            if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')spots.push([x,y]);
+          if(!spots.length)break;
+          for(let i=spots.length-1;i>0;i--){const j=rng.int(i+1);const t=spots[i];spots[i]=spots[j];spots[j]=t;}
+          let doneF=false;
+          for(const[sx,sy]of spots){
+            const quads=[[sx,sy],[sx+1,sy],[sx,sy+1],[sx+1,sy+1]];
+            for(let i=quads.length-1;i>0;i--){const j=rng.int(i+1);const t=quads[i];quads[i]=quads[j];quads[j]=t;}
+            for(const[x,y]of quads){
+              if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')continue;
+              if(fitAndScore([[x,y]],2)!==null){walls++;doneF=true;break;}
+              // 墙回退：先撤掉邻近 1 块墙腾出空间，再试放 2 块砖（净增 1 墙）
+              const near=DIRS.map(([dx,dy])=>[x+dx,y+dy]).filter(([nx,ny])=>nx>=1&&nx<=COLS-2&&ny>=1&&ny<=ROWS-2&&g[ny][nx]==='#');
+              for(const[nx,ny]of near){
+                g[ny][nx]='.';
+                const res=fitAndScore([[x,y],[nx,ny]],2);
+                if(res!==null){walls++;doneF=true;break;}
+                g[ny][nx]='#';
+              }
+              if(doneF)break;
+            }
+            if(doneF)break;
+          }
+          if(!doneF)break;
+        }
+      };
+      finish2x2();
+      clearBig3();
+      fixLoneOpen(g);
+      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g)};
+    }
+
+      // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
+      const targetDead = 1 + ((seed >>> 0) % 2);
+      const dblTarget = 0.10 + ((seed >>> 0) % 21) / 100;
+      var best_r = null;
+      for (var a = 0; a < 16; a++) {
+        var r = genOnce(((seed + a * 1013904223) >>> 0), a < 8 ? 0 : 1, targetDead);
+        if (r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob) {
+          if (!best_r || r.dbl < best_r.dbl) best_r = r;
+          if (r.dbl <= dblTarget) break;
+        } else if (!best_r) best_r = r;
+      }
+      var rows = best_r.g.map(function(r){return r.join('');});
+      function gAt(g,x,y){return at(g,x,y);}
+      function postConn(g){var seen=new Set(['0,0']),q=[[0,0]];for(var h=0;h<q.length;h++){var x=q[h][0],y=q[h][1];for(var d=0;d<4;d++){var ax=x+DIRS[d][0],ay=y+DIRS[d][1];if(ax<0||ay<0||ax>=COLS||ay>=ROWS)continue;var k=ax+','+ay;if(seen.has(k)||g[ay][ax]==='#')continue;seen.add(k);q.push([ax,ay]);}}var o=0;for(var y2=0;y2<ROWS;y2++)for(var x2=0;x2<COLS;x2++)if(g[y2][x2]==='.')o++;return seen.size===o;}
+      function postDead(g){var n=0;for(var y=0;y<ROWS;y++)for(var x=0;x<COLS;x++){if(g[y][x]!=='.')continue;var e=0;for(var d=0;d<4;d++){var ax=x+DIRS[d][0],ay=y+DIRS[d][1];if(at(g,ax,ay)==='.')e++;}if(e<=1)n++;}return n;}
+      function postLoneOpen(g){var out=new Set();for(var y=0;y<ROWS-1;y++)for(var x=0;x<COLS-1;x++){var cnt=0,ox=-1,oy=-1;for(var dy=0;dy<2;dy++)for(var dx=0;dx<2;dx++)if(g[y+dy][x+dx]==='.'){cnt++;ox=x+dx;oy=y+dy;}if(cnt===1)out.add(ox+','+oy);}return out;}
+      function postHasLoneDead(g){for(var k of postLoneOpen(g)){var p=k.split(',').map(Number),e=0;for(var d=0;d<4;d++)if(at(g,p[0]+DIRS[d][0],p[1]+DIRS[d][1])==='.')e++;if(e<=1)return true;}return false;}
+      // ===== 图10 红框禁墙：死端入口前的 2x2 3空1墙，直接拆掉那块孤砖 =====
+      // 只拆边路以外、且拆后 0 个 3x3 空场、死端 1~2、双排不超本关目标、不破连通的孤砖
+      for(var p=0;p<4;p++){
+        var changed=false;
+        for(var y=0;y<ROWS-1&&!changed;y++)for(var x=0;x<COLS-1&&!changed;x++){
+          var wCount=0,bx=-1,by=-1;
+          for(var dy=0;dy<2;dy++)for(var dx=0;dx<2;dx++){
+            if(best_r.g[y+dy][x+dx]==='#'){wCount++;bx=x+dx;by=y+dy;}
+          }
+          if(wCount!==1||bx<1||bx>COLS-2||by<1||by>ROWS-2)continue;
+          best_r.g[by][bx]='.';
+          if(big3(best_r.g).n===0&&postDead(best_r.g)>=1&&postDead(best_r.g)<=2
+             &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.005&&!postHasLoneDead(best_r.g)){changed=true;}
+          else best_r.g[by][bx]='#';
+        }
+        if(!changed)break;
+      }
+      // ===== 长窄走廊保险丝：两侧夹墙的 1 格窄走廊连续超 7 格，从中间拆一块墙变通路 =====
+      // 老泡儿口径：图11 这种竖着 4 格算 4 格，不超 7 不动；只管 >7 的，拆完让两侧分段都 <7
+      // 拆墙只动内圈，且守住 0 个 3x3 空场、死端 1~2、双排不超本关目标、禁中字形、窄通道≤3、单线路≤4、全连通
+      function postMid(g){for(let yy=0;yy<ROWS;yy++){let r=0;for(let xx=0;xx<COLS;xx++){if(g[yy][xx]==='.'&&at(g,xx,yy-1)==='#'&&at(g,xx,yy+1)==='#'){r++;if(r>=5)return true;}else r=0;}}for(let xx=0;xx<COLS;xx++){let r=0;for(let yy=0;yy<ROWS;yy++){if(g[yy][xx]==='.'&&at(g,xx-1,yy)==='#'&&at(g,xx+1,yy)==='#'){r++;if(r>=6)return true;}else r=0;}}return false;}
+      function postNeck(g){let best=0;const isN=(x,y)=>(at(g,x-1,y)==='#'&&at(g,x+1,y)==='#')||(at(g,x,y-1)==='#'&&at(g,x,y+1)==='#');const seen=new Set();for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.'||!isN(x,y)||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);for(let h=0;h<q.length;h++){const[cx,cy]=q[h];for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='.'||!isN(nx,ny))continue;s.add(k);seen.add(k);q.push([nx,ny]);}}best=Math.max(best,s.size);}return best;}
+      function postRun(g){let best=0;for(let w=1;w<=2;w++){for(let y=0;y+w<=ROWS;y++){let r=0;for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w;dy++)if(g[y+dy][x]!=='.'){ok=false;break;}if(ok&&(at(g,x,y-1)!=='#'||at(g,x,y+w)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}for(let x=0;x+w<=COLS;x++){let r=0;for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w;dx++)if(g[y][x+dx]!=='.'){ok=false;break;}if(ok&&(at(g,x-1,y)!=='#'||at(g,x+w,y)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}}return best;}
+      function maxNarrowLine(g){let best=0;
+        // 横向：一整行连续空带，上下两侧同列都夹墙才算窄走廊
+        for(let y=0;y<ROWS;y++){let run=0;for(let x=0;x<COLS;x++){
+          if(g[y][x]==='.'&&at(g,x,y-1)==='#'&&at(g,x,y+1)==='#'){run++;if(run>best)best=run;}else run=0;}}
+        // 纵向：一整列连续空带，左右两侧同行都夹墙才算窄走廊
+        for(let x=0;x<COLS;x++){let run=0;for(let y=0;y<ROWS;y++){
+          if(g[y][x]==='.'&&at(g,x-1,y)==='#'&&at(g,x+1,y)==='#'){run++;if(run>best)best=run;}else run=0;}}
+        return best;}
+      function postValid(g){return big3(g).n===0&&postDead(g)>=1&&postDead(g)<=2&&postConn(g)
+        &&doubleRatio(g)<=dblTarget+0.005&&!postMid(g)&&postNeck(g)<=3&&postRun(g)<=4&&maxCornerChain(g)<=2;}
+      for(var guard=0;guard<32;guard++){
+        if(maxNarrowLine(best_r.g)<=7)break;
+        var cut=null;
+        // 找最长窄走廊的中段，拆它旁边一块内圈墙（上下/左右任选一个能过的）
+        for(let y=0;y<ROWS&&!cut;y++)for(let x=0;x<COLS&&!cut;x++){
+          if(gAt(best_r.g,x,y)!=='.')continue;
+          const horiz=gAt(best_r.g,x,y-1)==='#'&&gAt(best_r.g,x,y+1)==='#';
+          const vert=gAt(best_r.g,x-1,y)==='#'&&gAt(best_r.g,x+1,y)==='#';
+          if(!horiz&&!vert)continue;
+          // 只在中段附近动刀（两端 2 格不动），拆完让两侧分段都 ≤7
+          let left=0,right=0;
+          if(horiz){for(let xx=x-1;xx>=0&&gAt(best_r.g,xx,y)==='.'&&gAt(best_r.g,xx,y-1)==='#'&&gAt(best_r.g,xx,y+1)==='#';xx--)left++;for(let xx=x+1;xx<COLS&&gAt(best_r.g,xx,y)==='.'&&gAt(best_r.g,xx,y-1)==='#'&&gAt(best_r.g,xx,y+1)==='#';xx++)right++;}
+          else{for(let yy=y-1;yy>=0&&gAt(best_r.g,x,yy)==='.'&&gAt(best_r.g,x-1,yy)==='#'&&gAt(best_r.g,x+1,yy)==='#';yy--)left++;for(let yy=y+1;yy<ROWS&&gAt(best_r.g,x,yy)==='.'&&gAt(best_r.g,x-1,yy)==='#'&&gAt(best_r.g,x+1,yy)==='#';yy++)right++;}
+          const total=left+right+1;if(total<=7)continue;
+          if(left<2||right<2)continue; // 中段：离两端都至少 2 格
+          const cand=horiz?[[x,y-1],[x,y+1]]:[[x-1,y],[x+1,y]];
+          for(const[wx,wy]of cand){
+            if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||best_r.g[wy][wx]!=='#')continue;
+            best_r.g[wy][wx]='.';
+            if(postValid(best_r.g)){cut=[wx,wy];break;}
+            best_r.g[wy][wx]='#';
+          }
+        }
+        if(!cut)break;
+      }
+      if(typeof fixLoneOpen==='function')fixLoneOpen(best_r.g);
+      // 图10「3空1墙拆孤砖」后处理会造出孤空死端，补跑一轮 fixLoneOpen 清掉
+      if(typeof fixLoneOpen==='function')fixLoneOpen(best_r.g);
+      rows = best_r.g.map(function(r){return r.join('');});
+      var isOpenAt = function(x, y) { return y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.'; };
+      var exits2 = function(p) { return DIRS.filter(function(d){return isOpenAt(p[0]+d[0], p[1]+d[1]);}).length; };
+      var player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)];
+      if (!isOpenAt(player[0], player[1]) || exits2(player) < 2) {
+        var cx = player[0], cy = player[1], found = null, bestD = Infinity;
+        for (var y = 0; y < ROWS; y++) for (var x = 0; x < COLS; x++) {
+          if (!isOpenAt(x, y) || exits2([x, y]) < 2) continue;
+          var dd = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+          if (dd < bestD) { bestD = dd; found = [x, y]; }
         }
         if (found) player = found;
-    }
-    // 四角边框出生点：每个角沿两条边各取 5 格范围，作为一组；NPC 从随机角组里抽格
-    const enemySpawns = [];
-    const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
-    const onBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
-    for (const [cx, cy] of corners) {
-        const band = [];
-        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
-            const x = cx + dx, y = cy + dy;
-            if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
-            if (onBorder(x, y) && isOpenAt(x, y)) band.push([x, y]);
+      }
+      var enemySpawns = [];
+      var corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
+      var onBorder = function(x, y) { return x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1; };
+      for (var ci = 0; ci < corners.length; ci++) {
+        var c = corners[ci], band = [];
+        for (var dy = -5; dy <= 5; dy++) for (var dx = -5; dx <= 5; dx++) {
+          var x = c[0] + dx, y = c[1] + dy;
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+          if (onBorder(x, y) && isOpenAt(x, y)) band.push([x, y]);
         }
-        if (!band.length) band.push([cx, cy]);
+        if (!band.length) band.push([c[0], c[1]]);
         enemySpawns.push(band);
-    }
-    return {
-        id: 'maze-' + seedPos.toString(36),
-        name: t('mazeName', seedPos % 97),
+      }
+      return {
+        id: 'maze-' + (seed >>> 0 || 1).toString(36),
+        name: t('mazeName', (seed >>> 0 || 1) % 97),
         rows: rows,
         playerSpawn: player,
-        enemySpawns,
-    };
-}
+        enemySpawns: enemySpawns,
+      };
+
+    }
+
 
 /** 第5关固定棋盘格地图（老泡儿设计）：
  * 全图 1x1 墙块按间隔平铺成棋盘格（奇行奇列放墙，四周边框留通路），
@@ -4032,7 +4168,17 @@ class Game {
         e.invincible = 0.6;
         if (this.events && this.events.onSpawn) this.events.onSpawn(e);
     }
-    /** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
+        /** 玩家阵亡但有命：先留 2 秒重生预告（出生点闪龙头），到期再真复活。 */
+    scheduleRespawn(length){
+        const p=this.player;
+        p.alive=false;
+        this.respawnTimer=2.0;
+        this.respawnLen=Math.max(1,length||TUNING.initialLength);
+        const spot=__respawnSpot(this.maze);
+        this.respawnSpot=spot;
+        this.respawnDir=__respawnDir(this.maze,spot);
+    }
+/** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
     respawnPlayer(length) {
         const p = this.player;
         const len = Math.max(1, length || TUNING.initialLength);
@@ -4051,8 +4197,8 @@ class Game {
         const cell = { x: sx, y: sy };
         p.cells = Array.from({ length: len }, () => ({ x: cell.x, y: cell.y }));
         p.trail = Array.from({ length: len + 1 }, () => ({ x: cell.x, y: cell.y }));
-        p.dir = { x: 1, y: 0 };
-        p.desiredDir = { x: 1, y: 0 };
+        p.dir = (this.respawnDir||{x:1,y:0});
+        p.desiredDir = (this.respawnDir||{x:1,y:0});
         p.moveProgress = 0;
         p.alive = true;
         p.invincible = 2.0;
@@ -4144,7 +4290,7 @@ class Game {
             this.victoryDelayTimer -= dt;
             this.elapsed += dt;
             this.player.invincible = Math.max(0, this.player.invincible - dt);
-            this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
+            if(this.player.alive && !(this.respawnTimer>0))         this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
             this.updateFruits(dt);
             this.updateBullets(dt);
             this.updateParticles(dt);
@@ -4161,6 +4307,15 @@ class Game {
         }
         this.elapsed += dt;
         this.player.invincible = Math.max(0, this.player.invincible - dt);
+        // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
+        if(this.respawnTimer>0){
+            this.respawnTimer=Math.max(0,this.respawnTimer-dt);
+            if(this.respawnTimer===0){
+                this.respawnPlayer(this.respawnLen);
+                this.respawnSpot=null;
+                if(this.events && this.events.onRespawn) this.events.onRespawn(this.respawnLives, this.respawnHeadLives);
+            }
+        }
         // 预警倒计时 → 落地；落地后尾巴逐节跟进（头先入场）。
         for (const e of this.enemies) {
             if (!e.alive) continue;
@@ -4301,7 +4456,14 @@ class Game {
                 ctx.font = '700 15px sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText('⚠', cx, cy);
+                // 矢量三角警示（无 emoji，规避真机豆腐块）
+                ctx.fillStyle = '#ff5d73';
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 6, cy + 5); ctx.lineTo(cx - 6, cy + 5);
+                ctx.closePath(); ctx.fill();
+                ctx.fillStyle = '#1a0a10';
+                ctx.fillRect(cx - 0.8, cy - 2, 1.6, 4.5);
+                ctx.fillRect(cx - 0.8, cy + 3.2, 1.6, 1.4);
                 ctx.restore();
             }
         }
@@ -4533,10 +4695,10 @@ class Game {
                             (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                         } else {
                             // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
-                            this.respawnPlayer(this.lives > 0 ? TUNING.initialLength : 1);
+                            this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);
                             const remainLives = this.lives;
                             const remainHeadLives = this.headLives;
-                            if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives, remainHeadLives);
+                            this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives;
                         }
                     }
                     else {
@@ -4720,6 +4882,7 @@ class Game {
     /** 长吃短、短撞长死；头部交错或玩家头撞进敌身即判定。 */
     resolveHeadCollisions() {
         var _a, _b, _c, _d;
+        if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞
         if (this.phase === 'victory_delay') return; // 全清自由活动期不会撞死
         const playerHead = this.player.cells[0];
         for (let i = 0; i < this.enemies.length; i++) {
@@ -4771,11 +4934,11 @@ class Game {
                     (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                 } else {
                     // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
-                    this.respawnPlayer(this.lives > 0 ? TUNING.initialLength : 1);
+                    this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);
                     this.player.invincible = 2.0;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
-                    if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives, remainHeadLives);
+                    this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives;
                 }
                 return;
             }
@@ -5097,9 +5260,9 @@ function createBrowserSurface() {
 const HUD_TOP = 64;
 /** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
-    x: 176, // 从 190 左移：开火热区（圆心256半径32）左缘 224，本按钮热区（半径30）右缘 206，留 18px 缝，点开火绝不误触
-    y: HUD_TOP + MAP_ROWS * CELL + 64,
-    r: 22,
+    x: 122, // 顶栏下行：得分卡最左，开始/暂停紧随其后
+    y: 46,
+    r: 13,
 };
 /** 虚拟摇杆几何（画在底栏左侧，手机端拇指区）。 */
 const JOYSTICK = {
@@ -5337,51 +5500,51 @@ function drawMaze(ctx, maze, time, level) {
     const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
-    // 背景星尘网格
-    ctx.strokeStyle = pal.grid;
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= MAP_COLS; x++) {
-        ctx.beginPath();
-        ctx.moveTo(x * CELL, HUD_TOP);
-        ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL);
-        ctx.stroke();
+    // 通道提亮层：让「路」比「墙」明显亮，夜里一眼可辨（不改五关 palette 原值）
+    const corridor = ctx.createLinearGradient(0, HUD_TOP, 0, HUD_TOP + MAP_ROWS * CELL);
+    corridor.addColorStop(0, 'rgba(120,200,245,0.13)');
+    corridor.addColorStop(1, 'rgba(80,160,210,0.07)');
+    ctx.fillStyle = corridor;
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    // 确定性星光（坐标由序号取模，不碰 rng，不闪成一片）
+    for (let i = 0; i < 24; i++) {
+        const sx = ((i * 79 + 5) % (VIEW_W - 4)) + 2;
+        const sy = HUD_TOP + ((i * 131 + 7) % (MAP_ROWS * CELL - 4)) + 2;
+        const tw = 0.3 + 0.7 * Math.abs(Math.sin(time * 1.5 + i * 1.9));
+        ctx.fillStyle = 'rgba(190,235,255,' + (tw * 0.32).toFixed(3) + ')';
+        ctx.fillRect(sx, sy, 2, 2);
     }
-    for (let y = 0; y <= MAP_ROWS; y++) {
-        ctx.beginPath();
-        ctx.moveTo(0, HUD_TOP + y * CELL);
-        ctx.lineTo(VIEW_W, HUD_TOP + y * CELL);
-        ctx.stroke();
-    }
-    // 边框环：地图边界一圈（边框格开放可通行，NPC 从这圈出现）——淡青底 + 外圈发光描边
+    ctx.strokeStyle = pal.grid; ctx.lineWidth = 1;
+    for (let x = 0; x <= MAP_COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL); ctx.stroke(); }
+    for (let y = 0; y <= MAP_ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(VIEW_W, HUD_TOP + y * CELL); ctx.stroke(); }
+    // 通道格线提亮（用 pal.wallTop 取主题色，低透明不抢戏）
+    ctx.strokeStyle = 'rgba(' + pal.wallTop + ',0.14)'; ctx.lineWidth = 1;
+    for (let x = 1; x < MAP_COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL); ctx.stroke(); }
+    for (let y = 1; y < MAP_ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(VIEW_W, HUD_TOP + y * CELL); ctx.stroke(); }
     ctx.fillStyle = pal.border;
-    for (let x = 0; x < MAP_COLS; x++) {
-        ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL);
-        ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL);
-    }
-    for (let y = 0; y < MAP_ROWS; y++) {
-        ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL);
-        ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL);
-    }
-    ctx.strokeStyle = pal.stroke;
-    ctx.lineWidth = 2;
+    for (let x = 0; x < MAP_COLS; x++) { ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL); ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL); }
+    for (let y = 0; y < MAP_ROWS; y++) { ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL); ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL); }
+    ctx.strokeStyle = pal.stroke; ctx.lineWidth = 2;
     ctx.strokeRect(1, HUD_TOP + 1, VIEW_W - 2, MAP_ROWS * CELL - 2);
-    ctx.strokeStyle = pal.stroke2;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.stroke2; ctx.lineWidth = 1;
     ctx.strokeRect(0.5, HUD_TOP + 0.5, VIEW_W - 1, MAP_ROWS * CELL - 1);
+    // 墙砖：压暗实心砖 + 亮顶边/亮描边（跟提亮的通道形成明确明暗反差）
     for (let y = 0; y < maze.rows; y++) {
         for (let x = 0; x < maze.cols; x++) {
-            if (!maze.isWall(x, y))
-                continue;
-            const px = x * CELL;
-            const py = HUD_TOP + y * CELL;
+            if (!maze.isWall(x, y)) continue;
+            const px = x * CELL, py = HUD_TOP + y * CELL;
             const pulse = 0.5 + 0.5 * Math.sin(time * 1.7 + x * 0.6 + y * 0.4);
             const w = pal.wall, wp = pal.wallPulse;
-            ctx.fillStyle = `rgb(${w[0] + Math.round(pulse * wp[0])},${w[1] + Math.round(pulse * wp[1])},${w[2] + Math.round(pulse * wp[2])})`;
-            ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
-            ctx.fillStyle = `rgba(${pal.wallTop},${0.12 + pulse * 0.12})`;
-            ctx.fillRect(px + 3, py + 3, CELL - 6, 2);
-            ctx.fillStyle = 'rgba(5,12,20,0.6)';
-            ctx.fillRect(px + 3, py + CELL - 6, CELL - 6, 3);
+            // 主体压暗 35%：墙明显比通道暗，夜里一眼分出路和墙
+            const base = 'rgb(' + Math.round((w[0] + Math.round(pulse * wp[0])) * 0.65) + ',' + Math.round((w[1] + Math.round(pulse * wp[1])) * 0.65) + ',' + Math.round((w[2] + Math.round(pulse * wp[2])) * 0.65) + ')';
+            ctx.fillStyle = base;
+            roundedRect(ctx, px + 1.5, py + 1.5, CELL - 3, CELL - 3, 5); ctx.fill();
+            ctx.fillStyle = 'rgba(' + pal.wallTop + ',' + (0.30 + pulse * 0.18).toFixed(3) + ')';
+            roundedRect(ctx, px + 3.5, py + 3, CELL - 7, 3, 1.5); ctx.fill();
+            ctx.fillStyle = 'rgba(0,0,0,0.55)';
+            roundedRect(ctx, px + 3.5, py + CELL - 6.5, CELL - 7, 3, 1.5); ctx.fill();
+            ctx.strokeStyle = 'rgba(' + pal.wallTop + ',0.42)'; ctx.lineWidth = 1.2;
+            roundedRect(ctx, px + 1.5, py + 1.5, CELL - 3, CELL - 3, 5); ctx.stroke();
         }
     }
 }
@@ -5389,190 +5552,394 @@ function drawFruit(ctx, f, time) {
     const cx = (f.x + 0.5) * CELL;
     const cy = HUD_TOP + (f.y + 0.5) * CELL + Math.sin(time * 4 + f.x) * 2;
     const colors = ['#ffdf66', '#ff8bde', '#8ef2ff'];
+    const col = colors[f.kind];
+    const r = CELL * 0.3;
     ctx.save();
-    ctx.shadowColor = colors[f.kind];
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = colors[f.kind];
+    ctx.translate(cx, cy);
+    ctx.rotate(time * 0.8 + f.x);
+    ctx.shadowColor = col; ctx.shadowBlur = 14;
+    // 六边形水晶主体
+    ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.arc(cx, cy, CELL * 0.26, 0, Math.PI * 2);
-    ctx.fill();
+    for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 3 * i - Math.PI / 2;
+        const px = Math.cos(a) * r, py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
     clearShadow(ctx);
-    ctx.fillStyle = '#fff8dc';
+    // 内部切面：三块三角高光/暗面
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(-r * 0.86, r * 0.5); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.86, r * 0.5); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.beginPath(); ctx.moveTo(-r * 0.86, r * 0.5); ctx.lineTo(r * 0.86, r * 0.5); ctx.lineTo(0, r); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx - 3, cy - 3, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#5fe6a8';
-    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 3 * i - Math.PI / 2;
+        const px = Math.cos(a) * r, py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.stroke();
+    ctx.restore();
+}
+/* ==== 视觉主题：深空水晶舱 ==== */
+var UIK = {
+    ink: '#eaf6ff', gold: '#ffd54d', gold2: '#f5a623',
+    teal: '#31e2c8', teal2: '#0f8f7c', coral: '#ff5e7a', coral2: '#d63a5b',
+    sky: '#5ec8ff', line: 'rgba(150,220,255,0.35)'
+};
+function uiGlass(ctx, x, y, w, h, r, alpha) {
+    ctx.save();
+    const a = alpha === undefined ? 0.72 : alpha;
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, 'rgba(42,86,138,' + a + ')');
+    g.addColorStop(1, 'rgba(9,24,50,' + a + ')');
+    ctx.fillStyle = g;
+    roundedRect(ctx, x, y, w, h, r); ctx.fill();
+    ctx.strokeStyle = 'rgba(150,220,255,0.30)'; ctx.lineWidth = 1;
+    roundedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    roundedRect(ctx, x + 4, y + 2, w - 8, 2, 1); ctx.fill();
+    ctx.restore();
+}
+function uiGlow(ctx, str, x, y, size, color, glow, align, weight) {
+    ctx.save();
+    ctx.font = (weight || '700') + ' ' + size + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = align || 'left'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = glow; ctx.shadowBlur = 10;
+    ctx.fillStyle = color; ctx.fillText(str, x, y);
+    clearShadow(ctx); ctx.restore();
+}
+function uiHeart(ctx, cx, cy, s, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.shadowColor = color; ctx.shadowBlur = 8;
     ctx.beginPath();
-    ctx.moveTo(cx, cy - CELL * 0.22);
-    ctx.quadraticCurveTo(cx + 6, cy - CELL * 0.4, cx + 8, cy - CELL * 0.32);
-    ctx.stroke();
+    ctx.moveTo(cx, cy + s * 0.78);
+    ctx.bezierCurveTo(cx - s * 1.55, cy - s * 0.15, cx - s * 0.62, cy - s * 1.12, cx, cy - s * 0.34);
+    ctx.bezierCurveTo(cx + s * 0.62, cy - s * 1.12, cx + s * 1.55, cy - s * 0.15, cx, cy + s * 0.78);
+    ctx.closePath(); ctx.fill();
+    clearShadow(ctx);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.arc(cx - s * 0.38, cy - s * 0.34, s * 0.18, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+}
+function uiCrown(ctx, cx, cy, s, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.shadowColor = color; ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy + s * 0.5);
+    ctx.lineTo(cx - s * 1.05, cy - s * 0.45);
+    ctx.lineTo(cx - s * 0.4, cy + s * 0.05);
+    ctx.lineTo(cx, cy - s * 0.7);
+    ctx.lineTo(cx + s * 0.4, cy + s * 0.05);
+    ctx.lineTo(cx + s * 1.05, cy - s * 0.45);
+    ctx.lineTo(cx + s, cy + s * 0.5);
+    ctx.closePath(); ctx.fill();
+    clearShadow(ctx);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(cx - s, cy + s * 0.28, s * 2, s * 0.16);
+    ctx.restore();
+}
+function uiFlag(ctx, cx, cy, color) {
+    ctx.save();
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(cx - 2, cy - 7); ctx.lineTo(cx - 2, cy + 7); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(cx, cy - 7); ctx.lineTo(cx + 8, cy - 4);
+    ctx.lineTo(cx, cy - 1); ctx.closePath(); ctx.fill();
+    ctx.restore();
+}
+function uiArrow(ctx, cx, cy, dir, s, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.beginPath();
+    if (dir === 0) { ctx.moveTo(cx, cy - s); ctx.lineTo(cx - s, cy + s); ctx.lineTo(cx + s, cy + s); }
+    else if (dir === 1) { ctx.moveTo(cx, cy + s); ctx.lineTo(cx - s, cy - s); ctx.lineTo(cx + s, cy - s); }
+    else if (dir === 2) { ctx.moveTo(cx - s, cy); ctx.lineTo(cx + s, cy - s); ctx.lineTo(cx + s, cy + s); }
+    else { ctx.moveTo(cx + s, cy); ctx.lineTo(cx - s, cy - s); ctx.lineTo(cx - s, cy + s); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function uiNote(ctx, cx, cy, color, muted) {
+    ctx.save(); ctx.fillStyle = color; ctx.strokeStyle = color;
+    ctx.beginPath(); ctx.ellipse(cx - 3, cy + 4, 3.4, 2.5, -0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(cx + 0.2, cy + 4); ctx.lineTo(cx + 0.2, cy - 6);
+    ctx.quadraticCurveTo(cx + 3, cy - 5, cx + 5, cy - 7); ctx.stroke();
+    if (muted) { ctx.strokeStyle = UIK.coral; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(cx - 7, cy + 8); ctx.lineTo(cx + 7, cy - 8); ctx.stroke(); }
+    ctx.restore();
+}
+function uiTransport(ctx, cx, cy, kind, color) {
+    ctx.save(); ctx.fillStyle = color;
+    if (kind === 'pause') {
+        roundedRect(ctx, cx - 6, cy - 7, 4, 14, 1.5); ctx.fill();
+        roundedRect(ctx, cx + 2, cy - 7, 4, 14, 1.5); ctx.fill();
+    } else if (kind === 'resume') {
+        ctx.beginPath(); ctx.moveTo(cx - 8, cy - 7); ctx.lineTo(cx - 1, cy); ctx.lineTo(cx - 8, cy + 7); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(cx + 1, cy - 7); ctx.lineTo(cx + 8, cy); ctx.lineTo(cx + 1, cy + 7); ctx.closePath(); ctx.fill();
+    } else {
+        ctx.beginPath(); ctx.moveTo(cx - 4, cy - 7); ctx.lineTo(cx + 8, cy); ctx.lineTo(cx - 4, cy + 7); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+}
+// 结算用过关/阵亡矢量徽记（无 emoji）
+function uiTrophy(ctx, cx, cy, s, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.shadowColor = color; ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.55, cy - s * 0.8); ctx.lineTo(cx + s * 0.55, cy - s * 0.8);
+    ctx.lineTo(cx + s * 0.45, cy - s * 0.1);
+    ctx.quadraticCurveTo(cx + s * 0.7, cy + s * 0.35, cx, cy + s * 0.5);
+    ctx.quadraticCurveTo(cx - s * 0.7, cy + s * 0.35, cx - s * 0.45, cy - s * 0.1);
+    ctx.closePath(); ctx.fill();
+    clearShadow(ctx);
+    // 两侧把手
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.6, s * 0.18);
+    ctx.beginPath(); ctx.arc(cx - s * 0.62, cy - s * 0.5, s * 0.28, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + s * 0.62, cy - s * 0.5, s * 0.28, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+    // 底座
+    ctx.fillRect(cx - s * 0.18, cy + s * 0.5, s * 0.36, s * 0.22);
+    ctx.fillRect(cx - s * 0.42, cy + s * 0.72, s * 0.84, s * 0.16);
+    ctx.restore();
+}
+function uiSkull(ctx, cx, cy, s, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.shadowColor = color; ctx.shadowBlur = 9;
+    ctx.beginPath(); ctx.arc(cx, cy - s * 0.12, s * 0.68, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillRect(cx - s * 0.5, cy - s * 0.12, s, s * 0.45);
+    clearShadow(ctx);
+    // 眼窝 + 牙缝
+    ctx.fillStyle = '#08131c';
+    ctx.beginPath(); ctx.arc(cx - s * 0.27, cy - s * 0.12, s * 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + s * 0.27, cy - s * 0.12, s * 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(cx - s * 0.04, cy + s * 0.12, s * 0.08, s * 0.18);
+    ctx.fillRect(cx - s * 0.3, cy + s * 0.33, s * 0.1, s * 0.1);
+    ctx.fillRect(cx - s * 0.05, cy + s * 0.33, s * 0.1, s * 0.1);
+    ctx.fillRect(cx + s * 0.2, cy + s * 0.33, s * 0.1, s * 0.1);
     ctx.restore();
 }
 function drawHud(ctx, app) {
     const { game, hud } = app;
-    const grad = ctx.createLinearGradient(0, 0, VIEW_W, HUD_TOP);
-    grad.addColorStop(0, '#0b1d2c');
-    grad.addColorStop(1, '#0d2b36');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIEW_W, HUD_TOP);
-    ctx.fillStyle = 'rgba(72,229,194,0.55)';
-    ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
-    text(ctx, t('shortTitle'), 16, 18, 14, '#e8fff8', 'left', '700');
-    text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 96, 18, 14, '#ffe27a', 'right', '700');
-    // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
-    const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
-    text(ctx, t('level', app.round, app.level), 16, 39, 11, '#b9f4e6', 'left', '700');
-    text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
-    // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）
-    text(ctx, t('lives') + 'x' + game.lives, VIEW_W - 16, 39, 11, '#8affdc', 'right', '700');
-    text(ctx, t('headLives') + 'x' + (app.bankedHeadLives || 0), VIEW_W - 16, 52, 11, '#ffd45c', 'right', '700');
-    // 第三行：提示出现时临时顶掉击杀进度；提示只在 HUD 内显示，绝不压住迷宫格。
-    if (hud.bannerTimer > 0) {
-        ctx.globalAlpha = Math.min(1, hud.bannerTimer / 0.4);
-        // 长提示截断，避免溢出 HUD 压住第二行「命xN/头xN」（老泡儿反馈头命显示被盖）
-        const bannerText = hud.banner.length > 20 ? hud.banner.slice(0, 19) + '…' : hud.banner;
-        text(ctx, bannerText, VIEW_W / 2, 57, 10, '#ffe9a8', 'center', '700');
-        ctx.globalAlpha = 1;
-    } else {
-        const headshotCount = app.totalHeadShots || 0; // 爆头累计计数（跨局），奖励了要看得见
-        text(ctx, `${t('kills')} ${hud.kills} · ${t('goal')} ${TUNING.killsToWin} · ${t('headshots')} ${headshotCount} · ${t('best')} ${hud.best}`, VIEW_W / 2, 57, 11, '#9bc6d8', 'center');
-    }
+    const g = ctx.createLinearGradient(0, 0, VIEW_W, HUD_TOP);
+    g.addColorStop(0, '#0b1c3c'); g.addColorStop(0.55, '#0d2a4a'); g.addColorStop(1, '#08182f');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, HUD_TOP);
+    // 顶部斜向光束
+    ctx.save(); ctx.globalAlpha = 0.10; ctx.fillStyle = UIK.sky;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(120, 0); ctx.lineTo(40, HUD_TOP); ctx.lineTo(0, HUD_TOP); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // 霓虹下沿（双层：外柔光 + 内亮线）
+    ctx.fillStyle = 'rgba(49,226,200,0.18)'; ctx.fillRect(0, HUD_TOP - 4, VIEW_W, 4);
+    ctx.fillStyle = 'rgba(94,200,255,0.85)'; ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
+    // 上行左：关卡徽章（只显示 1-1，中英文都不带文字提示）
+    uiGlass(ctx, 8, 5, 52, 20, 9, 0.6);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.65)'; ctx.lineWidth = 1;
+    roundedRect(ctx, 8.5, 5.5, 51, 19, 9); ctx.stroke(); ctx.restore();
+    uiFlag(ctx, 17, 15, UIK.gold);
+    uiGlow(ctx, t('level', app.round, app.level), 27, 15, 12, UIK.gold, 'rgba(255,213,77,0.45)', 'left', '800');
+    // 上行正中：标题（中文“蛟龙大战”/英文“Dragon Duel”，字号按英文自动收一档防溢出）
+    const st = t('shortTitle');
+    uiGlow(ctx, st, VIEW_W / 2, 15, st.length > 6 ? 15 : 18, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(VIEW_W / 2 - 34, 27); ctx.lineTo(VIEW_W / 2 + 34, 27); ctx.stroke(); ctx.restore();
+    // 下行 y35..57：得分卡最左 → 开始/暂停 → 音乐 → 语言 → 命 → 头（最右）
+    const pb = PAUSE_BUTTON;
+    const over = game.phase !== 'playing' && game.phase !== 'victory_delay';
+    const label = over ? t('start') : !app.started ? t('start') : app.paused ? t('resume') : t('pause');
+    const playState = over || !app.started || app.paused;
+    uiGlass(ctx, pb.x - pb.r, pb.y - pb.r, pb.r * 2, pb.r * 2, 9, playState ? 0.9 : 0.72);
+    ctx.save(); ctx.strokeStyle = playState ? 'rgba(49,226,200,0.85)' : 'rgba(120,200,255,0.4)';
+    ctx.lineWidth = 1.2; roundedRect(ctx, pb.x - pb.r + 0.5, pb.y - pb.r + 0.5, pb.r * 2 - 1, pb.r * 2 - 1, 9); ctx.stroke(); ctx.restore();
+    uiTransport(ctx, pb.x, pb.y, playState ? 'play' : 'pause', playState ? '#a3fff0' : '#bfe3ff');
+    // 音乐
+    const mb = MUSIC_BUTTON;
+    uiGlass(ctx, mb.x - mb.w / 2, mb.y - mb.h / 2, mb.w, mb.h, 8, 0.72);
+    uiNote(ctx, mb.x, mb.y, MUSIC_ON ? UIK.teal : '#6b8a96', !MUSIC_ON);
+    // 语言
+    const lg = LANG_BUTTON;
+    uiGlass(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 8, 0.72);
+    text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 10, '#9fe8dc', 'center', '700');
+    // 得分主卡：最左 x8..104（宽96），曾得过 20000 五位数——数字按位数自适应字号，绝不溢出
+    uiGlass(ctx, 8, 35, 96, 22, 10, 0.66);
+    ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffdca0';
+    ctx.fillText('SCORE / ' + t('score'), 15, 41); ctx.restore();
+    const scoreStr = String(hud.score);
+    uiGlow(ctx, scoreStr, 15, 52, scoreStr.length >= 5 ? 13 : scoreStr.length >= 4 ? 15 : 17, UIK.gold, 'rgba(255,213,77,0.55)', 'left', '800');
+    // 命 / 头：真机已确认躲开系统控件，贴最右 x248..306（下行 y35..57 在胶囊下方）
+    uiGlass(ctx, 248, 35, 26, 22, 10, 0.62);
+    uiHeart(ctx, 261, 43, 4.4, UIK.coral);
+    ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd7e0';
+    ctx.fillText('x' + game.lives, 261, 52); ctx.restore();
+    uiGlass(ctx, 278, 35, 28, 22, 10, 0.62);
+    uiCrown(ctx, 292, 43, 4.4, UIK.gold);
+    ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe9a8';
+    ctx.fillText('x' + (app.bankedHeadLives || 0), 292, 52); ctx.restore();
 }
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
-    ctx.fillStyle = '#0a1924';
-    ctx.fillRect(0, y, VIEW_W, 128);
-    ctx.fillStyle = 'rgba(72,229,194,0.18)';
-    ctx.fillRect(0, y, VIEW_W, 2);
-    // 虚拟摇杆：拇指圈 + 方向刻度 + 可拖动旋钮
+    const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);
+    bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');
+    ctx.fillStyle = bg; ctx.fillRect(0, y, VIEW_W, VIEW_H - y);
+    // 确定性星尘（不消耗 rng，不动游戏状态）
+    for (let i = 0; i < 22; i++) {
+        const sx = (i * 67 + 11) % VIEW_W;
+        const sy = y + 6 + ((i * 43 + 9) % 116);
+        const tw = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 900 + i * 1.3));
+        ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.4).toFixed(3) + ')';
+        ctx.fillRect(sx, sy, 2, 2);
+    }
+    ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
+    // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
+    {
+        const remainEnemies = Math.max(0, TUNING.killsToWin - app.game.kills);
+        let tip;
+        if (app.hud.bannerTimer > 0) {
+            tip = app.hud.banner;
+        } else {
+            const hs = app.totalHeadShots || 0;
+            tip = t('foes') + ' ' + remainEnemies + ' · ' + t('headshots') + ' ' + hs + ' · ' + t('best') + ' ' + app.hud.best;
+        }
+        // 自适应字号：英文长句缩到 8px 完整显示，不再省略号截断（老泡儿：英文溢出全面检查）
+        const tipSize = tip.length > 34 ? 8 : tip.length > 24 ? 8.5 : 9;
+        ctx.save();
+        ctx.font = '700 ' + tipSize + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = app.hud.bannerTimer > 0 ? '#ffe9a8' : '#a9d4f5';
+        if (app.hud.bannerTimer > 0) ctx.globalAlpha = Math.min(1, app.hud.bannerTimer / 0.4);
+        ctx.fillText(tip, VIEW_W / 2, y + 9); ctx.restore();
+    }
+    // 摇杆
     const { x: jx, y: jy, r: jr, knob: jk } = JOYSTICK;
     const joyActive = app.control.joyId >= 0;
-    ctx.fillStyle = joyActive ? 'rgba(72,229,194,0.16)' : 'rgba(72,229,194,0.08)';
-    ctx.beginPath();
-    ctx.arc(jx, jy, jr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = joyActive ? 'rgba(72,229,194,0.85)' : 'rgba(72,229,194,0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(jx, jy, jr, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(72,229,194,0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(jx - jr + 5, jy);
-    ctx.lineTo(jx + jr - 5, jy);
-    ctx.moveTo(jx, jy - jr + 5);
-    ctx.lineTo(jx, jy + jr - 5);
-    ctx.stroke();
-    ctx.fillStyle = joyActive ? '#8affdc' : '#48e5c2';
-    ctx.beginPath();
-    ctx.arc(jx + app.control.joyX * jr * 0.55, jy + app.control.joyY * jr * 0.55, jk, 0, Math.PI * 2);
-    ctx.fill();
-    // 中心按钮三态：开始 → 暂停 → 继续；结算后回到「开始」（点了开始=重开并开跑）
-    const { x: px, y: py, r: pr } = PAUSE_BUTTON;
-    const over = app.game.phase !== 'playing' && app.game.phase !== 'victory_delay';
-    const label = over ? t('start') : !app.started ? t('start') : app.paused ? t('resume') : t('pause');
-    const playState = over || !app.started || app.paused; // 青绿=可开跑/继续；暗色=运行中
-    ctx.fillStyle = playState ? '#48e5c2' : '#173a4d';
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = playState ? '#07131d' : '#9fd8e8';
-    text(ctx, label, px, py, 13, playState ? '#07131d' : '#9fd8e8', 'center', '700');
-    // 开火按钮 + 冷却环
-    const fireX = VIEW_W - 56;
-    const fireY = y + 64;
+    const jg = ctx.createRadialGradient(jx - jr * 0.35, jy - jr * 0.35, 3, jx, jy, jr);
+    jg.addColorStop(0, 'rgba(64,150,230,0.34)'); jg.addColorStop(1, 'rgba(8,24,52,0.82)');
+    ctx.fillStyle = jg; ctx.beginPath(); ctx.arc(jx, jy, jr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = joyActive ? 'rgba(49,226,200,0.95)' : 'rgba(120,200,255,0.5)';
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(jx, jy, jr, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,200,255,0.18)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(jx, jy, jr - 7, 0, Math.PI * 2); ctx.stroke();
+    // 矢量方向箭头（上右下左）
+    uiArrow(ctx, jx, jy - jr + 10, 0, 4, '#7fd4ff');
+    uiArrow(ctx, jx + jr - 10, jy, 3, 4, '#7fd4ff');
+    uiArrow(ctx, jx, jy + jr - 10, 1, 4, '#7fd4ff');
+    uiArrow(ctx, jx - jr + 10, jy, 2, 4, '#7fd4ff');
+    ctx.strokeStyle = 'rgba(120,200,255,0.16)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(jx - jr + 16, jy); ctx.lineTo(jx + jr - 16, jy);
+    ctx.moveTo(jx, jy - jr + 16); ctx.lineTo(jx, jy + jr - 16); ctx.stroke();
+    // 旋钮：径向渐变 + 内环高光
+    const kx = jx + app.control.joyX * jr * 0.55, ky = jy + app.control.joyY * jr * 0.55;
+    const kg = ctx.createRadialGradient(kx - 5, ky - 5, 2, kx, ky, jk);
+    kg.addColorStop(0, '#b6fff0'); kg.addColorStop(0.55, UIK.teal); kg.addColorStop(1, UIK.teal2);
+    ctx.fillStyle = kg; ctx.shadowColor = 'rgba(49,226,200,0.65)'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.arc(kx, ky, jk, 0, Math.PI * 2); ctx.fill(); clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(kx, ky, jk - 3, 0, Math.PI * 2); ctx.stroke();
+    // 开始/暂停按钮已挪顶栏（老泡儿 2026-12-22 重排），底栏只留摇杆 + 开火
+    // 开火大钮：呼吸光晕 + 径向渐变 + 双层描边 + 冷却环（热区 x>212,y>472 不变）
+    const fx = VIEW_W - 56, fy = y + 64;
     const cooling = app.game.playerBulletLoad;
-    ctx.fillStyle = app.control.fire ? '#ff7d8f' : cooling >= 1 ? '#8a4552' : '#ff5d73';
-    ctx.shadowColor = '#ff5d73';
-    ctx.shadowBlur = cooling >= 1 ? 0 : 12;
-    ctx.beginPath();
-    ctx.arc(fireX, fireY, 24, 0, Math.PI * 2);
-    ctx.fill();
-    clearShadow(ctx);
+    const breath = 0.5 + 0.5 * Math.sin(Date.now() / 340);
+    const fg = ctx.createRadialGradient(fx - 9, fy - 10, 3, fx, fy, 30);
+    fg.addColorStop(0, '#ffa7b6'); fg.addColorStop(0.5, UIK.coral); fg.addColorStop(1, UIK.coral2);
+    ctx.fillStyle = cooling >= 1 ? 'rgba(110,48,64,0.85)' : fg;
+    ctx.shadowColor = 'rgba(255,94,122,' + (0.4 + breath * 0.35).toFixed(3) + ')';
+    ctx.shadowBlur = cooling >= 1 ? 0 : 12 + breath * 10;
+    ctx.beginPath(); ctx.arc(fx, fy, 30, 0, Math.PI * 2); ctx.fill(); clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(255,198,209,0.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(fx, fy, 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(fx, fy, 25, 0, Math.PI * 2); ctx.stroke();
     if (cooling > 0) {
-        ctx.strokeStyle = '#ffd0d8';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(fireX, fireY, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooling);
-        ctx.stroke();
+        ctx.strokeStyle = '#ffd0d8'; ctx.lineWidth = 3.5;
+        ctx.beginPath(); ctx.arc(fx, fy, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * cooling); ctx.stroke();
     }
-    text(ctx, t('fire'), fireX, fireY, 13, '#fff', 'center', '700');
-    clearShadow(ctx);
-    // 语言切换按钮（底栏左上角）：中文显示 EN，英文显示 中
-    const lg = LANG_BUTTON;
-    ctx.fillStyle = '#1c3a4a';
-    roundedRect(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(138,255,220,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 11, '#8affdc', 'center', '700');
-    // 音乐开关按钮（语言按钮左边）：开=♪，关=♪加斜杠
-    const mb = MUSIC_BUTTON;
-    ctx.fillStyle = '#1c3a4a';
-    roundedRect(ctx, mb.x - mb.w / 2, mb.y - mb.h / 2, mb.w, mb.h, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(138,255,220,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    if (MUSIC_ON) {
-        text(ctx, '♪', mb.x, mb.y, 17, '#8affdc', 'center', '700');
-    } else {
-        text(ctx, '♪', mb.x - 2, mb.y, 17, '#6b8a96', 'center', '700');
-        ctx.strokeStyle = '#ff8fa0';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(mb.x - 8, mb.y + 8);
-        ctx.lineTo(mb.x + 8, mb.y - 8);
-        ctx.stroke();
-    }
+    text(ctx, t('fire'), fx, fy - 2, 12, '#fff', 'center', '800');
+    ctx.save(); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
 }
-const LANG_BUTTON = { x: 176, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 40, h: 26 };
-const MUSIC_BUTTON = { x: 136, y: HUD_TOP + MAP_ROWS * CELL + 104, w: 34, h: 26 };
+const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };
+const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
-    ctx.fillStyle = 'rgba(4,14,21,0.82)'; // 结算遮罩底：先设暗色再刷，别继承上一段绘制的薄荷绿
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const win = game.phase === 'victory';
-    ctx.fillStyle = 'rgba(9,28,39,0.94)';
-    roundedRect(ctx, cx - 170, cy - 110, 340, 250, 18);
-    ctx.fill();
-    ctx.strokeStyle = win ? '#48e5c2' : '#ff5d73';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    text(ctx, win ? t('victory') : t('defeat'), cx, cy - 76, 28, win ? '#8affdc' : '#ff8fa0', 'center', '700');
+    const key = win ? UIK.teal : UIK.coral;
+    const keySoft = win ? 'rgba(49,226,200,' : 'rgba(255,94,122,';
+    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿
+    ctx.fillStyle = 'rgba(4,14,21,0.82)';
+    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光
+    ctx.save();
+    ctx.shadowColor = keySoft + '0.45)'; ctx.shadowBlur = 26;
+    const card = ctx.createLinearGradient(cx - 150, cy - 110, cx + 150, cy + 140);
+    card.addColorStop(0, 'rgba(16,42,72,0.97)');
+    card.addColorStop(0.5, 'rgba(9,25,48,0.97)');
+    card.addColorStop(1, 'rgba(6,16,34,0.97)');
+    ctx.fillStyle = card;
+    roundedRect(ctx, cx - 150, cy - 110, 300, 250, 18); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = keySoft + '0.85)'; ctx.lineWidth = 2;
+    roundedRect(ctx, cx - 149, cy - 109, 298, 248, 17); ctx.stroke();
+    ctx.strokeStyle = keySoft + '0.28)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 145, cy - 105, 290, 240, 15); ctx.stroke();
+    // 顶部高光条 + 斜向光束
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundedRect(ctx, cx - 132, cy - 101, 264, 2, 1); ctx.fill();
+    ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = UIK.sky;
+    ctx.beginPath(); ctx.moveTo(cx - 150, cy - 110); ctx.lineTo(cx - 50, cy - 110);
+    ctx.lineTo(cx - 110, cy + 140); ctx.lineTo(cx - 150, cy + 140); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    // 矢量徽记（奖杯/骷髅）+ 标题
+    const iconY = cy - 74;
+    if (win) uiTrophy(ctx, cx - 92, iconY - 2, 11, UIK.gold);
+    else uiSkull(ctx, cx - 92, iconY - 2, 10, UIK.coral);
+    uiGlow(ctx, win ? t('victory') : t('defeat'), cx + 8, iconY, 27, win ? '#9dffe4' : '#ff9fb0', keySoft + '0.55)', 'center', '800');
+    // 四角小水晶点缀
+    const corners = [[cx - 138, cy - 98], [cx + 138, cy - 98], [cx - 138, cy + 128], [cx + 138, cy + 128]];
+    ctx.fillStyle = keySoft + '0.7)';
+    for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
+    // 描述
     const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc') : game.cause;
     text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
+    // 得分 / 击败：玻璃小卡
+    uiGlass(ctx, cx - 120, cy - 28, 240, 28, 12, 0.55);
     const shownScore = (app.runScore || 0) + game.score;
-    text(ctx, `${t('score')} ${shownScore}  ·  ${t('kills')} ${game.kills}`, cx, cy - 12, 15, '#ffe27a', 'center', '700');
+    text(ctx, t('score') + ' ' + shownScore + '  ·  ' + t('kills') + ' ' + game.kills, cx, cy - 14, 15, '#ffe27a', 'center', '700');
+    // 新纪录 / 最佳
     if (shownScore > 0 && shownScore >= app.hud.best) {
-        text(ctx, t('newRecord'), cx, cy + 12, 12, '#8affdc', 'center', '700');
+        uiGlow(ctx, t('newRecord'), cx, cy + 12, 12, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '700');
+    } else {
+        text(ctx, t('best') + ' ' + app.hud.best, cx, cy + 12, 11, '#9fc3d1', 'center');
     }
-    else {
-        text(ctx, `${t('best')} ${app.hud.best}`, cx, cy + 12, 11, '#7fa8b8', 'center');
-    }
-    // 主按钮：胜利=下一关（第5关=再来一局回第1关），失败=再来一局
+    // 主按钮（热区 cy+30..68 原样）：玻璃渐变 + 霓虹描边 + 光晕
     const mainLabel = win ? (app.level >= 5 ? t('playAgain') : t('nextLevel')) : t('playAgain');
-    ctx.fillStyle = win ? '#48e5c2' : '#ff5d73';
-    roundedRect(ctx, cx - 84, cy + 30, 168, 38, 10);
-    ctx.fill();
+    ctx.save();
+    ctx.shadowColor = keySoft + '0.55)'; ctx.shadowBlur = 16;
+    const bg = ctx.createLinearGradient(cx - 84, cy + 30, cx - 84, cy + 68);
+    bg.addColorStop(0, win ? '#7ff0d8' : '#ff9aac');
+    bg.addColorStop(1, win ? '#31c9ac' : '#e04560');
+    ctx.fillStyle = bg;
+    roundedRect(ctx, cx - 84, cy + 30, 168, 38, 10); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 83, cy + 31, 166, 36, 9); ctx.stroke();
+    ctx.restore();
     text(ctx, mainLabel, cx, cy + 49, 15, '#07131d', 'center', '700');
-    // 失败时：看广告续命（预留接口）
+    // 失败时：看广告续命（预留接口，热区 cy+76..108 原样）
     if (!win) {
-        ctx.fillStyle = '#3a2a4a';
-        roundedRect(ctx, cx - 84, cy + 76, 168, 32, 10);
-        ctx.fill();
-        ctx.strokeStyle = '#9b7bff';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        uiGlass(ctx, cx - 84, cy + 76, 168, 32, 10, 0.7);
+        ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 83.5, cy + 76.5, 167, 31, 10); ctx.stroke();
         text(ctx, t('reviveAd'), cx, cy + 92, 12, '#d2c4ff', 'center', '700');
     }
-    text(ctx, t('tapRestart'), cx, cy + 130, 10, '#6f96a3', 'center');
+    text(ctx, t('tapRestart'), cx, cy + 130, 10, '#8fb8d8', 'center');
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
 function render(ctx, app, options = {}) {
@@ -5638,6 +6005,22 @@ function render(ctx, app, options = {}) {
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
+    // 重生预告：出生点闪龙头（朝向落地首步方向），2 秒后真复活
+    if(game.respawnTimer>0 && game.respawnSpot){
+        const sp=game.respawnSpot;
+        const hx=(sp.x+0.5)*CELL, hy=HUD_TOP+(sp.y+0.5)*CELL;
+        const dir=game.respawnDir||{x:1,y:0};
+        const angle=Math.atan2(dir.y,dir.x)+Math.PI/2;
+        const blink=0.35+0.65*Math.abs(Math.sin(time*9));
+        ctx.save();
+        ctx.translate(hx,hy);
+        ctx.rotate(angle);
+        ctx.shadowColor=game.player.color;
+        ctx.shadowBlur=10;
+        drawHeadShape(ctx, CELL*0.42, game.player.color, game.player.accent, blink, true);
+        ctx.restore();
+        clearShadow(ctx);
+    }
     ctx.restore();
     clearShadow(ctx);
     drawHud(ctx, app);
@@ -5653,18 +6036,55 @@ function render(ctx, app, options = {}) {
     void hud;
 }
 function drawPauseOverlay(ctx, started) {
-    ctx.fillStyle = 'rgba(3,10,17,0.62)';
+    ctx.fillStyle = 'rgba(3,10,17,0.66)';
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    const key = UIK.teal;
+    // 水晶主卡（开始/暂停共用）：渐变玻璃 + 外发光 + 双层霓虹描边 + 顶部高光 + 斜光束
+    ctx.save();
+    ctx.shadowColor = 'rgba(49,226,200,0.4)'; ctx.shadowBlur = 24;
+    const card = ctx.createLinearGradient(cx - 132, cy - 92, cx + 132, cy + 96);
+    card.addColorStop(0, 'rgba(16,42,72,0.96)');
+    card.addColorStop(0.5, 'rgba(9,25,48,0.96)');
+    card.addColorStop(1, 'rgba(6,16,34,0.96)');
+    ctx.fillStyle = card;
+    roundedRect(ctx, cx - 132, cy - 92, 264, 184, 18); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(49,226,200,0.8)'; ctx.lineWidth = 2;
+    roundedRect(ctx, cx - 131, cy - 91, 262, 182, 17); ctx.stroke();
+    ctx.strokeStyle = 'rgba(49,226,200,0.25)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 127, cy - 87, 254, 174, 15); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundedRect(ctx, cx - 112, cy - 84, 224, 2, 1); ctx.fill();
+    ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = UIK.sky;
+    ctx.beginPath(); ctx.moveTo(cx - 132, cy - 92); ctx.lineTo(cx - 40, cy - 92);
+    ctx.lineTo(cx - 100, cy + 92); ctx.lineTo(cx - 132, cy + 92); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // 四角水晶点
+    ctx.fillStyle = 'rgba(49,226,200,0.7)';
+    const corners = [[cx - 122, cy - 82], [cx + 122, cy - 82], [cx - 122, cy + 82], [cx + 122, cy + 82]];
+    for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
     if (!started) {
-        text(ctx, t('startTitle'), cx, cy - 16, 30, '#8affdc', 'center', '700');
-        text(ctx, t('startHint'), cx, cy + 18, 16, '#ffd9c4', 'center', '700');
-        text(ctx, t('startTip'), cx, cy + 42, 10, '#9fc3d1', 'center');
-    }
-    else {
-        text(ctx, t('paused'), cx, cy - 14, 28, '#8affdc', 'center', '700');
-        text(ctx, t('pauseHint'), cx, cy + 20, 13, '#9fc3d1', 'center');
+        // 奖杯徽记居中于标题上方（老泡儿：英文 Dragon Duel 长标题不再和图标重叠）
+        uiTrophy(ctx, cx, cy - 66, 9, UIK.gold);
+        const st = t('startTitle');
+        uiGlow(ctx, st, cx, cy - 38, st.length > 6 ? 22 : 27, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
+        // 开始提示：发光胶囊
+        uiGlass(ctx, cx - 92, cy - 8, 184, 30, 14, 0.7);
+        text(ctx, t('startHint'), cx, cy + 7, 15, '#ffd9c4', 'center', '700');
+        // 玩法提示：玻璃小条（英文更长时自动缩字号，防溢出）
+        const tip = t('startTip');
+        uiGlass(ctx, cx - 112, cy + 30, 224, 26, 12, 0.55);
+        text(ctx, tip, cx, cy + 43, tip.length > 24 ? 9 : 10, '#9fc3d1', 'center');
+    } else {
+        uiTransport(ctx, cx, cy - 58, 'pause', UIK.teal);
+        const pt = t('paused');
+        uiGlow(ctx, pt, cx, cy - 32, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
+        const ph = t('pauseHint');
+        uiGlass(ctx, cx - 112, cy + 12, 224, 28, 12, 0.6);
+        text(ctx, ph, cx, cy + 26, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
     }
 }
 /** 建局；供平台层和自测脚本共用。 */
@@ -5978,6 +6398,10 @@ function boot() {
             refreshTip();
             return true;
         }
+        if (nearPauseButton(x, y)) {
+            togglePause();
+            return true;
+        }
         if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') {
             if (inAdButton(x, y) && app.game.phase !== 'victory') {
                 app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
@@ -5985,10 +6409,6 @@ function boot() {
             }
             // 结算页任意处 = 主按钮（下一关/再来一局）
             app.togglePause();
-            return true;
-        }
-        if (nearPauseButton(x, y)) {
-            togglePause();
             return true;
         }
         if (paused) {

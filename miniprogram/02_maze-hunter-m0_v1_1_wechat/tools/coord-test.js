@@ -72,16 +72,16 @@ function tap(lx, ly) {
     touch.end[0]({ changedTouches: [{ identifier: 1 }] });
 }
 
-// 开始按钮：逻辑 (176, 536)
-tap(176, 536);
-ok('点开始按钮(逻辑176,536) → 开跑', app.started === true && app.paused === false,
+// 开始/暂停按钮已挪顶栏：逻辑 (122, 46)
+tap(122, 46);
+ok('点顶栏开始按钮(逻辑122,46) → 开跑', app.started === true && app.paused === false,
     'started=' + app.started + ' paused=' + app.paused);
 // 暂停
-tap(176, 536);
-ok('点暂停按钮 → 暂停', app.paused === true, 'paused=' + app.paused);
+tap(122, 46);
+ok('点顶栏按钮 → 暂停', app.paused === true, 'paused=' + app.paused);
 // 继续
-tap(176, 536);
-ok('点继续按钮 → 恢复', app.paused === false, 'paused=' + app.paused);
+tap(122, 46);
+ok('点顶栏按钮 → 恢复', app.paused === false, 'paused=' + app.paused);
 // 开火按钮：逻辑 (256, 536)
 const before = app.game.bullets.length;
 tap(256, 536);
@@ -94,6 +94,22 @@ touch.start[0]({ touches: [{ identifier: 2, clientX: 256, clientY: 536 }] });
 touch.end[0]({ changedTouches: [{ identifier: 2 }] });
 ok('未换算坐标点不中开火（证明逆变换必要且生效）', app.game.bullets.length === before2,
     'bullets ' + before2 + ' → ' + app.game.bullets.length);
+
+// 顶栏声音按钮（逻辑 160,46）：热区随常量挪到顶栏，点它应切换音乐
+const musicBefore = app.musicOn;
+tap(160, 46);
+ok('点顶栏声音按钮(逻辑160,46) → 音乐开关翻转', app.musicOn === !musicBefore,
+    'musicOn ' + musicBefore + ' → ' + app.musicOn);
+// 顶栏语言按钮（逻辑 198,46）：点它应切换中/英
+const titleBefore = sb.__mazeTest.t('shortTitle');
+tap(198, 46);
+ok('点顶栏语言按钮(逻辑198,46) → 中英切换', sb.__mazeTest.t('shortTitle') !== titleBefore,
+    'shortTitle ' + titleBefore + ' → ' + sb.__mazeTest.t('shortTitle'));
+// 点回中文，避免影响其它断言
+if (sb.__mazeTest.t('shortTitle') !== '蛟龙大战') tap(198, 46);
+// 关卡文案中英文都不带 Level 文字（老泡儿 2026-12-22）
+ok('关卡文案无文字提示：中英文都只 1-1', sb.__mazeTest.t('level', 1, 1) === '1-1' && sb.__mazeTest.I18N.en.level === '{0}-{1}',
+    'zh=' + sb.__mazeTest.t('level', 1, 1) + ' en=' + sb.__mazeTest.I18N.en.level);
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail ? 1 : 0);
