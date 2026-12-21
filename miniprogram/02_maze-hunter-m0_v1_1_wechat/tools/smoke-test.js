@@ -460,6 +460,25 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(game.player.invincible >= 1.5, '复活后应有 ~2 秒防撞免疫，实为 ' + game.player.invincible);
 });
 
+ok('撞头死回退：第二节身体不会弹到头前（用碰撞前第二节，不用探出去的当前头）', () => {
+    assert(src.indexOf('cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));') >= 0,
+        '回退头时第二节应取 cells.slice(1)（碰撞前第二节），不是 slice(0,len-1)（探出去的当前头）');
+    assert(src.indexOf('trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(1));') >= 0,
+        'trail 回退同理，不能把探出去的头接成第二节');
+});
+
+ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
+    const caseDeath = src.match(/case 'death':\r?\n([\s\S]*?)\r?\n\s*case 'victory':/);
+    assert(caseDeath, '应能定位 death 音效分支');
+    assert(caseDeath[1].indexOf("blip(220, 0.6, 'sawtooth'") < 0, '不应再用短促 0.6s 锯齿');
+    const blips = caseDeath[1].match(/blip\([^)]*\)/g) || [];
+    assert(blips.length >= 3, '悲凉长音应由 3 段下行音叠加，实为 ' + blips.length);
+    assert(caseDeath[1].indexOf("'sine'") >= 0, '应使用 sine 哀鸣音色');
+    // 时长合计应 >1.5s（悲凉长音）
+    const durs = blips.map(b => parseFloat(b.split(',')[1])).filter(n => !isNaN(n));
+    assert(Math.max.apply(null, durs) >= 1.5, '最长音应 ≥1.5s，实为 ' + Math.max.apply(null, durs));
+});
+
 ok('龙皮肤系统：可注册/切换/恢复默认，换肤不碰玩法', () => {
     const t = sandbox.__mazeTest;
     assert(t && t.setDragonSkin && t.DRAGON_SKINS, '应暴露换肤接口与注册表');

@@ -556,6 +556,26 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
 }`;
     js = replaceFunction(js, 'drawCreature', creatureNew);
 
+    // f2-2. makeCorpse：撞头死回退头时，第二节别用"探出去的当前头"（会弹到头前），改用碰撞前的第二节
+    {
+        const cellAnchor = /(            if \(headNow\.x !== c\.lastHead\.x \|\| headNow\.y !== c\.lastHead\.y\) \{\r?\n)                cells = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(cells\.slice\(0, cells\.length - 1\)\);/;
+        if (!cellAnchor.test(js)) die('撞头死回退：cells 回退锚点未找到');
+        js = js.replace(cellAnchor, (m0, a) => a + '                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));');
+        const trailAnchor = /(        if \(c\.lastHead && trail\.length > 1 && \(trail\[0\]\.x !== c\.lastHead\.x \|\| trail\[0\]\.y !== c\.lastHead\.y\)\) \{\r?\n)            trail = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(trail\.slice\(0, trail\.length - 1\)\);/;
+        if (!trailAnchor.test(js)) die('撞头死回退：trail 回退锚点未找到');
+        js = js.replace(trailAnchor, (m0, a) => a + '            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(1));');
+    }
+
+    // f2-3. 死亡音效：短促 0.6s 锯齿 → 悲凉长音（三段下行 sine 哀鸣，~1.8s，老泡儿 2026-12-22 要"悲凉点的长音"）
+    {
+        const deathSfxAnchor = /(                case 'death':\r?\n)                    blip\(220, 0\.6, 'sawtooth', 0\.09, 55\);/;
+        if (!deathSfxAnchor.test(js)) die('死亡音效锚点未找到');
+        js = js.replace(deathSfxAnchor, (m0, a) => a +
+`                    blip(440, 0.9, 'sine', 0.09, 220);   // 哀鸣起
+                    blip(330, 1.2, 'sine', 0.07, 110);   // 下行悲鸣
+                    blip(220, 1.6, 'sine', 0.06, 55);    // 低沉余韵`);
+    }
+
     // f3. drawCorpse：尸体也走皮肤（灰化色由 corpseColor 算好传入，皮肤只管形状），活死同款
     const corpseNew = `function drawCorpse(ctx, corpse) {
     const cells = corpse.cells;

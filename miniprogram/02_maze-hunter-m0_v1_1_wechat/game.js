@@ -3424,7 +3424,9 @@ function createSfx() {
                     blip(1174, 0.14, 'sine', 0.06, 1568);
                     break;
                 case 'death':
-                    blip(220, 0.6, 'sawtooth', 0.09, 55);
+                    blip(440, 0.9, 'sine', 0.09, 220);   // 哀鸣起
+                    blip(330, 1.2, 'sine', 0.07, 110);   // 下行悲鸣
+                    blip(220, 1.6, 'sine', 0.06, 55);    // 低沉余韵
                     break;
                 case 'victory':
                     blip(523, 0.4, 'triangle', 0.08, 1046);
@@ -4971,13 +4973,13 @@ class Game {
         if (c.lastHead && cells.length > 1) {
             const headNow = cells[0];
             if (headNow.x !== c.lastHead.x || headNow.y !== c.lastHead.y) {
-                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));
+                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));
             }
         }
         // trail 也要同步回退：尸体渲染优先读 trail[0]，不回退头还是探出去的
         let trail = (c.trail || []).slice();
         if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {
-            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));
+            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(1));
         }
         this.corpses.push({
             cells: cells,
