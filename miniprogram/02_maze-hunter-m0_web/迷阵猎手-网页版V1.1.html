@@ -4514,22 +4514,22 @@ class Game {
                     p.invincible = 0.5;
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
-                        // 先判还有没有命可扣，没命直接结束；有命才扣并复活（别扣完才发现没命）
-                        if (this.headLives <= 0 && this.lives <= 0) {
+                        // 扣命顺序（2026-12-21 老泡儿定稿）：先扣普通命 3→2→1→0，全命没了才烧头命；扣完两种都没了立刻结束，命0不白送复活（堵死「四条命」）
+                        if (this.lives > 0) {
+                            this.lives -= 1;
+                        } else if (this.headLives > 0) {
+                            this.headLives -= 1;
+                            if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
+                        }
+                        if (this.lives <= 0 && this.headLives <= 0) {
                             p.alive = false;
                             this.phase = 'dead';
                             this.cause = t('deathFire');
                             this.deathCause = '敌方炮火';
                             (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                         } else {
-                            if (this.headLives > 0) {
-                                this.headLives -= 1;
-                                if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
-                                this.respawnPlayer(1);
-                            } else {
-                                this.lives -= 1;
-                                this.respawnPlayer(TUNING.initialLength);
-                            }
+                            // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
+                            this.respawnPlayer(this.lives > 0 ? TUNING.initialLength : 1);
                             const remainLives = this.lives;
                             const remainHeadLives = this.headLives;
                             if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives, remainHeadLives);
@@ -4751,21 +4751,21 @@ class Game {
                 this.makeCorpse(this.player); // 玩家对撞失败也留 2 秒渐隐尸体
                 this.explodeCreature(this.player);
                 this.burst(playerHead.x, playerHead.y, this.player.color, 20);
-                // 先判还有没有命可扣，没命直接结束；有命才扣并复活
-                if (this.headLives <= 0 && this.lives <= 0) {
+                // 扣命顺序（2026-12-21 老泡儿定稿）：先扣普通命，全命没了才烧头命；扣完两种都没了立刻结束，命0不白送复活
+                if (this.lives > 0) {
+                    this.lives -= 1;
+                } else if (this.headLives > 0) {
+                    this.headLives -= 1;
+                    if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
+                }
+                if (this.lives <= 0 && this.headLives <= 0) {
                     this.phase = 'dead';
                     this.cause = t('deathEaten', e.label);
                     this.deathCause = e.label;
                     (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
                 } else {
-                    if (this.headLives > 0) {
-                        this.headLives -= 1;
-                        if (this.events && this.events.onHeadLifeSpent) this.events.onHeadLifeSpent(); // 同步全局头命库存
-                        this.respawnPlayer(1);
-                    } else {
-                        this.lives -= 1;
-                        this.respawnPlayer(TUNING.initialLength);
-                    }
+                    // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
+                    this.respawnPlayer(this.lives > 0 ? TUNING.initialLength : 1);
                     this.player.invincible = 2.0;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
