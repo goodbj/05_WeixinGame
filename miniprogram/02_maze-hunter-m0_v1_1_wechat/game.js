@@ -3183,8 +3183,8 @@ const TUNING = {
     hitShrink: 1,
     fruitScore: 5,      // 吃星果得分（尾巴未满时）
     fruitMaxBonus: 15,  // 尾巴到上限吃星果：不长节，转加分奖励
-    fruitIntervalMin: 8, // 8~54s 随机，乘 timeScale 后随全局降维联动
-    fruitIntervalMax: 54, // 8~54s 随机，乘 timeScale 后随全局降维联动
+    fruitIntervalMin: 30, // 场上循环间隔下限 30 秒（原来 60，加频缓解难度拉陡后的枯燥）
+    fruitIntervalMax: 90, // 场上循环间隔上限 90 秒（原来 180，加频）
     baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（1-1 基准 9；applyLevel 按 speedScale=关卡倍率×轮数倍率同步提速，子弹永远追得上单头）
@@ -4129,7 +4129,7 @@ class Game {
         this.tailChaseRemain = 0; // 追尾剩余秒数
         this.maze = maze;
         this.rng = new Rng(seed);
-        this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale; // 开场第一颗 8~54 秒后随机出现
+        this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale; // 开场第一颗 30~90 秒后随机出现
         this.events = events;
         this.spawns = spawns;
         this.player = this.makeCreature('player', spawns.player, (() => {
@@ -4148,7 +4148,7 @@ class Game {
         this.spawnCooldown = 0; // 杀敌后到下一次预警的间隔
         // 第 2 条：开场 3 个 NPC 同时从四角边框出现，各带 3 秒闪烁预警。
         for (let i = 0; i < 3; i++) this.beginSpawnWarning();
-        // 开场第一颗 8~54 秒后随机出现，之后每颗 8~54 秒循环
+        // 开场第一颗 30~90 秒后随机出现，之后每颗 30~90 秒循环
     }
     /** 从模板 enemySpawns（4 个角组）补满候选池并洗牌。 */
     refillCorners() {
