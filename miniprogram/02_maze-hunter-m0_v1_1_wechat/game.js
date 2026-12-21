@@ -3091,6 +3091,14 @@
     // 手机端整体难度降维系数（老泡儿 2026-12-22 定策：0.6=降40%，1.0=电脑原速）
     // 只作用于难度相关参数；与难度无关的死后重生2s/出生预警3s/复活免疫1.6s/视觉脉冲保持原样
     const GAME_TIME_SCALE = 0.6;
+    // 星果出果间隔倍率：满节 1.6 倍慢出，越短越勤（7节 0.90、1节 0.35）
+    function fruitLengthScale(len) {
+        const max = TUNING.maxLength;
+        if (len >= max) return 1.6;
+        const span = Math.max(1, max - 2);
+        const deficit = Math.max(0, Math.min(span, (max - 1) - Math.max(1, len || 1)));
+        return 0.9 - 0.55 * (deficit / span);
+    }
     // 帧时钟：微信真机无 performance（模拟器有），统一兜底 Date.now()
     const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? function () { return performance.now(); } : function () { return Date.now(); };
 
@@ -4129,7 +4137,7 @@ class Game {
         this.tailChaseRemain = 0; // 追尾剩余秒数
         this.maze = maze;
         this.rng = new Rng(seed);
-        this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale; // 开场第一颗 30~90 秒后随机出现
+        this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(TUNING.initialLength); // 开场第一颗按初始节数调频
         this.events = events;
         this.spawns = spawns;
         this.player = this.makeCreature('player', spawns.player, (() => {
@@ -4884,7 +4892,7 @@ class Game {
         var _a, _b;
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
-            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale;
+            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
             this.spawnFruit();
         }
         const eaters = [{ c: this.player, isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
@@ -6623,6 +6631,7 @@ if (isBrowser || isWechat)
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
 globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };
+globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;
 
 })();
 

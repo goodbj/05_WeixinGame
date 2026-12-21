@@ -1756,6 +1756,22 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (!js.includes(roundAnchor)) die('applyLevel roundMul 锚点未找到');
     js = js.replace(roundAnchor, roundAnchor + '\n    TUNING.timeScale = 1 / mul; // 难度相关写死计时按 1/mul 同步拉长（玩家容错类不乘）');
 
+    // 星果按玩家节数动态调频（老泡儿 2026-12-22 定，目的是控难度不是换分）：
+    // 满节(8节)慢出 ×1.6，压住敌龙也吃满变黄龙、保住满屏红龙压迫感；
+    // 低于满节越短越勤（7节 ×0.90、1节 ×0.35），帮玩家快点长起来；
+    // 基础 30~90 与全局 TUNING.timeScale 联动都不动，只叠一个随当前节数变化的间隔倍率。
+    const fruitScaleAnchor = '    const GAME_TIME_SCALE = 0.6;';
+    if (!js.includes(fruitScaleAnchor)) die('星果调频插入锚点未找到');
+    js = js.replace(fruitScaleAnchor, fruitScaleAnchor + `
+    // 星果出果间隔倍率：满节 1.6 倍慢出，越短越勤（7节 0.90、1节 0.35）
+    function fruitLengthScale(len) {
+        const max = TUNING.maxLength;
+        if (len >= max) return 1.6;
+        const span = Math.max(1, max - 2);
+        const deficit = Math.max(0, Math.min(span, (max - 1) - Math.max(1, len || 1)));
+        return 0.9 - 0.55 * (deficit / span);
+    }`);
+
     // 只补难度相关的写死计时点；玩家容错（respawnTimer=2.0/npcSpawnWarning=3/respawnInvincible=1.6）与视觉脉冲一律不动
     const subs = [
         ['const stuck = stall.time > 1.2;', 'const stuck = stall.time > 1.2 * TUNING.timeScale;'],
@@ -1763,14 +1779,25 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
         ['this.enemyFireTimers.push(3 + this.rng.next() * 2);', 'this.enemyFireTimers.push((3 + this.rng.next() * 2) * TUNING.timeScale);'],
         ['this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);', 'this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);'],
         ['this.victoryDelayTimer = 5;', 'this.victoryDelayTimer = 5 * TUNING.timeScale;'],
+        ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场第一颗 30~90 秒后随机出现',
+         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(TUNING.initialLength); // 开场第一颗按初始节数调频'],
         ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);',
-         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale;'],
+         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);'],
         ['this.rng.next() < dt * 0.6', 'this.rng.next() < dt * 0.6 / TUNING.timeScale'],
     ];
     for (const [from, to] of subs) {
         if (!js.includes(from)) die('计时降维锚点未找到: ' + from);
         js = js.split(from).join(to);
     }
+}
+
+// 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
+{
+    const probeAnchor = 'globalThis.__mazeTest = {';
+    const probeIdx = js.indexOf(probeAnchor);
+    if (probeIdx < 0) die('__mazeTest 导出锚点未找到（4c2）');
+    const lineEnd = js.indexOf('\n', probeIdx);
+    js = js.slice(0, lineEnd) + '\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;' + js.slice(lineEnd);
 }
 
 // ============================================================

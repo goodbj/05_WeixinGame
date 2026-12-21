@@ -119,6 +119,22 @@ ok('规则：轮次倍率不封顶（手机端全局 GAME_TIME_SCALE=0.6 降维 
     assert(/if \(e\.deadEndTime >= 10 \* TUNING\.timeScale\)/.test(src), '死路自爆 10s 要按 timeScale 拉长');
 });
 
+ok('规则：星果按玩家节数动态调频——满节慢出、节数越少越频繁（控难度，防空场黄龙）', () => {
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    const f = t.fruitLengthScale;
+    assert(typeof f === 'function', '应暴露 fruitLengthScale');
+    assert(Math.abs(f(t.TUNING.maxLength) - 1.6) < 0.001, '满节 8 节应 1.6 倍慢出');
+    assert(Math.abs(f(7) - 0.9) < 0.001, '开局 7 节应 0.9 倍');
+    assert(Math.abs(f(1) - 0.35) < 0.001, '1 节（头命复活）应 0.35 倍最勤');
+    for (let len = 1; len < t.TUNING.maxLength - 1; len++) {
+        assert(f(len) < f(len + 1), '节数越少出果间隔倍率应越小（越勤）：' + len + ' vs ' + (len + 1));
+    }
+    assert(f(t.TUNING.maxLength) > f(t.TUNING.maxLength - 1), '满节应比未满明显更慢出');
+    assert(/fruitLengthScale\(this\.player\.cells\.length\)/.test(src), '循环出果必须按实时玩家节数调频');
+    assert(/fruitIntervalMin: 30,/.test(src) && /fruitIntervalMax: 90,/.test(src), '星果基础 30~90s 保持原值');
+});
+
 ok('规则：迷宫生成连通且规格合规', () => {
     const t = sandbox.__mazeTest;
     for (let i = 0; i < 5; i++) {
