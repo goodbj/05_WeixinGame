@@ -4855,12 +4855,23 @@ class Game {
     }
     /** 子弹本帧位移线段是否打中尾巴视觉：沿尾锥中轴取根/中/尖三点，
      *  半径含子弹自身半径(≈0.15格)后略放宽，远处细尾也打得中（避免"快打到了却被墙吞"的观感）。 */
+/** 尾部虚拟碰撞点判定：沿尾锥中轴取 5 个小点，半径按尾锥实际宽度递减，
+     *  子弹本帧位移线段到某点距离 < 该点半径才算打中。和头头碰撞点模型一致，擦边不再误判。 */
     static bulletHitsTail(x0, y0, x1, y1, c) {
         const axis = Game.tailAxis(c);
         if (!axis) return false;
-        if (Game.segDist2(axis.rootX, axis.rootY, x0, y0, x1, y1) < 0.45 * 0.45) return true;
-        if (Game.segDist2((axis.rootX + axis.tipX) * 0.5, (axis.rootY + axis.tipY) * 0.5, x0, y0, x1, y1) < 0.36 * 0.36) return true;
-        if (Game.segDist2(axis.tipX, axis.tipY, x0, y0, x1, y1) < 0.26 * 0.26) return true;
+        const n = c.cells.length;
+        const baseHalf = 0.3 * (1 - (n - 1) / (n * 6)); // 尾根半宽（格），与 drawCreature 的 tailBase 同口径
+        const pts = [
+            [axis.rootX, axis.rootY, Math.max(0.12, baseHalf * 0.85)],
+            [(axis.rootX * 3 + axis.tipX) / 4, (axis.rootY * 3 + axis.tipY) / 4, Math.max(0.10, baseHalf * 0.68)],
+            [(axis.rootX + axis.tipX) / 2, (axis.rootY + axis.tipY) / 2, Math.max(0.09, baseHalf * 0.52)],
+            [(axis.rootX + axis.tipX * 3) / 4, (axis.rootY + axis.tipY * 3) / 4, Math.max(0.07, baseHalf * 0.36)],
+            [axis.tipX, axis.tipY, 0.07],
+        ];
+        for (const [px, py, r] of pts) {
+            if (Game.segDist2(px, py, x0, y0, x1, y1) < r * r) return true;
+        }
         return false;
     }
     updateBullets(dt) {

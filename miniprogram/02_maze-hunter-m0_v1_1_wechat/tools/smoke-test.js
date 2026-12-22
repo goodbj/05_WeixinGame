@@ -602,6 +602,30 @@ ok('头头虚拟碰撞点：迎面还差一格不判死，真靠上才判，并�
         '两头视觉中心差 1 格，碰撞点不相交，不应判死');
 });
 
+ok('尾部虚拟碰撞点：擦边飞过不判中，贴中尾巴才判中', () => {
+    // 老泡儿 2026-12-22：尾部也采用头头那套小碰撞点，杜绝子弹没打到就消失。
+    assert(src.indexOf('static bulletHitsTail(x0, y0, x1, y1, c)') >= 0, '应有尾部碰撞点判定');
+    assert(src.indexOf('0.45 * 0.45') < 0, '不应残留放大 3 倍的旧半径 0.45（擦边误判根因）');
+    assert(src.indexOf('[axis.rootX, axis.rootY, Math.max(0.12, baseHalf * 0.85)]') >= 0,
+        '尾根碰撞点应按尾锥实际宽度(baseHalf)定半径，不用拍脑袋值');
+    const t = sandbox.__mazeTest;
+    const Game = t.Game;
+    // 造一条 8 节蛇，头在(5,7)、尾在(5,0) → 尾根在(5,0)、身体朝 +Y → 尾锥朝 -Y 伸出
+    const c = {
+        cells: Array.from({length:8}, (_,i)=>({x:5,y:7-i})),
+        trail: Array.from({length:9}, (_,i)=>({x:5,y:7-Math.min(i,7)})),
+        moveProgress: 0,
+    };
+    const axis = Game.tailAxis(c);
+    assert(axis && Math.abs(axis.rootX-5)<0.01 && Math.abs(axis.rootY-0)<0.01, '尾根应在(5,0)，实为('+axis.rootX+','+axis.rootY+')');
+    // 贴中尾锥（穿过尾根到尾尖的中轴，尾尖朝 -Y 伸出到 -0.55）→ 应判中
+    assert(Game.bulletHitsTail(5, 0.2, 5, -0.4, c) === true, '子弹穿过尾锥中轴应判中');
+    // 擦边飞过（离尾锥 0.4 格，旧半径 0.45 会误判中，新碰撞点不应中）
+    assert(Game.bulletHitsTail(5.4, 0.2, 5.4, -0.4, c) === false, '离尾锥 0.4 格擦边飞过不应判中');
+    // 远处飞过更不该中
+    assert(Game.bulletHitsTail(6, 0.2, 6, -0.4, c) === false, '离尾锥 1 格飞过不应判中');
+});
+
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
     const caseDeath = src.match(/case 'death':\r?\n([\s\S]*?)\r?\n\s*case 'victory':/);
     assert(caseDeath, '应能定位 death 音效分支');

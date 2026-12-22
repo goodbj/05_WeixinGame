@@ -750,6 +750,32 @@ function __respawnDir(maze,spot){
             const hit = (dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));
             if (!hit) continue;`);
 
+    // 尾部虚拟碰撞点（老泡儿 2026-12-22：尾部也采用头头那套小碰撞点，杜绝子弹没打到就消失）。
+    // 旧 bulletHitsTail 用 0.45/0.36/0.26 半径，比真尾巴宽近 3 倍 → 擦边飞过也判中。
+    // 新法：沿尾锥中轴取 5 个虚拟碰撞点，半径按尾锥实际宽度递减；子弹本帧线段到点距离 < 半径才算打中。
+    const tailHitBody = `/** 尾部虚拟碰撞点判定：沿尾锥中轴取 5 个小点，半径按尾锥实际宽度递减，
+     *  子弹本帧位移线段到某点距离 < 该点半径才算打中。和头头碰撞点模型一致，擦边不再误判。 */
+    static bulletHitsTail(x0, y0, x1, y1, c) {
+        const axis = Game.tailAxis(c);
+        if (!axis) return false;
+        const n = c.cells.length;
+        const baseHalf = 0.3 * (1 - (n - 1) / (n * 6)); // 尾根半宽（格），与 drawCreature 的 tailBase 同口径
+        const pts = [
+            [axis.rootX, axis.rootY, Math.max(0.12, baseHalf * 0.85)],
+            [(axis.rootX * 3 + axis.tipX) / 4, (axis.rootY * 3 + axis.tipY) / 4, Math.max(0.10, baseHalf * 0.68)],
+            [(axis.rootX + axis.tipX) / 2, (axis.rootY + axis.tipY) / 2, Math.max(0.09, baseHalf * 0.52)],
+            [(axis.rootX + axis.tipX * 3) / 4, (axis.rootY + axis.tipY * 3) / 4, Math.max(0.07, baseHalf * 0.36)],
+            [axis.tipX, axis.tipY, 0.07],
+        ];
+        for (const [px, py, r] of pts) {
+            if (Game.segDist2(px, py, x0, y0, x1, y1) < r * r) return true;
+        }
+        return false;
+    }`;
+    const tailHitAnchor = /    static bulletHitsTail\(x0, y0, x1, y1, c\) \{[\s\S]*?\r?\n    \}\r?\n/;
+    if (!tailHitAnchor.test(js)) die('尾部碰撞点：bulletHitsTail 锚点未找到');
+    js = js.replace(tailHitAnchor, tailHitBody + '\r\n');
+
     // (f) 绘制：倒计时期间在出生点闪龙头（插在 drawCreature(player) 之后、restore 之前）
     const drawAnchor = /(    drawCreature\(ctx, game\.player, time, \(_b = options\.debug\) !== null && _b !== void 0 \? _b : false\);)/;
     if (!drawAnchor.test(js)) die('重生缓冲：玩家绘制锚点未找到');
