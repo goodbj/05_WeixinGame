@@ -2293,25 +2293,27 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     text(ctx, (p + 1) + ' / 6', cx, top + 48, 12, '#7fe8dc', 'center', '700');
     const cy = top + 160; // 动画区中心
     const pulse = (Math.sin(a * 5) + 1) / 2;
-    // 用游戏真实皮肤画示例龙：玩家=白龙金角，NPC=红龙粉鳍（跟场上实际造型一致，不是圆点串）。
+    // 1:1 还原：直接构造与场上完全同结构的 creature 对象，调游戏正在用的 drawCreature()，
+    // 不另写绘制逻辑（尺寸/间距/尾鳍/金角粉鳍/发光/吐弹嘴全走同一条代码路径）。
+    const demoCreature = (headPxX, headPxY, n, dir, isEnemy, flash) => {
+        const gx = headPxX / CELL - 0.5, gy = (headPxY - HUD_TOP) / CELL - 0.5;
+        const cells = [], trail = [];
+        for (let i = 0; i < n; i++) cells.push({ x: gx - dir.x * i, y: gy - dir.y * i });
+        // drawCreature 在 moveProgress=0 时取 pts[i]=trail[i+1]；trail[0]==trail[1]==头格，头就精确停在 headPxX/Y。
+        trail.push({ x: gx, y: gy }, { x: gx, y: gy });
+        for (let i = 1; i < n; i++) trail.push({ x: gx - dir.x * i, y: gy - dir.y * i });
+        trail.push({ x: trail[trail.length - 1].x, y: trail[trail.length - 1].y });
+        return {
+            alive: true, warning: 0, kind: isEnemy ? 'hunter' : 'player',
+            cells, trail, dir, moveProgress: 0, invincible: 0,
+            shootFlash: flash ? 0.18 : 0,
+            color: isEnemy ? '#ff5d73' : '#ffffff',   // 与场上 NPC 追击型/玩家真实配色一致
+            accent: isEnemy ? '#ffd0d8' : '#ffffff',
+            label: '',
+        };
+    };
     const demoDragon = (x, y, n, dir, isEnemy, flash) => {
-        const cell = 24, size = 16;
-        const color = isEnemy ? '#ff6b7a' : '#cfe9ff';
-        const accent = isEnemy ? '#ffd2da' : '#ffd75e';
-        const px = -dir.y, py = dir.x;
-        // 尾：从末节往背离方向伸出
-        const tailX = x + dir.x * (n - 1) * cell, tailY = y + dir.y * (n - 1) * cell;
-        ctx.save();
-        activeDragonSkin.tail(ctx, { x: tailX, y: tailY }, -dir.x, -dir.y, 9, color, 0.7);
-        ctx.restore();
-        // 身节：尾→头
-        for (let i = n - 1; i >= 0; i--) {
-            const sx = x + dir.x * (n - 1 - i) * cell, sy = y + dir.y * (n - 1 - i) * cell;
-            ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(dir.y, dir.x) + Math.PI / 2);
-            if (i === 0) activeDragonSkin.head(ctx, size, color, accent, 1, true, flash || 0, isEnemy);
-            else activeDragonSkin.segment(ctx, size * 0.9, color, accent, 1 - i / (n * 2));
-            ctx.restore();
-        }
+        drawCreature(ctx, demoCreature(x, y, n, dir, isEnemy, flash), a, false);
     };
     // 文字行
     const lines = LANG === 'zh' ? [
