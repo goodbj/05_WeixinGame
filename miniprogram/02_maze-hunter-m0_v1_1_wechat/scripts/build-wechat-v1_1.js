@@ -2403,14 +2403,16 @@ function helpDemoStep(app, dt) {
             g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
             g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
             const ph = p.cells[0], eh = d.e && d.e.cells[0];
-            // 先沿真迷宫道路走到死端通道入口 (2,10)，再朝右推进到 x=7 停住（不贴脸）
-            if (!(ph.y === 10 && ph.x >= 2 && ph.x <= 7)) {
+            // 玩家速度降 50%（0.9 → 0.45）；从真出生点单调走到死端通道，到 x=7 就停住，绝不来回走。
+            if (!d.inCorridor && ph.y === 10 && ph.x >= 2) d.inCorridor = true;
+            if (d.inCorridor) {
+                p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
+                if (ph.x < 7) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
+            } else {
                 const cdir = helpDemoBfsDir(g.maze, [ph.x, ph.y], [2, 10]);
                 if (cdir) { p.dir = cdir; p.desiredDir = cdir; }
-            } else {
-                p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
+                g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             }
-            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.9);
             g.updateEnemyColors();
             // 进入死端通道且位于红龙左侧才真吐弹，路上不浪费子弹
             const p2 = p.cells[0];
@@ -2427,8 +2429,7 @@ function helpDemoStep(app, dt) {
                     color: d.e.color, accent: d.e.accent, age: 0, isEnemy: true });
             }
         } else {
-            // 玩家继续走、尸体渐隐完自动重播
-            if (!g.maze.isWall(p.cells[0].x + 1, p.cells[0].y)) g.advance(p, dt, TUNING.baseSpeed * 0.6);
+            // 击杀后玩家原地不动，等尸体渐隐完自动重播（不再来回走）
             g.updateCorpses(dt);
         }
         g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
