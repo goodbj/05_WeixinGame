@@ -4983,6 +4983,7 @@ class Game {
                     else {
                         p.cells.length -= 1;
                         this.syncTrail(p);
+                        if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中按新节数重算出果间隔
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
                     }
                 }
@@ -5108,16 +5109,11 @@ class Game {
         }
         c.cells.length -= amount;
         this.syncTrail(c);
+        if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中按新节数重算出果间隔
         if (c.kind !== 'player') this.score += TUNING.tailHitScore; // 打掉一节尾巴
     }
     updateFruits(dt) {
         var _a, _b;
-        // 玩家被打短/复活成更少节数：立刻按新节数重算出果间隔（1节最勤），别干等旧的长倒计时。
-        const curLen = this.player.cells.length;
-        if (this._lastFruitLen !== undefined && curLen < this._lastFruitLen) {
-            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(curLen);
-        }
-        this._lastFruitLen = curLen;
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
             this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);

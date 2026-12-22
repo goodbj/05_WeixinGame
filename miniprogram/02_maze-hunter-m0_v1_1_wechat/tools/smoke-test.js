@@ -776,14 +776,20 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     game.debugSpawnFruitAt(game.player.cells[0].x, game.player.cells[0].y);
     game.updateFruits(0.016);
     assert(game.fruitTimer > 0, '2节吃果后应按表重算，不立刻刷');
-    // 真凶：玩家被打短/复活成 1 节时，旧的 fruitTimer 是长节数设的长倒计时 → 检测节数变少立刻重算。
+    // 老泡儿定稿：刷果按剩余节数的设定，应在「玩家尾部被击中后」判定（事件驱动），不是每帧比对节数。
+    assert(src.indexOf('_lastFruitLen') < 0, '不应再用 _lastFruitLen 每帧比对节数（老泡儿要求改事件驱动）');
+    assert(src.indexOf("if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(") >= 0,
+        'shrink() 里玩家尾巴被击中后应按新节数重算 fruitTimer');
+    // 动态：玩家 8 节、fruitTimer 是长倒计时 999，shrink 掉一节 → 立刻按新节数重算（取更短值）。
     game.debugSetLength(game.player, 8);
-    game._lastFruitLen = 8;
     game.fruitTimer = 999; // 模拟满节时长倒计时
     game.fruits.length = 0;
-    game.debugSetLength(game.player, 1);
-    game.updateFruits(0.016);
-    assert(game.fruitTimer < 999, '从8节掉到1节应重算出果间隔（1节最勤），不能干等旧的长倒计时');
+    game.shrink(game.player, 1);
+    assert(game.player.cells.length === 7, 'shrink 应减一节');
+    assert(game.fruitTimer < 999, '玩家尾部被击中后应立即按新节数重算出果间隔，不能干等旧长倒计时');
+    const TUNING = sandbox.__mazeTest.TUNING;
+    const cap7 = (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin) * TUNING.timeScale * t.fruitLengthScale(7) + TUNING.fruitIntervalMin * TUNING.timeScale * t.fruitLengthScale(7);
+    assert(game.fruitTimer <= cap7 + 1e-6, '重算值应落在7节对应的出果区间内（比999短）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

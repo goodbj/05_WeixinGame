@@ -2215,18 +2215,22 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     const decideNew = '            if (playerLenBefore <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(playerLenBefore);\r\n            }';
     js = js.replace(decideAnchor, decideNew).replace(decideAnchor.replace(/\r\n/g, '\n'), decideNew.replace(/\r\n/g, '\n'));
 
-    // ⑦ 真凶补刀：玩家被打短/复活成 1 节时，fruitTimer 还留着上颗果子按长节数设的长倒计时
-    //    （最多 90×1.667=150 秒），"1节出果最勤"根本没机会生效。检测到节数变少就按当前节数重算一次。
-    const tickAnchor = '        this.fruitTimer -= dt;\r\n        if (this.fruitTimer <= 0) {';
-    if (!js.includes(tickAnchor) && !js.includes(tickAnchor.replace(/\r\n/g, '\n'))) die('出果修复：fruitTimer 递减锚点未找到');
-    const tickNew = '        // 玩家被打短/复活成更少节数：立刻按新节数重算出果间隔（1节最勤），别干等旧的长倒计时。\r\n' +
-        '        const curLen = this.player.cells.length;\r\n' +
-        '        if (this._lastFruitLen !== undefined && curLen < this._lastFruitLen) {\r\n' +
-        '            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(curLen);\r\n' +
-        '        }\r\n' +
-        '        this._lastFruitLen = curLen;\r\n' +
-        tickAnchor;
-    js = js.replace(tickAnchor, tickNew).replace(tickAnchor.replace(/\r\n/g, '\n'), tickNew.replace(/\r\n/g, '\n'));
+    // ⑦ 老泡儿 2026-12-22 定稿：刷果按玩家剩余节数的设定，应在「玩家尾部被击中后」判定，不是每帧比对节数。
+    //    在 shrink()（玩家尾巴被击中）与子弹命中玩家尾巴的分支里，减节后立即按新节数重算 fruitTimer。
+    //    删掉上一版 _lastFruitLen 每帧比对（不准：复活/非受击掉节也会触发，跟"尾部被击中"不是一回事）。
+    const recomputeLine = 'if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中按新节数重算出果间隔';
+
+    // 路径一：shrink(c, amount) 里减节后（玩家被打尾巴走这）。
+    const shrinkAnchor = '        c.cells.length -= amount;\r\n        this.syncTrail(c);\r\n        if (c.kind !== \'player\') this.score += TUNING.tailHitScore;';
+    if (!js.includes(shrinkAnchor) && !js.includes(shrinkAnchor.replace(/\r\n/g, '\n'))) die('出果修复：shrink 减节锚点未找到');
+    const shrinkNew = '        c.cells.length -= amount;\r\n        this.syncTrail(c);\r\n        if (c.kind === \'player\') ' + recomputeLine + '\r\n        if (c.kind !== \'player\') this.score += TUNING.tailHitScore;';
+    js = js.replace(shrinkAnchor, shrinkNew).replace(shrinkAnchor.replace(/\r\n/g, '\n'), shrinkNew.replace(/\r\n/g, '\n'));
+
+    // 路径二：updateBullets 里敌方子弹命中玩家尾巴的 else 分支（p.cells.length -= 1 那条）。
+    const bulletTailAnchor = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);';
+    if (!js.includes(bulletTailAnchor) && !js.includes(bulletTailAnchor.replace(/\r\n/g, '\n'))) die('出果修复：子弹命中玩家尾巴锚点未找到');
+    const bulletTailNew = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n                        ' + recomputeLine + '\r\n                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);';
+    js = js.replace(bulletTailAnchor, bulletTailNew).replace(bulletTailAnchor.replace(/\r\n/g, '\n'), bulletTailNew.replace(/\r\n/g, '\n'));
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
