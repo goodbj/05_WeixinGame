@@ -235,6 +235,12 @@ js = js.replace("try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on'
 // 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
 // ============================================================
 js = js.replace("onKeyDown() { },", "onKeyDown() { /* 微信小游戏无键盘事件，帮助页文案只写摇杆 */ },");
+// 顶栏热区随等高 26px/间距 6px 的新布局收紧：32x32 等宽、相邻零重叠，避免误触隔壁按钮。
+js = js.replace("<= PAUSE_BUTTON.r + 8", "<= PAUSE_BUTTON.r + 3");
+js = js.replace("LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4", "LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4");
+js = js.replace("HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4", "HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4");
+js = js.replace("MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4", "MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4");
+
 js = js.replace("手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P", "左下摇杆移动 / 顶栏开始暂停 / 右下开火");
 js = js.replace("Mobile: joystick to move / center start-pause / fire button · PC: WASD/Arrows + Space + P", "Left stick to move / top bar pause / bottom-right FIRE");
 js = js.replace(
@@ -2271,6 +2277,10 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };`);
 
+    // 顶栏三枚 26x26 矩形键热区统一收紧到 32x32（+3），与相邻键 6px 间距不重叠，防误触
+    js = js.replace('LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4', 'LANG_BUTTON.w / 2 + 3 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 3');
+    js = js.replace('HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4', 'HELP_BUTTON.w / 2 + 3 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 3');
+    js = js.replace('MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4', 'MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3');
     // ② 点击分发：帮助页优先（开时点右半翻页、点左半关、点 ? 关），插在 handleTap 开头。
     const tapStart = '    const handleTap = (x, y) => {\r\n        if (nearMusicButton(x, y)) {';
     if (!js.includes(tapStart) && !js.includes(tapStart.replace(/\r\n/g, '\n'))) die('帮助页：handleTap 锚点未找到');

@@ -7036,7 +7036,7 @@ function boot() {
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
     hud.mapName = currentTemplate.name;
     app.game = makeGame();
-    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 8;
+    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;
     // 键盘
     surface.onKeyDown((key) => {
         sfx.unlock();
@@ -7069,12 +7069,12 @@ function boot() {
             control.fire = false;
     });
     /** 统一点击分发：语言按钮 → 结算页按钮 → 中央按钮 → 开火。 */
-    const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4;
-    const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
+    const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 3 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 3;
+    const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 3 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 3;
     const nearHelpClose = (x, y) => Math.abs(x - HELP_CLOSE.x) <= HELP_CLOSE.w / 2 + 4 && Math.abs(y - HELP_CLOSE.y) <= HELP_CLOSE.h / 2 + 4;
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };
-    const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4;
+    const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;
     // 结算页按钮命中区（与 drawOverlay 对齐）
     const overlayCy = HUD_TOP + MAP_ROWS * CELL / 2;
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
