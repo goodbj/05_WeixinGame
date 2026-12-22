@@ -6178,7 +6178,9 @@ function helpDemoStep(app, dt) {
             if (!d.inCorridor && ph.y === 10 && ph.x >= 2) d.inCorridor = true;
             if (d.inCorridor) {
                 p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
-                if (ph.x < 7) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
+                // 一直往前走，直到顶到死端墙（x=11 是 NPC 头占据的死端尽头格，再往前是 x=12 实墙）
+                if (!d.e || d.e.alive || ph.x < 10)
+                    g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             } else {
                 const cdir = helpDemoBfsDir(g.maze, [ph.x, ph.y], [2, 10]);
                 if (cdir) { p.dir = cdir; p.desiredDir = cdir; }
@@ -6200,7 +6202,8 @@ function helpDemoStep(app, dt) {
                     color: d.e.color, accent: d.e.accent, age: 0, isEnemy: true });
             }
         } else {
-            // 击杀后玩家原地不动，等尸体渐隐完自动重播（不再来回走）
+            // 击杀后玩家继续往死端走，顶到尽头格 x=11（x=12 实墙）才停住，等尸体渐隐完自动重播
+            if (p.cells[0].x < 11) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             g.updateCorpses(dt);
         }
         g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
@@ -6267,29 +6270,7 @@ function drawDemoScene(ctx, d) {
     clearShadow(ctx);
     ctx.save();
     drawMaze(ctx, g.maze, g.elapsed, 1);
-    if (d.page === 2) {
-        // 死端标志：红色三角警示图标（与游戏内死端提示同款：红三角 + 白边 + 感叹号）
-        const cx = 11.5 * CELL + 7, cy = HUD_TOP + 10.5 * CELL - 5; // 贴死端墙角，不压住顶墙的龙头
-        const pulse = 0.8 + 0.2 * Math.sin(g.elapsed * 4);
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.globalAlpha = pulse;
-        ctx.shadowColor = 'rgba(255,80,100,0.55)'; ctx.shadowBlur = 8;
-        ctx.beginPath();
-        ctx.moveTo(0, -CELL * 0.32);
-        ctx.lineTo(CELL * 0.30, CELL * 0.24);
-        ctx.lineTo(-CELL * 0.30, CELL * 0.24);
-        ctx.closePath();
-        ctx.fillStyle = '#ff4d5e'; ctx.fill();
-        clearShadow(ctx);
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.lineJoin = 'round'; ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, -CELL * 0.14);
-        ctx.lineTo(0, CELL * 0.03);
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.stroke();
-        ctx.beginPath(); ctx.arc(0, CELL * 0.13, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-        ctx.restore();
-    }
+    if (g.drawDeadEndMarkers) g.drawDeadEndMarkers(ctx, g.elapsed);
     for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
