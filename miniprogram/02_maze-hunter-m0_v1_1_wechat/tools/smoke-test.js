@@ -540,37 +540,35 @@ ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.pl
     assert(deathBranch && deathBranch[1].indexOf('onDeath') >= 0, '最终死亡仍走 onDeath');
 });
 
-ok('撞头死回退：第二节身体不会弹到头前（丢掉碰撞格新头，整条退一帧）', () => {
-    // 老泡儿 2026-12-22 报：死亡瞬间往前猛探一下，第二节跑到头前面。
-    // 病根：cells[0] 是已探进对方格的新头，cells[1] 才是 lastHead；
-    // 旧写法 [lastHead].concat(cells.slice(0,-1)) 把新头留成第二节 → 顶到头前面。
-    assert(src.indexOf('cells = trail.slice(1);') >= 0,
-        '整条退回碰撞前一帧：cells 应取 trail.slice(1)（丢掉碰撞格新头），不能用 slice(0,-1) 把新头留成第二节');
-    assert(src.indexOf('trail = cells.concat([ cells[cells.length - 1] ]);') >= 0,
-        'trail 回退后应补一个尾端供绘制插值');
-    assert(src.indexOf('cells.slice(0, cells.length - 1));') < 0,
-        '不应残留把新头留成第二节的旧写法');
-    // 动态验证：模拟一条蛇 trail=[新头(5,5), 旧头(5,4), (5,3), 尾(5,3)]，lastHead=(5,4)
+ok('撞头死冻结：尸体定格在死亡瞬间视觉位置，不回退一格（无跳动）', () => {
+    // 老泡儿 2026-12-22 连报两次：①第二节跑到头前 ②头往前突进 ③相撞后还有跳动。
+    // 时序：advance() 后活蛇头画在 trail[0]→trail[1] 按 moveProgress 插值的中间点；
+    //       resolveHeadCollisions() 此时判死。尸体必须冻结在这一刻的视觉位置。
+    // 旧错：makeCorpse 回退 trail 一格 + 强制 moveProgress=0 → 头从动画中间点"啪"跳回旧头格（跳动真因）。
+    // 正解：trail/cells 原样保留，moveProgress 取当时值；第二节天然在头后（旧 [lastHead].concat 写法已废弃）。
+    assert(src.indexOf('cells = trail.slice(1);') < 0, '不应再回退 cells 一格（会把尸体从动画中间点拽回旧头 → 跳动）');
+    assert(src.indexOf('trail = cells.concat([ cells[cells.length - 1] ]);') < 0, '不应再重建 trail（应保持死亡瞬间原样）');
+    assert(src.indexOf('cells.slice(0, cells.length - 1));') < 0, '不应残留把新头留成第二节的旧写法');
+    assert(src.indexOf('moveProgress: c.moveProgress || 0,') >= 0, '尸体应冻结死亡瞬间的 moveProgress，不是强制 0');
+    assert(src.indexOf('const t = Math.min(1, Math.max(0, corpse.moveProgress || 0));') >= 0, 'drawCorpse 应按尸体 moveProgress 插值');
+    assert(src.indexOf('(prev.x + (cur.x - prev.x) + 0.5) * CELL') < 0, 'drawCorpse 不应残留无 t 的写死插值');
+    // 动态：造一条蛇 trail=[新头(5,5), 旧头(5,4), (5,3), 尾(5,3)]、moveProgress=0.6，尸体应原样冻结。
     const t = sandbox.__mazeTest;
     const game = t.createGame(t.generateMaze(7919), 7919);
     const fake = {
         cells: [{x:5,y:5},{x:5,y:4},{x:5,y:3}],
         trail: [{x:5,y:5},{x:5,y:4},{x:5,y:3},{x:5,y:3}],
+        moveProgress: 0.6,
         lastHead: {x:5,y:4}, dir: {x:0,y:1}, color:'#fff', accent:'#fff',
     };
     game.corpses.length = 0;
     game.makeCorpse(fake);
     const corpse = game.corpses[game.corpses.length - 1];
-    assert(corpse.cells.length === 3, '尸体长度应与原蛇一致（整条退一帧不缩节）');
-    assert(corpse.cells[0].x === 5 && corpse.cells[0].y === 4, '尸体头应回退到碰撞前旧头(5,4)');
-    assert(corpse.cells[1].x === 5 && corpse.cells[1].y === 3, '尸体第二节应为(5,3)，绝非碰撞格新头(5,5)');
-    assert(corpse.trail[0].x === 5 && corpse.trail[0].y === 4, 'trail 头也应回退到旧头(5,4)');
-    assert(corpse.trail[1].x === 5 && corpse.trail[1].y === 3, 'trail 第二节应=身体第二节(5,3)，渲染插值时头不会前探');
-    // 根因补刀：drawCorpse 旧写法 pts 插值写死 t=1（prev+(cur-prev)），尸体头永远画在碰撞格新头，
-    // 跟 cells 回退无关 → 又冒出来"往前突进"。修复：尸体存 moveProgress=0，绘制按它插值。
-    assert(corpse.moveProgress === 0, '尸体应存 moveProgress=0（撞击瞬间头回退到旧头）');
-    assert(src.indexOf('const t = Math.min(1, Math.max(0, corpse.moveProgress || 0));') >= 0, 'drawCorpse 应按尸体 moveProgress 插值，不再写死 t=1');
-    assert(src.indexOf('(prev.x + (cur.x - prev.x) + 0.5) * CELL') < 0, 'drawCorpse 不应残留无 t 的写死插值');
+    assert(corpse.cells.length === 3, '尸体长度应与原蛇一致');
+    assert(corpse.cells[0].x === 5 && corpse.cells[0].y === 5, '尸体头应冻结在新头(5,5)，不回退旧头');
+    assert(corpse.trail[0].x === 5 && corpse.trail[0].y === 5, 'trail 应原样保留（头在 5,5）');
+    assert(corpse.trail[1].x === 5 && corpse.trail[1].y === 4, '第二节 trail[1] 应仍在(5,4)，天然在头后');
+    assert(corpse.moveProgress === 0.6, '尸体应冻结死亡瞬间 moveProgress=0.6（头画在 5,4→5,5 之间的 0.6 处，与活蛇死亡帧一致，无跳动）');
 });
 
 ok('NPC 恶龙头：kind 为 hunter/drifter/ambusher 时画粉鳍而非金角', () => {

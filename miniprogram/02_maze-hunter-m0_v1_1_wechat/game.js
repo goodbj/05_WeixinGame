@@ -5246,14 +5246,11 @@ class Game {
     makeCorpse(c) {
         if (!c || !c.cells || !c.cells.length) return;
         // 对撞瞬间头已探进对方格；尸体回退到碰撞前位置（lastHead），别让输家"往前探一下"再死。
-        // 尸体整条退回碰撞前一帧：trail[0]=碰撞格新头，trail[1]=旧头(lastHead)。
-        // 丢掉 trail[0] 即为碰撞前完整蛇身，头不再前探，第二节也不会甩到头前面。
+        // 尸体冻结在死亡瞬间的视觉位置：trail/cells 都原样保留，moveProgress 取当时值。
+        // 活蛇头画在 trail[0]→trail[1] 按 moveProgress 插值的中间点；回退一格会把头硬拽回旧头格 → 死亡一帧跳动。
+        // 原始"第二节跑到头前"病根是旧 [lastHead].concat(cells.slice(0,-1)) 写法，已废弃；trail 自然顺序下第二节永远在头后。
         let trail = (c.trail || []).slice();
         let cells = c.cells.slice();
-        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {
-            cells = trail.slice(1);                              // 碰撞前整条蛇（不含探出去的新头）
-            trail = cells.concat([ cells[cells.length - 1] ]);    // 补一个尾端，供 drawCorpse 插值
-        }
         this.corpses.push({
             cells: cells,
             trail: trail,
@@ -5261,7 +5258,7 @@ class Game {
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
             age: 0,
-            moveProgress: 0,
+            moveProgress: c.moveProgress || 0,
             isEnemy: c.kind !== 'player',
         });
     }

@@ -603,19 +603,16 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     //      正解：整条退回碰撞前一帧 —— cells=trail.slice(1)（碰撞前整条蛇），trail 补一个尾端供插值。
     {
         const oldBody = '        let cells = c.cells.slice();\r\n        if (c.lastHead && cells.length > 1) {\r\n            const headNow = cells[0];\r\n            if (headNow.x !== c.lastHead.x || headNow.y !== c.lastHead.y) {\r\n                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));\r\n            }\r\n        }\r\n        // trail 也要同步回退：尸体渲染优先读 trail[0]，不回退头还是探出去的\r\n        let trail = (c.trail || []).slice();\r\n        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {\r\n            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));\r\n        }';
-        const newBody = '        // 尸体整条退回碰撞前一帧：trail[0]=碰撞格新头，trail[1]=旧头(lastHead)。\r\n' +
-            '        // 丢掉 trail[0] 即为碰撞前完整蛇身，头不再前探，第二节也不会甩到头前面。\r\n' +
+        const newBody = '        // 尸体冻结在死亡瞬间的视觉位置：trail/cells 都原样保留，moveProgress 取当时值。\r\n' +
+            '        // 活蛇头画在 trail[0]→trail[1] 按 moveProgress 插值的中间点；回退一格会把头硬拽回旧头格 → 死亡一帧跳动。\r\n' +
+            '        // 原始"第二节跑到头前"病根是旧 [lastHead].concat(cells.slice(0,-1)) 写法，已废弃；trail 自然顺序下第二节永远在头后。\r\n' +
             '        let trail = (c.trail || []).slice();\r\n' +
-            '        let cells = c.cells.slice();\r\n' +
-            '        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {\r\n' +
-            '            cells = trail.slice(1);                              // 碰撞前整条蛇（不含探出去的新头）\r\n' +
-            '            trail = cells.concat([ cells[cells.length - 1] ]);    // 补一个尾端，供 drawCorpse 插值\r\n' +
-            '        }';
+            '        let cells = c.cells.slice();';
         if (js.indexOf(oldBody) < 0) die('撞头死回退：makeCorpse 回退块未找到');
         js = js.replace(oldBody, newBody);
         // 尸体存 isEnemy：绘制头时决定画金角(玩家)还是粉鳍(敌人)
         const corpseOld = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n        });";
-        const corpseNew2 = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n            moveProgress: 0,\r\n            isEnemy: c.kind !== 'player',\r\n        });";
+        const corpseNew2 = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n            moveProgress: c.moveProgress || 0,\r\n            isEnemy: c.kind !== 'player',\r\n        });";
         if (js.indexOf(corpseOld) < 0) die('尸体 isEnemy：corpse.push 锚点未找到');
         js = js.replace(corpseOld, corpseNew2);
     }
