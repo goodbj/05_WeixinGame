@@ -6186,19 +6186,21 @@ function helpDemoStep(app, dt) {
         g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
         g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
         d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 4) { // 对撞：真长龙 vs 真短龙迎面撞，真判定、真尸体冻结灰化
+    } else if (p0 === 4) { // 对撞：真短龙玩家 vs 真长龙红龙迎面撞，真判定 → 玩家死、红龙活、玩家尸体定格灰化
         if (d.step === 0) {
             const f = fruitAhead(4);
             if (f) {
-                const e = helpDemoNpc(g, { x: f.x, y: f.y }, { x: -1, y: 0 }, 2, '#ff5d73', '#ffd0d8');
+                // 玩家 2 节短于红龙 5 节：真 resolveHeadCollisions 判「长吃短」，输的是玩家。
+                g.debugSetLength(p, 2);
+                const e = helpDemoNpc(g, f, { x: -1, y: 0 }, 5, '#ff5d73', '#ffd0d8');
                 e.aiStates = 0; d.e = e; d.step = 1;
             }
         } else if (d.step === 1) {
-            // 只推玩家与演示 NPC，走的是真 advance + 真 resolveHeadCollisions（长胜短死）
-            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
+            // 只推玩家与演示 NPC，走的是真 advance + 真 resolveHeadCollisions（长胜短死，玩家死）
+            if (p.alive) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
             if (d.e && d.e.alive) g.advance(d.e, dt, speedForLength(d.e.cells.length));
             g.resolveHeadCollisions(); g.updateCorpses(dt); g.updateParticles(dt);
-            if (g.corpses.length) { d.step = 2; d.hud.banner = LANG === 'zh' ? '对撞获胜 · 短龙出局！' : 'Head-on win — shorter dies!'; d.hud.bannerTimer = 3; }
+            if (g.corpses.length) { d.step = 2; d.hud.banner = LANG === 'zh' ? '对撞失败 · 玩家出局！' : 'Head-on crash — you lose!'; d.hud.bannerTimer = 3; }
         } else {
             g.updateCorpses(dt);
         }
