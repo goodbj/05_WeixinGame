@@ -235,6 +235,10 @@ js = js.replace("try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on'
 // 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
 // ============================================================
 js = js.replace("onKeyDown() { },", "onKeyDown() { /* 微信小游戏无键盘事件，帮助页文案只写摇杆 */ },");
+js = js.replace("paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',", "paused: '已暂停', pauseHint: '点按屏幕或顶栏 ▶ 继续',");
+js = js.replace("paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',", "paused: 'Paused', pauseHint: 'Tap screen or top ▶ to resume',");
+js = js.replace("startHint: '点击 ▶ 开始',", "startHint: '点按 ▶ 开始',");
+
 // 顶栏热区随等高 26px/间距 6px 的新布局收紧：32x32 等宽、相邻零重叠，避免误触隔壁按钮。
 js = js.replace("<= PAUSE_BUTTON.r + 8", "<= PAUSE_BUTTON.r + 3");
 js = js.replace("LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4", "LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4");
