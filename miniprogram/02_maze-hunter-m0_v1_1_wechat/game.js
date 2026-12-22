@@ -6079,19 +6079,19 @@ function helpDemoCreate(page) {
     for (const e of game.enemies) { e.alive = false; e.warning = 0; }
     game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
     game.spawnedCount = 999;
-    game.player.cells = Array.from({ length: page === 7 ? 1 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
+    game.player.cells = Array.from({ length: page === 6 ? 1 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
     game.syncTrail(game.player);
     game.player.dir = { x: 1, y: 0 }; game.player.desiredDir = { x: 1, y: 0 };
     game.player.color = '#ffffff'; game.player.accent = '#ffffff';
     const hud = {
-        time: 0, score: page === 3 ? 550 : 0, best: 8880, kills: page === 3 ? 1 : 0,
+        time: 0, score: 0, best: 8880, kills: 0,
         length: game.player.cells.length, speed: speedForLength(game.player.cells.length),
         mapName: template.name, banner: '', bannerTimer: 0,
     };
     const demoApp = {
         game, hud, control: { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 },
         level: 1, round: 1, generating: false, paused: false, started: true, shake: 0,
-        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: page === 7 ? 1 : 0,
+        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: page === 6 ? 1 : 0,
     };
     return demoApp;
 }
@@ -6188,40 +6188,10 @@ function helpDemoStep(app, dt) {
         d.hud.bannerTimer = Math.max(0, (d.hud.bannerTimer || 0) - dt);
         if (d.hud.bannerTimer === 0) d.hud.banner = '';
         d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 3) { // 爆头：真白龙与真 1 节红龙迎面走起来，跑近了真吐弹打头，真 +50 浮字 + 真尸体灰化
-        if (d.step === 0) {
-            const f = fruitAhead(5);
-            if (f) {
-                // 红龙 1 节（头即尾，子弹打中就是爆头），朝玩家迎面走；玩家朝右前进。
-                const e = helpDemoNpc(g, f, { x: -1, y: 0 }, 1, '#ff5d73', '#ffd0d8');
-                e.aiStates = 0; d.e = e; d.step = 1;
-            }
-        } else if (d.step === 1) {
-            // 两条龙都按真速度往前走，不是定格摆拍。
-            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
-            if (d.e && d.e.alive) g.advance(d.e, dt, speedForLength(d.e.cells.length));
-            const ph = p.cells[0], eh = d.e && d.e.cells[0];
-            if (eh && Math.abs(ph.x - eh.x) + Math.abs(ph.y - eh.y) <= 3.5) {
-                // 击杀前留真身体快照（含朝向），供爆头后的真尸体灰化渐隐复用。
-                d.eCells = d.e.cells.slice(); d.eTrail = (d.e.trail || []).slice();
-                d.eDir = { x: d.e.dir.x, y: d.e.dir.y };
-                g.shoot(); d.step = 2;
-            }
-        } else if (d.step === 2 && d.e && !d.e.alive) {
-            d.step = 3; d.hud.kills = 1; d.hud.banner = t('killHead', 'NPC', TUNING.headShotScore); d.hud.bannerTimer = 3;
-            // 爆头击杀没有对撞尸体，补一具真尸体（同 makeCorpse 的灰化渐隐路径；dir 必须有，drawCorpse 要读它算朝向）。
-            g.corpses.push({ cells: d.eCells, trail: d.eTrail, dir: d.eDir, moveProgress: d.e.moveProgress || 0,
-                color: d.e.color, accent: d.e.accent, age: 0, isEnemy: true });
-        }
-        // 只推子弹/粒子/尸体，不推 AI、不判头头对撞：这页演的是「爆头」，不能让对撞抢戏。
-        g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
-        g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
-        g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
-        d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 4 || p0 === 5 || p0 === 6) { // 对撞三连：红龙(玩家输) / 黄龙(同长玩家赢) / 绿龙(玩家赢)
+    } else if (p0 === 3 || p0 === 4 || p0 === 5) { // 对撞三连：红龙(玩家输) / 黄龙(同长玩家赢) / 绿龙(玩家赢)
         // 颜色完全照游戏 updateEnemyColors() 真实规则：比玩家长=红、同长=黄、比玩家短=绿。
-        const cfg = p0 === 4 ? { pLen: 2, eLen: 5, color: '#ff5d73', accent: '#ffd0d8', win: false }
-                  : p0 === 5 ? { pLen: 3, eLen: 3, color: '#ffcf5a', accent: '#fff3c4', win: true }
+        const cfg = p0 === 3 ? { pLen: 2, eLen: 5, color: '#ff5d73', accent: '#ffd0d8', win: false }
+                  : p0 === 4 ? { pLen: 3, eLen: 3, color: '#ffcf5a', accent: '#fff3c4', win: true }
                   :            { pLen: 4, eLen: 2, color: '#5ce08a', accent: '#d4ffdc', win: true };
         if (d.step === 0) {
             const f = fruitAhead(4);
@@ -6244,7 +6214,7 @@ function helpDemoStep(app, dt) {
         } else {
             g.updateCorpses(dt);
         }
-    } else if (p0 === 7) { // 生命：真 1 节头命（白龙）+ 真 HUD 命/头计数，真吃星翻盘
+    } else if (p0 === 6) { // 生命：真 1 节头命（白龙）+ 真 HUD 命/头计数，真吃星翻盘
         if (d.step === 0) {
             const f = fruitAhead(3);
             if (f) { g.fruits.push(f); d.step = 1; }
@@ -6265,8 +6235,8 @@ function helpDemoStep(app, dt) {
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
     d.hud.time = g.elapsed; d.hud.speed = speedForLength(p.cells.length);
-    // 打尾巴/爆头/对撞三页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
-    if ((p0 === 2 || p0 === 3 || p0 === 4 || p0 === 5 || p0 === 6) && d.step >= 2 && !g.corpses.length && d.t > 3) {
+    // 打尾巴/对撞三页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
+    if ((p0 === 2 || p0 === 3 || p0 === 4 || p0 === 5) && d.step >= 2 && !g.corpses.length && d.t > 3) {
         const fresh = helpDemoCreate(p0); fresh.page = p0;
         app.helpDemo = fresh;
     }
@@ -6328,10 +6298,10 @@ function drawHelpPage(ctx, app) {
     ctx.save();
     ctx.fillStyle = 'rgba(4,12,24,0.88)'; ctx.fillRect(0, 0, W, 32);
     ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
-    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '爆头', '撞红龙', '撞黄龙', '撞绿龙', '生命']
-                                 : ['MOVE','GROW','FIRE','HEADSHOT','RED CRASH','GOLD CRASH','GREEN CRASH','LIVES'];
+    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙', '生命']
+                                 : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH','LIVES'];
     text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + titles[p], 12, 16, 13, '#ffe27a', 'left', '800');
-    text(ctx, (p + 1) + ' / 8', W - 42, 16, 11, '#7fe8dc', 'center', '700');
+    text(ctx, (p + 1) + ' / 7', W - 42, 16, 11, '#7fe8dc', 'center', '700');
     ctx.restore();
     // 右上角 ✕ 关闭按钮（在提示条右侧，绝不挡住顶栏按钮）
     const hc = HELP_CLOSE;
@@ -6348,7 +6318,6 @@ function drawHelpPage(ctx, app) {
         ['用方向键 / WASD / 左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
         ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
         ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
-        ['把最后一节头打掉 = 爆头', '爆头得高分，每 3 次送一颗头命'],
         ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
         ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢'],
         ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢'],
@@ -6357,7 +6326,6 @@ function drawHelpPage(ctx, app) {
         ['Arrows / WASD / left stick to turn', 'No instant reverse. Turn in 4 directions'],
         ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
         ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
-        ['Shoot off the last head = HEADSHOT', 'Big points; 3 headshots earn a head life'],
         ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
         ['Head-on crash: tie goes to you', 'Gold dragon is your length — you win'],
         ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
@@ -7054,7 +7022,7 @@ function boot() {
     const handleTap = (x, y) => {
         if (app.helpOpen) { // 帮助页：点 ✕ 或左半关闭，其余翻页
             if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; return true; }
-            app.helpPage = (app.helpPage + 1) % 8; app.helpAnim = 0; app.helpDemo = null; return true;
+            app.helpPage = (app.helpPage + 1) % 7; app.helpAnim = 0; app.helpDemo = null; return true;
         }
         if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }
         if (nearMusicButton(x, y)) {
