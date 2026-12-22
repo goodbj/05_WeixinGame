@@ -6189,7 +6189,7 @@ function helpDemoStep(app, dt) {
             g.updateEnemyColors();
             // 进入死端通道且位于红龙左侧才真吐弹，路上不浪费子弹
             const p2 = p.cells[0];
-            if (d.e && d.e.alive && p2.y === 10 && p2.x < eh.x && !g.bullets.some((b) => b.owner === 'player')) g.shoot();
+            if (d.e && d.e.alive && p2.y === 10 && p2.x >= 5 && p2.x < eh.x && d.t >= 4.0 && !g.bullets.some((b) => b.owner === 'player')) g.shoot();
             if (d.e && d.e.alive && d.e.cells.length < d.eStartLen) {
                 d.eStartLen = d.e.cells.length;
                 d.hud.banner = t('hit', 'NPC'); d.hud.bannerTimer = 1.6;
