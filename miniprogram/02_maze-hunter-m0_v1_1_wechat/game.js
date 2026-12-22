@@ -5134,6 +5134,15 @@ class Game {
     resolveHeadCollisions() {
         var _a, _b, _c, _d;
         if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞
+        // 头头虚拟碰撞点：视觉插值中心 + 半径（格），可用 c.hitRadius 覆盖。
+        const HIT_R = 0.22;
+        const vhead = (c) => {
+            const t = Math.min(1, Math.max(0, c.moveProgress || 0));
+            const cur = (c.trail && c.trail[0]) || c.cells[0];
+            const prev = (c.trail && c.trail[1]) || cur;
+            return { x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t,
+                     r: (typeof c.hitRadius === 'number' ? c.hitRadius : HIT_R) };
+        };
         if (this.phase === 'victory_delay') return; // 全清自由活动期不会撞死
         const playerHead = this.player.cells[0];
         for (let i = 0; i < this.enemies.length; i++) {
@@ -5144,12 +5153,12 @@ class Game {
             // 免疫只防子弹，不防头头对撞：对撞一律按长度判生死，杜绝穿模。
             const enemyHead = e.cells[0];
             // 只判头头：同格或交错；头撞到身体/尾巴一律无感。
-            const headTouch = playerHead.x === enemyHead.x && playerHead.y === enemyHead.y;
-            const cross = e.lastHead
-                && this.player.lastHead.x === enemyHead.x && this.player.lastHead.y === enemyHead.y
-                && e.lastHead.x === playerHead.x && e.lastHead.y === playerHead.y;
-            if (!headTouch && !cross)
-                continue;
+            // 虚拟碰撞点相交判定：视觉头中心距离 < 两点半径和才算真撞。
+            // 头图形可能叠一起，但只要碰撞点没相交就并行前进；迎面还差一格时永远不会误判。
+            const ph = vhead(this.player), eh = vhead(e);
+            const dx = ph.x - eh.x, dy = ph.y - eh.y;
+            const hit = (dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));
+            if (!hit) continue;
             // 头头相撞：尾巴长的赢（短的死）；一样长 NPC 死。
             // 得分：对撞拿不到高分——玩家与 NPC 同长（8 节）时最低，长度差越大略高但仍低于爆头。
             if (this.player.cells.length >= e.cells.length) {

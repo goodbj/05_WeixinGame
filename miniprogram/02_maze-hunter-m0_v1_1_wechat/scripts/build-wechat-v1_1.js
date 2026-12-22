@@ -723,10 +723,32 @@ function __respawnDir(maze,spot){
     if (!advAnchor.test(js)) die('重生缓冲：advance 玩家锚点未找到');
     js = js.replace(advAnchor, `        if(this.player.alive && !(this.respawnTimer>0)) $1`);
 
-    // (e) 碰撞闸：重生预告期玩家 alive=false，resolveHeadCollisions 直接跳过，别拿死亡位置重复扣命
+    // 重生缓冲碰撞闸 + 头头虚拟碰撞点判定（老泡儿 2026-12-22 定稿）：
+    // 不用逻辑格 cells[0] 判死（迎面时逻辑头已互换但视觉头还差一格，会提前判死短的一方）。
+    // 正解：每个头挂一个虚拟碰撞点（默认半径 0.22 格，比视觉头小一圈），用和 drawCreature 同一套
+    // trail+moveProgress 插值算视觉中心，两个碰撞点圆相交才算真撞；头图形叠了但点没相交就擦身并行。
     const collisionAnchor = /(    resolveHeadCollisions\(\) \{\r?\n        var _a, _b, _c, _d;\r?\n)/;
     if (!collisionAnchor.test(js)) die('重生缓冲：碰撞函数锚点未找到');
-    js = js.replace(collisionAnchor, (m0, a) => a + `        if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞\n`);
+    js = js.replace(collisionAnchor, (m0, a) => a + `        if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞
+        // 头头虚拟碰撞点：视觉插值中心 + 半径（格），可用 c.hitRadius 覆盖。
+        const HIT_R = 0.22;
+        const vhead = (c) => {
+            const t = Math.min(1, Math.max(0, c.moveProgress || 0));
+            const cur = (c.trail && c.trail[0]) || c.cells[0];
+            const prev = (c.trail && c.trail[1]) || cur;
+            return { x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t,
+                     r: (typeof c.hitRadius === 'number' ? c.hitRadius : HIT_R) };
+        };
+`);
+    // 判定改为：两个虚拟碰撞点圆相交才算头头相撞（侧撞/迎面通用，逻辑格不再参与）
+    const hitAnchor = /            const headTouch = playerHead\.x === enemyHead\.x && playerHead\.y === enemyHead\.y;\r?\n            const cross = e\.lastHead\r?\n                && this\.player\.lastHead\.x === enemyHead\.x && this\.player\.lastHead\.y === enemyHead\.y\r?\n                && e\.lastHead\.x === playerHead\.x && e\.lastHead\.y === playerHead\.y;\r?\n            if \(!headTouch && !cross\)\r?\n                continue;/;
+    if (!hitAnchor.test(js)) die('迎面对撞判定：命中锚点未找到');
+    js = js.replace(hitAnchor, `            // 虚拟碰撞点相交判定：视觉头中心距离 < 两点半径和才算真撞。
+            // 头图形可能叠一起，但只要碰撞点没相交就并行前进；迎面还差一格时永远不会误判。
+            const ph = vhead(this.player), eh = vhead(e);
+            const dx = ph.x - eh.x, dy = ph.y - eh.y;
+            const hit = (dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));
+            if (!hit) continue;`);
 
     // (f) 绘制：倒计时期间在出生点闪龙头（插在 drawCreature(player) 之后、restore 之前）
     const drawAnchor = /(    drawCreature\(ctx, game\.player, time, \(_b = options\.debug\) !== null && _b !== void 0 \? _b : false\);)/;

@@ -559,6 +559,49 @@ ok('撞头死回退：第二节身体不会弹到头前（丢掉碰撞格新头�
     assert(corpse.trail[1].x === 5 && corpse.trail[1].y === 3, 'trail 第二节应=身体第二节(5,3)，渲染插值时头不会前探');
 });
 
+ok('头头虚拟碰撞点：迎面还差一格不判死，真靠上才判，并行擦身不判', () => {
+    // 老泡儿 2026-12-22 定稿：给头挂虚拟碰撞点（半径 0.22 格），视觉插值中心圆相交才算撞。
+    assert(src.indexOf('const HIT_R = 0.22;') >= 0, '应有虚拟碰撞点半径常量');
+    assert(src.indexOf('const vhead = (c) =>') >= 0, '应有视觉插值头坐标函数');
+    assert(src.indexOf('(dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));') >= 0,
+        '应以两碰撞点半径和做圆相交判定，不用逻辑格/拍脑袋距离');
+    assert(src.indexOf('const headTouch =') < 0, '不应再有逻辑格同格立即判死（会提前误判）');
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    // 造一条短玩家(2节)和一条长NPC(5节)，玩家短→对撞必死，用来验证判定有没有触发。
+    // vhead 用 trail[0](cur)/trail[1](prev) 插值：视觉中心 = prev + (cur-prev)*t。
+    const mkSnake = (cur, prev, moveProgress, len) => ({
+        cells: Array.from({length:len}, (_,i)=> i===0?cur:prev),
+        trail: [cur, prev, prev], moveProgress,
+        lastHead: prev, dir: {x:0,y:0}, desiredDir: {x:0,y:0},
+        alive: true, kind: 'npc', warning: 0, invincible: 0,
+        color: '#fff', accent: '#fff', label: 'T', speed: 1,
+    });
+    game.lives = 1; game.headLives = 0; game.phase = 'playing';
+    game.spawnCooldown = 99; // 别触发补位
+    const runCase = (pCur, pPrev, eCur, ePrev, prog) => {
+        game.player = mkSnake(pCur, pPrev, prog, 2);
+        game.player.kind = 'player';
+        const e = mkSnake(eCur, ePrev, prog, 5);
+        game.enemies = [e]; game.aiStates = [{}]; game.aiStalls = [{}];
+        game.chaseTimers = [0]; game.enemyFireTimers = [0];
+        game.lives = 1; game.headLives = 0; game.phase = 'playing';
+        game.resolveHeadCollisions();
+        return game.lives === 0; // 短玩家是否判死
+    };
+    // 迎面还差一格：逻辑头同格(5,5)，视觉中心一个在 4.x、一个在 5.x（相距~1）→ 不判死
+    // p: trail=[5, 4] t=0.2 -> 4.8 ; e: trail=[5, 6] t=0 -> 6.0 ; 距离 1.2 > 0.44
+    assert(runCase({x:5,y:5},{x:4,y:5}, {x:5,y:5},{x:6,y:5}, 0.2) === false,
+        '迎面还差一格：逻辑头同格但碰撞点未相交，短的一方不应死');
+    // 真撞上：两视觉中心重合（都 t=0.5，prev 分别 4/6，cur 同 5 → 4.5 与 5.5 还差 1；需要构造同视觉格）
+    // 直接让两蛇 trail 完全相同（视觉中心重合）→ 必判死
+    assert(runCase({x:5,y:5},{x:5,y:5}, {x:5,y:5},{x:5,y:5}, 0.5) === true,
+        '两碰撞点视觉中心重合：应判死，短玩家掉命');
+    // 并行擦身：视觉中心差 1 格（5 与 6）→ 不判死
+    assert(runCase({x:5,y:5},{x:5,y:5}, {x:6,y:5},{x:6,y:5}, 0) === false,
+        '两头视觉中心差 1 格，碰撞点不相交，不应判死');
+});
+
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
     const caseDeath = src.match(/case 'death':\r?\n([\s\S]*?)\r?\n\s*case 'victory':/);
     assert(caseDeath, '应能定位 death 音效分支');
