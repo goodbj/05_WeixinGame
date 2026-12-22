@@ -626,9 +626,9 @@ ok('尾部虚拟碰撞点：擦边飞过不判中，贴中尾巴才判中', () =
     assert(Game.bulletHitsTail(6, 0.2, 6, -0.4, c) === false, '离尾锥 1 格飞过不应判中');
 });
 
-ok('连发节流：两颗子弹至少隔 0.5 秒，点太快不叠一起', () => {
-    // 老泡儿 2026-12-22：点开火太快导致两颗子弹叠一起，看不出第二颗发没发。0.1 仍重叠，改 0.5。
-    assert(src.indexOf('this.shootCooldown = 0.5;') >= 0, '开火后应锁 0.5 秒冷却');
+ok('连发节流：两颗子弹至少隔 0.3 秒，点太快不叠一起', () => {
+    // 老泡儿 2026-12-22：点开火太快导致两颗子弹叠一起；0.1 仍重叠、0.5 太钝，定 0.3。
+    assert(src.indexOf('this.shootCooldown = 0.3;') >= 0, '开火后应锁 0.3 秒冷却');
     assert(src.indexOf('(this.shootCooldown || 0) > 0') >= 0, '冷却未完应拒绝开火');
     const decs = (src.match(/this\.shootCooldown = Math\.max\(0, \(this\.shootCooldown \|\| 0\) - dt\);/g) || []).length;
     assert(decs === 2, 'update 两个分支都应递减冷却，实为 ' + decs);
@@ -637,16 +637,14 @@ ok('连发节流：两颗子弹至少隔 0.5 秒，点太快不叠一起', () =>
     game.phase = 'playing'; game.bullets = []; game.shootCooldown = 0;
     game.shoot();
     assert(game.bullets.length === 1, '第一发应成功');
-    assert(Math.abs(game.shootCooldown - 0.5) < 1e-9, '第一发后冷却应为 0.5');
+    assert(Math.abs(game.shootCooldown - 0.3) < 1e-9, '第一发后冷却应为 0.3');
     game.shoot();
     assert(game.bullets.length === 1, '冷却未完第二发应被拒（不叠一起）');
+    // update 内 dt 被钳在 0.05（防后台跳帧），要 7 步 ×0.05 = 0.35 秒才走完 0.3 冷却
+    for (let i = 0; i < 6; i++) game.update(0.05);
+    assert(game.shootCooldown > 0, '过 0.3 秒前冷却仍未归零');
     game.update(0.05);
-    game.shoot();
-    assert(game.bullets.length === 1, '过一小步仍冷却，第二发仍被拒');
-    // update 内 dt 被钳在 0.05（防后台跳帧），要 11 步 ×0.05 = 0.55 秒才走完 0.5 冷却
-    for (let i = 0; i < 10; i++) game.update(0.05);
-    assert(game.shootCooldown === 0, '累计 0.55 秒后冷却应归零');
-    // 此时第一颗子弹可能已撞墙/飞出界被回收，只验「冷却归零后能再发」：发后场上应 +1
+    assert(game.shootCooldown === 0, '累计 0.35 秒后冷却应归零');
     const before = game.bullets.length;
     game.shoot();
     assert(game.bullets.length === before + 1, '冷却结束后应能再发一颗');
