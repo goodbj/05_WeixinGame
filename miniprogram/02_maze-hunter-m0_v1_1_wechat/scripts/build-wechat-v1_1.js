@@ -253,18 +253,26 @@ js = js.replace(
 );
 
 // ============================================================
-// 4. BGM：微信无 AudioContext → 静默降级（音乐默认关，不影响玩法）
-//    真机 JSCore 解析 1.48MB 单行 base64 对象字面量会卡在启动 → 微信版直接剥离 BGM 数据。
-//    网页版真源保留 base64（双击 file:// 能听歌）；本产物 game.js 只留空对象，秒开。
+// 4. BGM：老泡儿 2026-12-23 选定 5 首节奏曲，按关卡 1→5 接入
+//    1关=#10 星海漂流(116) → 2关=#1 霓虹脉冲(124) → 3关=#7 糖果冲刺(136)
+//    → 4关=#4 赛博疾风(142) → 5关=#9 涡轮过载(150)。
+//    不用网页版 1.48MB 单行 base64 MP3（真机 JSCore 解析会卡启动），改由 tools/bgm-synth.js
+//    注入纯 WebAudio 程序化合成器，优先 wx.createWebAudioContext、零外链零大内存，秒开即播。
 // ============================================================
 const bgmRe = /const BGM_TRACKS = \/\*__BGM_DATA__\*\/ \{[^\n]*\};/;
 if (!bgmRe.test(js)) die('BGM_TRACKS 数据行未找到');
-js = js.replace(bgmRe, 'const BGM_TRACKS = {}; // 微信端剥离：无 AudioContext，避免真机解析超长 base64 卡死');
-
+// 先整块摘掉网页真源那套 decodeAudioData 版 createBgm，避免后定义覆盖新合成器
+const oldBgmStart = js.indexOf('function createBgm() {');
+const oldBgmEnd = js.indexOf('function createSfx()', oldBgmStart);
+if (oldBgmStart < 0 || oldBgmEnd < 0) die('旧 createBgm 定位失败');
+js = js.slice(0, oldBgmStart) + js.slice(oldBgmEnd);
+const bgmSynth = fs.readFileSync(path.join(__dirname, '..', 'tools', 'bgm-synth.js'), 'utf8');
+js = js.replace(bgmRe, bgmSynth.trim());
+// 主循环排程 tick 放在 4c8 帮助页注入之后统一加（此时 render 前的行已定型）。
 // 4c. 微信真机音效修复：JSCore 无 AudioContext，但 wx.createWebAudioContext（基础库 2.19+）可用，
 //     接口与标准 AudioContext 一致（createOscillator/createGain/currentTime/destination 都有）。
 //     原 createSfx 只认 globalThis.AudioContext → 真机 failed=true → 所有音效静默。
-//     改为优先 wx.createWebAudioContext()，浏览器回退标准 AudioContext。BGM 保持剥离（用户要求取消）。
+//     改为优先 wx.createWebAudioContext()，浏览器回退标准 AudioContext。
 {
     const sfxAnchor = /(            if \(!ctx\) \{\r?\n)                const Ctor = globalThis\.AudioContext;\r?\n                if \(!Ctor\) \{\r?\n                    failed = true;\r?\n                    return null;\r?\n                \}\r?\n                ctx = new Ctor\(\);\r?\n(            \})/;
     const sfxInject = (m0, head, tail) => head +
@@ -2331,7 +2339,8 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     js = js.replace(updateAnchor, updateNew).replace(updateAnchor.replace(/\r\n/g, '\n'), updateNew.replace(/\r\n/g, '\n'));
     const renderAnchor = '        render(ctx, app);\r\n        surface.requestFrame(loop);';
     if (!js.includes(renderAnchor) && !js.includes(renderAnchor.replace(/\r\n/g, '\n'))) die('帮助页：主循环 render 锚点未找到');
-    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }\r\n' + renderAnchor;
+    // BGM 排程 tick：每帧提前 0.32s 铺音符，不依赖 setInterval；暂停时 ctx.suspend 同步冻结
+    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }\r\n        bgm.tick();\r\n' + renderAnchor;
     js = js.replace(renderAnchor, loopNew).replace(renderAnchor.replace(/\r\n/g, '\n'), loopNew.replace(/\r\n/g, '\n'));
 
     // ④ 绘制：在 render() 末尾 drawOverlay 之后画帮助页（最上层）。
@@ -2697,6 +2706,9 @@ function drawDemoScene(ctx, d) {
     // 帮助页探针：供冒烟测试逐页渲染不崩
     const probe2 = 'globalThis.__mazeTest.drawHelpPage = drawHelpPage;';
     js = js.replace('globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;', 'globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\n' + probe2);
+    // BGM 探针：供冒烟测试动态验证 5 关曲目切换与排程
+    js = js.replace('globalThis.__mazeTest.drawHelpPage = drawHelpPage;',
+        'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\nglobalThis.__mazeTest.createBgm = createBgm;\nglobalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;');
 }
 
 // ============================================================

@@ -61,6 +61,7 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
 ok('game.js 能在模拟 wx 环境 boot 不崩', () => {
+    wxStub._store['maze-hunter-music'] = 'on'; // 让 MUSIC_ON 打开，便于后面 BGM 动态测试
     vm.runInContext(src, sandbox, { filename: 'game.js' });
     assert(canvasStub.width === 750, 'canvas.width 应为 375*2=750（铺满窗口），实为 ' + canvasStub.width);
     assert(canvasStub.height === 1624, 'canvas.height 应为 812*2=1624（铺满窗口），实为 ' + canvasStub.height);
@@ -844,6 +845,52 @@ ok('帮助页：语言按钮旁 ? 按钮打开，6 页实机演示逐页渲染�
             '第 ' + (p + 1) + ' 页应有图形动画绘制（fill/stroke/arc）');
     }
     app.helpOpen = false; // 收尾不影响后续
+});
+
+ok('5关BGM：老泡儿选定 10/1/7/4/9 按 1→5 关接入，程序化合成不卡启动', () => {
+    const t = sandbox.__mazeTest;
+    assert(src.indexOf('const BGM_TRACKS = { 1: 10, 2: 1, 3: 7, 4: 4, 5: 9 };') >= 0,
+        '关卡曲目映射应为 1关#10 / 2关#1 / 3关#7 / 4关#4 / 5关#9');
+    assert((src.match(/function createBgm\(\) \{/g) || []).length === 1, 'createBgm 只能有一份（旧解码版须剔除）');
+    assert(src.indexOf('decodeAudioData') < 0 && src.indexOf('SUQzBAAAAAAAIlRTU0U') < 0,
+        '不应残留 1.48MB base64 MP3 或 decodeAudioData 旧路径');
+    assert(src.indexOf('bgm.tick();') >= 0, '主循环应逐帧推进 BGM 排程');
+    assert(src.indexOf('wx.createWebAudioContext') >= 0, 'BGM/SFX 应优先用 wx.createWebAudioContext');
+    const levels = [1, 2, 3, 4, 5], ids = [10, 1, 7, 4, 9], bpms = [116, 124, 136, 142, 150];
+    assert(t.BGM_TRACKS && levels.every((lv, i) => t.BGM_TRACKS[lv] === ids[i]), 'BGM_TRACKS 映射应为 1→10,2→1,3→7,4→4,5→9');
+    for (let i = 0; i < 5; i++) {
+        assert(t.BGM_SCORES[ids[i]] && t.BGM_SCORES[ids[i]].bpm === bpms[i],
+            '曲目 #' + ids[i] + ' BPM 应为 ' + bpms[i]);
+    }
+    // 动态：用假 WebAudio 上下文跑两关 play + tick，确认按当前关排音符、切关即换曲。
+    const notes = [];
+    const fakeGain = () => ({ gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} });
+    const fakeCtx = {
+        state: 'running', currentTime: 0, sampleRate: 44100, destination: {},
+        resume() {}, suspend() { this.state = 'suspended'; },
+        createGain: fakeGain,
+        createBuffer: () => ({ getChannelData: () => new Float32Array(16) }),
+        createBufferSource: () => ({ buffer: null, connect() {}, start() {}, stop() {} }),
+        createBiquadFilter: () => ({ type: '', frequency: { setValueAtTime() {} }, Q: {}, connect() {} }),
+        createOscillator: () => ({ type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+            connect() {}, start(t) { notes.push(t); }, stop() {} }),
+    };
+    const prevWx = sandbox.wx;
+    sandbox.wx = Object.assign({}, prevWx, { createWebAudioContext: () => fakeCtx });
+    sandbox.wx.setStorageSync('maze-hunter-music', 'on');
+    const bgm = t.createBgm();
+    bgm.play(1);
+    assert(bgm.trackId === 10 && bgm.trackCount === 5, '第1关应播 #10 且共5首');
+    bgm.tick();
+    const n1 = notes.length;
+    assert(n1 > 0, '第1关应排程出音符');
+    bgm.play(5);
+    fakeCtx.currentTime += 0.5;
+    bgm.tick();
+    assert(bgm.trackId === 9, '第5关应切到 #9');
+    assert(notes.length > n1, '切关后应继续排程新曲音符');
+    bgm.stop();
+    sandbox.wx = prevWx;
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
