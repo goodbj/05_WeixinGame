@@ -776,6 +776,19 @@ function __respawnDir(maze,spot){
     if (!tailHitAnchor.test(js)) die('尾部碰撞点：bulletHitsTail 锚点未找到');
     js = js.replace(tailHitAnchor, tailHitBody + '\r\n');
 
+    // 4g-3. 连发节流：两颗子弹之间至少隔 0.1 秒（老泡儿 2026-12-22：点太快两颗叠一起，看不出第二颗发没发）。
+    //      用 shootCooldown 倒计时，发一颗锁 0.1s；update 两个分支都递减，死亡/结算也不影响。
+    const SHOOT_GAP = 0.1;
+    const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
+    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};`;
+    if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
+    js = js.replace(shootOld, shootNew);
+    // update 两个分支递减：在每处 `this.elapsed += dt;` 后紧跟注入
+    const updDecAnchor = /(this\.elapsed \+= dt;)/g;
+    const updDecCount = (js.match(updDecAnchor) || []).length;
+    if (updDecCount !== 2) die('连发节流：update 递减锚点应为 2，实为 ' + updDecCount);
+    js = js.replace(updDecAnchor, (m0, a) => a + `\r\n        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);`);
+
     // (f) 绘制：倒计时期间在出生点闪龙头（插在 drawCreature(player) 之后、restore 之前）
     const drawAnchor = /(    drawCreature\(ctx, game\.player, time, \(_b = options\.debug\) !== null && _b !== void 0 \? _b : false\);)/;
     if (!drawAnchor.test(js)) die('重生缓冲：玩家绘制锚点未找到');

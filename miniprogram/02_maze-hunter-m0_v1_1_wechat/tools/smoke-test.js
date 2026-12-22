@@ -626,6 +626,29 @@ ok('尾部虚拟碰撞点：擦边飞过不判中，贴中尾巴才判中', () =
     assert(Game.bulletHitsTail(6, 0.2, 6, -0.4, c) === false, '离尾锥 1 格飞过不应判中');
 });
 
+ok('连发节流：两颗子弹至少隔 0.1 秒，点太快不叠一起', () => {
+    // 老泡儿 2026-12-22：点开火太快导致两颗子弹叠一起，看不出第二颗发没发。
+    assert(src.indexOf('this.shootCooldown = 0.1;') >= 0, '开火后应锁 0.1 秒冷却');
+    assert(src.indexOf('(this.shootCooldown || 0) > 0') >= 0, '冷却未完应拒绝开火');
+    const decs = (src.match(/this\.shootCooldown = Math\.max\(0, \(this\.shootCooldown \|\| 0\) - dt\);/g) || []).length;
+    assert(decs === 2, 'update 两个分支都应递减冷却，实为 ' + decs);
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    game.phase = 'playing'; game.bullets = []; game.shootCooldown = 0;
+    game.shoot();
+    assert(game.bullets.length === 1, '第一发应成功');
+    assert(Math.abs(game.shootCooldown - 0.1) < 1e-9, '第一发后冷却应为 0.1');
+    game.shoot();
+    assert(game.bullets.length === 1, '冷却未完第二发应被拒（不叠一起）');
+    game.update(0.05);
+    game.shoot();
+    assert(game.bullets.length === 1, '过 0.05 秒仍冷却，第二发仍被拒');
+    game.update(0.06);
+    assert(game.shootCooldown === 0, '累计 0.11 秒后冷却应归零');
+    game.shoot();
+    assert(game.bullets.length === 2, '冷却结束后第二发应成功');
+});
+
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
     const caseDeath = src.match(/case 'death':\r?\n([\s\S]*?)\r?\n\s*case 'victory':/);
     assert(caseDeath, '应能定位 death 音效分支');

@@ -4502,10 +4502,11 @@ class Game {
     }
     shoot() {
         var _a, _b;
-        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。
+        // 连发节流：两颗子弹至少隔 0.1 秒，杜绝点太快两颗叠一起看不出第二颗。
         const inField = this.bullets.filter((b) => b.owner === 'player').length;
-        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)
+        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
             return;
+        this.shootCooldown = 0.1;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
         // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
@@ -4533,6 +4534,7 @@ class Game {
         if (this.phase === 'victory_delay') {
             this.victoryDelayTimer -= dt;
             this.elapsed += dt;
+        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
             this.player.invincible = Math.max(0, this.player.invincible - dt);
             if(this.player.alive && !(this.respawnTimer>0))         this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
             this.updateFruits(dt);
@@ -4550,6 +4552,7 @@ class Game {
             return;
         }
         this.elapsed += dt;
+        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
         this.player.invincible = Math.max(0, this.player.invincible - dt);
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
         if(this.respawnTimer>0){
