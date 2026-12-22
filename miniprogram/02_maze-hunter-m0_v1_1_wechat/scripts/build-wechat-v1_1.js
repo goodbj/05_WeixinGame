@@ -446,11 +446,12 @@ const CLASSIC_DRAGON_SKIN = {
         ctx.stroke();
         // 后脑装饰：玩家金角（两颗圆）/ 敌人粉鳍（两片三角）——原设计 drawHorns / drawFins
         if (isEnemy) {
+            // 敌人粉鳍：老泡儿 2026-12-22 定稿放大 50%（长度 0.62→0.93、张角 0.26→0.39，锚点位置不动）。
             ctx.fillStyle = '#ff7a88';
             for (const s of [-1, 1]) {
                 const ax = s * r * 0.52, ay = r * 0.62;
-                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + r * 0.62);
-                ctx.lineTo(ax + s * r * 0.26, ay); ctx.closePath(); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + r * 0.93);
+                ctx.lineTo(ax + s * r * 0.39, ay); ctx.closePath(); ctx.fill();
             }
         } else {
             ctx.fillStyle = '#ffd75e';

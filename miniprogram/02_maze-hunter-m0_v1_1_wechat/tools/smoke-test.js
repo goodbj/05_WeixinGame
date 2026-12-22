@@ -493,6 +493,9 @@ ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', (
     assert(src.indexOf("c.kind !== 'player')") >= 0, '绘制 isEnemy 应用 !== player 判敌（NPC 无 enemy kind）');
     assert(src.indexOf("isEnemy: c.kind !== 'player'") >= 0, '尸体 isEnemy 应用 !== player 判敌');
     assert(src.indexOf("c.kind === 'enemy'") < 0, '不应再用 === enemy 判敌（NPC 永远不满足，会画成玩家金角）');
+    // ⑤ 敌人粉鳍放大 50%（老泡儿 2026-12-22 定稿）：长度系数 0.62→0.93、张角 0.26→0.39。
+    assert(skinHead && skinHead[1].indexOf('ay + r * 0.93') >= 0, '敌人粉鳍长度应放大到 0.93（原 0.62×1.5）');
+    assert(skinHead && skinHead[1].indexOf('ax + s * r * 0.39') >= 0, '敌人粉鳍张角应放大到 0.39（原 0.26×1.5）');
 });
 
 ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→到期复活+防撞免疫', () => {
