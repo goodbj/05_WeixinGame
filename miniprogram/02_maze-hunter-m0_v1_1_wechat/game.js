@@ -5555,7 +5555,7 @@ function createBrowserSurface() {
 const HUD_TOP = 64;
 /** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
-    x: 122, // 顶栏下行：得分卡最左，开始/暂停紧随其后
+    x: 131, // 顶栏下行：得分卡右缘 112 → 6px 缝，26x26 卡槽与音乐/语言/帮助完全等高等距
     y: 46,
     r: 13,
 };
@@ -6426,45 +6426,48 @@ function drawHud(ctx, app) {
     uiGlow(ctx, st, VIEW_W / 2, 15, st.length > 6 ? 15 : 18, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(VIEW_W / 2 - 34, 27); ctx.lineTo(VIEW_W / 2 + 34, 27); ctx.stroke(); ctx.restore();
-    // 下行 y35..57：得分卡最左 → 开始/暂停 → 音乐 → 语言 → 命 → 头（最右）
+    // 下行 y33..59：一排全 26px 高、全 8px 圆角的等距卡槽，间距统一 6px
+    // [得分 8..112][▶ 118..144][♪ 150..176][EN 182..208][? 214..240][命 246..272][头 278..304]，左右各留 8px、卡间统一 6px
+    const cardY = 33, cardH = 26, cardR = 8, gap = 6;
     const pb = PAUSE_BUTTON;
     const over = game.phase !== 'playing' && game.phase !== 'victory_delay';
-    const label = over ? t('start') : !app.started ? t('start') : app.paused ? t('resume') : t('pause');
     const playState = over || !app.started || app.paused;
-    uiGlass(ctx, pb.x - pb.r, pb.y - pb.r, pb.r * 2, pb.r * 2, 9, playState ? 0.9 : 0.72);
+    // 得分主卡：x8..104（宽96），五位数自适应字号不溢出
+    uiGlass(ctx, 8, cardY, 104, cardH, cardR, 0.66);
+    ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffdca0';
+    ctx.fillText('SCORE / ' + t('score'), 15, cardY + 6); ctx.restore();
+    const scoreStr = String(hud.score);
+    uiGlow(ctx, scoreStr, 15, cardY + 18, scoreStr.length >= 5 ? 13 : scoreStr.length >= 4 ? 15 : 17, UIK.gold, 'rgba(255,213,77,0.55)', 'left', '800');
+    // 开始/暂停
+    uiGlass(ctx, pb.x - pb.r, pb.y - pb.r, pb.r * 2, pb.r * 2, cardR, playState ? 0.9 : 0.72);
     ctx.save(); ctx.strokeStyle = playState ? 'rgba(49,226,200,0.85)' : 'rgba(120,200,255,0.4)';
-    ctx.lineWidth = 1.2; roundedRect(ctx, pb.x - pb.r + 0.5, pb.y - pb.r + 0.5, pb.r * 2 - 1, pb.r * 2 - 1, 9); ctx.stroke(); ctx.restore();
+    ctx.lineWidth = 1.2; roundedRect(ctx, pb.x - pb.r + 0.5, pb.y - pb.r + 0.5, pb.r * 2 - 1, pb.r * 2 - 1, cardR); ctx.stroke(); ctx.restore();
     uiTransport(ctx, pb.x, pb.y, playState ? 'play' : 'pause', playState ? '#a3fff0' : '#bfe3ff');
     // 音乐
     const mb = MUSIC_BUTTON;
-    uiGlass(ctx, mb.x - mb.w / 2, mb.y - mb.h / 2, mb.w, mb.h, 8, 0.72);
+    uiGlass(ctx, mb.x - mb.w / 2, mb.y - mb.h / 2, mb.w, mb.h, cardR, 0.72);
     uiNote(ctx, mb.x, mb.y, MUSIC_ON ? UIK.teal : '#6b8a96', !MUSIC_ON);
     // 语言
     const lg = LANG_BUTTON;
-    uiGlass(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 8, 0.72);
+    uiGlass(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, cardR, 0.72);
     text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 10, '#9fe8dc', 'center', '700');
     // 帮助按钮（?）：点开图形动画规则页
     const hp = HELP_BUTTON;
-    uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, 8, 0.72);
-    text(ctx, '?', hp.x, hp.y, 13, '#ffd75e', 'center', '800');
-    // 得分主卡：最左 x8..104（宽96），曾得过 20000 五位数——数字按位数自适应字号，绝不溢出
-    uiGlass(ctx, 8, 35, 96, 22, 10, 0.66);
-    ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffdca0';
-    ctx.fillText('SCORE / ' + t('score'), 15, 41); ctx.restore();
-    const scoreStr = String(hud.score);
-    uiGlow(ctx, scoreStr, 15, 52, scoreStr.length >= 5 ? 13 : scoreStr.length >= 4 ? 15 : 17, UIK.gold, 'rgba(255,213,77,0.55)', 'left', '800');
-    // 命 / 头：真机已确认躲开系统控件，贴最右 x248..306（下行 y35..57 在胶囊下方）
-    uiGlass(ctx, 248, 35, 26, 22, 10, 0.62);
-    uiHeart(ctx, 261, 43, 4.4, UIK.coral);
+    uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, cardR, 0.72);
+    text(ctx, '?', hp.x, hp.y, 14, '#ffd75e', 'center', '800');
+    // 命 / 头：与三键同高同圆角，贴最右止步 x306（下行在胶囊下方）
+    const lifeX = 246, headX = 278;
+    uiGlass(ctx, lifeX, cardY, 26, cardH, cardR, 0.62);
+    uiHeart(ctx, lifeX + 13, cardY + 8, 4, UIK.coral);
     ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd7e0';
-    ctx.fillText('x' + game.lives, 261, 52); ctx.restore();
-    uiGlass(ctx, 278, 35, 28, 22, 10, 0.62);
-    uiCrown(ctx, 292, 43, 4.4, UIK.gold);
+    ctx.fillText('x' + game.lives, lifeX + 13, cardY + 19); ctx.restore();
+    uiGlass(ctx, headX, cardY, 26, cardH, cardR, 0.62);
+    uiCrown(ctx, headX + 13, cardY + 8, 4, UIK.gold);
     ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe9a8';
-    ctx.fillText('x' + (app.bankedHeadLives || 0), 292, 52); ctx.restore();
+    ctx.fillText('x' + (app.bankedHeadLives || 0), headX + 13, cardY + 19); ctx.restore();
 }
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
@@ -6548,9 +6551,9 @@ function drawTouchControls(ctx, app) {
     ctx.save(); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
 }
-const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };
-const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };
-    const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }; // 帮助按钮：语言按钮右侧、命数卡左侧
+const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 };
+const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 };
+    const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }; // 帮助按钮：语言右侧等距，三键同尺寸
     const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 }; // 帮助页关闭按钮：帮助提示卡下方大按钮（中心坐标）
 function drawOverlay(ctx, app) {
     const { game } = app;

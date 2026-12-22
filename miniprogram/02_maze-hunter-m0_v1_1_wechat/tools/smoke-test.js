@@ -810,7 +810,7 @@ ok('帮助页：语言按钮旁 ? 按钮打开，6 页实机演示逐页渲染�
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
-    assert(src.indexOf('const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }') >= 0, '语言按钮旁应有帮助按钮常量');
+    assert(src.indexOf('const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }') >= 0, '语言按钮旁应有帮助按钮常量');
     assert(src.indexOf('const nearHelpButton =') >= 0, '应有帮助按钮命中判定');
     assert(src.indexOf("if (nearHelpButton(x, y)) { app.helpOpen = true;") >= 0, '点 ? 应打开帮助页');
     assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 6;') >= 0, '点右侧应翻页（6页循环）');
