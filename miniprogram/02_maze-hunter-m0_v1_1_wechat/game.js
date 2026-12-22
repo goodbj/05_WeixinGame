@@ -6250,6 +6250,9 @@ function helpDemoStep(app, dt) {
             g.resolveHeadCollisions(); g.updateCorpses(dt); g.updateParticles(dt);
             if (g.corpses.length) {
                 d.step = 2;
+                // 对撞演示干净收场：撞完只剩尸体与撞散粒子，不留子弹/加分浮字/计分/击杀数，
+                // 让老泡儿一眼看清「这就是撞头」，不是开火打死的。
+                g.bullets = []; g.floatTexts = []; g.score = 0; g.kills = 0;
                 d.hud.banner = (LANG === 'zh' ? (cfg.win ? '对撞获胜 · 对方出局！' : '对撞失败 · 玩家出局！')
                                               : (cfg.win ? 'Head-on win — foe dies!' : 'Head-on crash — you lose!'));
                 d.hud.bannerTimer = 3;
