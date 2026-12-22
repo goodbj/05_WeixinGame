@@ -6234,10 +6234,19 @@ function helpDemoStep(app, dt) {
                   : p0 === 4 ? { pLen: 3, eLen: 3, color: '#ffcf5a', accent: '#fff3c4', win: true }
                   :            { pLen: 4, eLen: 2, color: '#5ce08a', accent: '#d4ffdc', win: true };
         if (d.step === 0) {
-            const f = fruitAhead(4);
+            // 对撞起点挪到 y=8（提示卡只盖 y≥12，撞头与撞后前进全程都看得见）
+            const origin = { x: 6, y: 8 };
+            const f = !g.maze.isWall(origin.x + 4, origin.y) ? { x: origin.x + 4, y: origin.y, kind: 0, born: g.elapsed } : null;
             if (f) {
                 g.debugSetLength(p, cfg.pLen);
+                g.player.cells = Array.from({ length: cfg.pLen }, (_, i) => ({ x: origin.x - i, y: origin.y }));
+                g.player.dir = { x: 1, y: 0 }; g.player.desiredDir = { x: 1, y: 0 };
+                g.syncTrail(g.player);
+                g.fruits = [];
                 const e = helpDemoNpc(g, f, { x: -1, y: 0 }, cfg.eLen, cfg.color, cfg.accent);
+                e.cells = Array.from({ length: cfg.eLen }, (_, i) => ({ x: f.x + i, y: f.y }));
+                e.trail = e.cells.map((c) => ({ x: c.x, y: c.y }));
+                e.trail.push({ x: f.x + cfg.eLen, y: f.y });
                 e.aiStates = 0; d.e = e; d.step = 1;
                 // 演示速度统一放慢约 35%，让对撞与撞后继续前进看得更清楚（不改游戏真规则）
                 d.spd = speedForLength(cfg.pLen) * TUNING.playerSpeedBonus * 0.65;
@@ -6272,8 +6281,8 @@ function helpDemoStep(app, dt) {
                 if (nd && g.maze.canStep(h.x, h.y, nd.x, nd.y)) { c.dir = nd; c.desiredDir = nd; }
                 g.advance(c, dt, spd);
             };
-            // 撞黄/绿龙：玩家先沿 y=8 冲到 x=12，再沿真道路下拐继续跑，全程不停
-            if (p.alive) drive(p, [[12, 8], [12, 16]], 'pRoute', d.spd);
+            // 撞黄/绿龙：玩家先沿 y=8 冲到 x=12，再沿真道路下拐到 y=10 长通道一路向左跑，全程不停且始终在提示卡上方
+            if (p.alive) drive(p, [[12, 8], [10, 10], [0, 10]], 'pRoute', d.spd);
             // 撞红龙：红龙先沿真道路下拐到 y=10 长通道，再一路向左跑到底
             if (d.e && d.e.alive) drive(d.e, [[3, 10], [0, 10]], 'eRoute', d.eSpd);
             g.updateCorpses(dt);
