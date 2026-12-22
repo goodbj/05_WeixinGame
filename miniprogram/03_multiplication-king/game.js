@@ -106,12 +106,19 @@
     shakeTime: 0, shakeMag: 0, flashColor: null, flashTime: 0,
     particles: [], comboText: '', comboTime: 0, msg: '', msgTime: 0,
     playerShoot: 0, npcShoot: 0, playerDown: false, npcDown: false,
-    playerRecoil: 0, npcRecoil: 0
+    playerRecoil: 0, npcRecoil: 0,
+    score: 0, kills: 0,
+    renderErr: '', renderErrTime: 0, renderErrLogged: false
   };
   var stars = [];
   for (var si = 0; si < 160; si++) stars.push({ x: Math.random() * SW, y: Math.random() * 440, r: Math.random() * 1.6 + 0.7, ph: Math.random() * Math.PI * 2, sp: 0.9 + Math.random() * 2.2 });
 
   function randInt(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+  // 时间戳：浏览器/模拟器有 performance.now（高精度），微信真机小游戏只有 Date.now，双端兼容
+  // ★ 别裸调 performance.now()——真机上它是 undefined，直接抛 ReferenceError 会打断整帧渲染
+  var nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+    ? function () { return performance.now(); }
+    : function () { return Date.now(); };
   function shuffle(arr) { for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp; } return arr; }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function hexA(hex, a) {
@@ -201,10 +208,11 @@
         spawnParticles(1130, 610, 30, ['#ffd76a', '#ffe9a0', '#ffb347', '#fff3c0']);
         shake(5, 0.12); flash('rgba(255,255,255,0.25)');
         state.combo++;
+        state.score += 10 + Math.min(state.combo - 1, 9) * 5; // 连击越高得分越猛
         state.npcHP = Math.max(0, state.npcHP - (20 + Math.min(state.combo - 1, 5) * 5));
         state.npcRecoil = 52; // NPC 中弹后退，再缓缓弹回
         if (state.combo >= 2) { state.comboText = state.combo + ' 连击！'; state.comboTime = 0.95; }
-        if (state.npcHP <= 0) state.npcDown = true; // 赏金猎人倒地
+        if (state.npcHP <= 0) { state.npcDown = true; state.kills++; } // 赏金猎人倒地
       }, 80);
       setTimeout(function () { if (state.npcHP <= 0) endDuel('npc'); else nextQuestion(); }, 780);
     } else {
@@ -255,6 +263,7 @@
   function startLevel(idx) {
     state.level = clamp(idx, 0, LEVELS.length - 1);
     state.playerHP = 100; state.npcHP = 100; state.combo = 0;
+    state.score = 0; state.kills = 0;
     state.phase = 'playing'; state.frozen = false; state.particles = [];
     state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
     state.shakeTime = 0; state.flashTime = 0;
@@ -413,10 +422,15 @@
     g.save();
     g.shadowColor = 'rgba(255,190,60,.55)'; g.shadowBlur = 10;
     g.fillStyle = 'rgba(74,42,18,0.95)'; g.strokeStyle = '#d9a441'; g.lineWidth = 3;
-    roundRect(530, 26, 220, 48, 18); g.fill(); g.stroke();
+    roundRect(520, 20, 240, 74, 18); g.fill(); g.stroke();
     g.restore();
     g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 24px sans-serif';
-    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 57);
+    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 52);
+    // 关卡副标题（网页版 lvSub）：乘数范围 · 方块数 · 限时
+    g.fillStyle = 'rgba(255,225,170,.88)'; g.font = '15px sans-serif';
+    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 个方块 · ' + L.time.toFixed(1) + ' 秒', 640, 82);
+    // 计分板：得分 + 击败数（右上角，NPC 血条下方空白处）
+    drawScore(1194, 100);
     // 题目：徽章下方单独一行，暖色柔光 + 深色描边 + 亮白字，任何背景下都清晰不糊
     g.save();
     g.shadowColor = 'rgba(255,180,60,.6)'; g.shadowBlur = 10;
@@ -480,7 +494,10 @@
     grad.addColorStop(0, c1); grad.addColorStop(0.48, c2); grad.addColorStop(1, c3);
     g.fillStyle = grad; g.fillRect(x + 2, y + 26, Math.max(0, (w - 4) * hp / 100), bh - 4);
     // 流动高光：随全局时间从条左扫到右，只有填充区域能看到
-    var sweep = ((performance.now() / 3200) % 1) * (w + 160) - 80;
+    // ★ 微信真机运行时没有全局 performance 对象（小程序只有 wx.getPerformance()），
+    //   裸调 performance.now() 会抛 ReferenceError，把整个 render() 打断，
+    //   导致血条数字及其后所有 HUD 元素全部不绘制。双端守卫，Date.now() 兜底。
+    var sweep = ((nowMs() / 3200) % 1) * (w + 160) - 80;
     var sh = g.createLinearGradient(x + sweep - 60, 0, x + sweep + 60, 0);
     sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,.32)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = sh; g.fillRect(x + sweep - 60, y + 26, 120, bh - 4);
@@ -493,6 +510,22 @@
     g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.9)';
     if (typeof g.strokeText === 'function') { try { g.strokeText(String(Math.round(hp)), x + w / 2, y + 47); } catch (e) {} }
     g.fillStyle = '#fff'; g.fillText(String(Math.round(hp)), x + w / 2, y + 47);
+    g.textAlign = 'left';
+  }
+  function drawScore(cx, cy) {
+    var g = ctx;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 5;
+    g.textAlign = 'right';
+    // 得分 / 击败 两栏，右对齐贴在 NPC 血条下方空白处
+    g.fillStyle = '#ffdf9e'; g.font = 'bold 15px sans-serif';
+    g.fillText('得分', cx, cy);
+    g.fillText('击败', cx - 84, cy);
+    g.fillStyle = '#ffd76a'; g.font = 'bold 30px sans-serif';
+    g.fillText(String(state.score), cx, cy + 30);
+    g.fillStyle = '#ff9a6a'; g.font = 'bold 30px sans-serif';
+    g.fillText(String(state.kills), cx - 84, cy + 30);
+    g.restore();
     g.textAlign = 'left';
   }
   function roundRect(x, y, w, h, r) {
@@ -562,6 +595,14 @@
       ctx.textAlign = 'left';
     }
     if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
+    // 渲染异常提示条：把静默故障变成看得见的红条，真机截图一眼能发现
+    if (state.renderErrTime > 0) {
+      ctx.globalAlpha = clamp(state.renderErrTime, 0, 1);
+      ctx.fillStyle = 'rgba(120,10,10,.92)'; ctx.fillRect(0, SH - 54, SW, 54);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('渲染异常: ' + state.renderErr, 640, SH - 20);
+      ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+    }
     ctx.restore();
   }
 
@@ -578,6 +619,7 @@
         if (state.timeLeft <= 0) { state.timeLeft = 0; onTimeout(); }
       }
       if (state.shakeTime > 0) state.shakeTime -= dt;
+      if (state.renderErrTime > 0) state.renderErrTime -= dt;
       if (state.comboTime > 0) state.comboTime -= dt;
       if (state.msgTime > 0) state.msgTime -= dt;
       if (state.playerShoot > 0) state.playerShoot -= dt;
@@ -586,7 +628,16 @@
       if (state.npcRecoil > 0) { state.npcRecoil *= Math.pow(0.002, dt); if (state.npcRecoil < 0.5) state.npcRecoil = 0; }
       render(t, dt);
     } catch (e) {
-      // 渲染异常不能打断主循环；静默吞掉，保证游戏继续跑
+      // 渲染异常不能打断主循环，但绝不能静默吞掉——静默会让整帧后半段（血条数字/题目/菜单）
+      // 悄无声息地不绘制，真机上表现为"元素凭空消失"，极难排查。
+      // 这里记录并在画面上显示，同时打一条 console.error，真机日志可查。
+      var msg = (e && e.message) ? e.message : String(e);
+      state.renderErr = msg;
+      state.renderErrTime = 3;
+      if (!state.renderErrLogged) {
+        state.renderErrLogged = true;
+        try { console.error('[乘法格斗王] 渲染异常: ' + msg + '\n' + ((e && e.stack) ? e.stack : '')); } catch (e2) {}
+      }
     }
     requestAnimationFrame(frame);
   }
