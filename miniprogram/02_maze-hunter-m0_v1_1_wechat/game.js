@@ -6321,29 +6321,24 @@ function drawHelpPage(ctx, app) {
         ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
         ['Out of lives? Head lives revive you', 'Head-only, fastest — grab stars to comeback']
     ];
-    // 帮助提示卡片：挪到地图中间偏下（不是压在操作栏上），带「帮助提示」主题标题 + 放大的字号，
+    // 帮助提示卡片：挪到地图中间偏下，带「帮助提示」主题标题 + 放大的字号 + 底部大关闭按钮，
     // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。
     const ls = lines[p];
-    const cardW = W - 32, cardH = 92, cardX = 16, cardY = 368;
+    const cardW = W - 32, cardH = 118, cardX = 16, cardY = 344;
     const big = LANG === 'zh' ? 14 : 12, sm = LANG === 'zh' ? 12 : 11;
     ctx.save();
     uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
-    ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 26, cardW - 28, 1);
-    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', cardX + 16, cardY + 16, 14, '#ffe27a', 'left', '800');
-    // 关闭按钮 ✕：放在『帮助提示』卡片最右侧，与 HELP_CLOSE 命中区同一坐标
+    ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 29, cardW - 28, 1);
+    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, ls[0], W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
+    text(ctx, ls[1], W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
+    // 下方大关闭按钮（与 HELP_CLOSE 命中区同一坐标）
     const hc = HELP_CLOSE;
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,90,110,0.92)';
-    ctx.beginPath(); ctx.arc(hc.x, hc.y, hc.r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(hc.x - 5, hc.y - 5); ctx.lineTo(hc.x + 5, hc.y + 5);
-    ctx.moveTo(hc.x + 5, hc.y - 5); ctx.lineTo(hc.x - 5, hc.y + 5);
-    ctx.stroke(); ctx.restore();
-    text(ctx, ls[0], W / 2, cardY + 39, big, '#dff2ff', 'center', '700');
-    text(ctx, ls[1], W / 2, cardY + 60, sm, '#a8e8ff', 'center', '600');
-    text(ctx, LANG === 'zh' ? '点右翻页 · 点 ✕ 关闭' : 'Tap right = next · Tap ✕ to close',
-        W / 2, cardY + 79, 10, '#7fe8dc', 'center', '600');
+    ctx.fillStyle = 'rgba(255,90,110,0.94)';
+    roundedRect(ctx, hc.x - hc.w / 2, hc.y - hc.h / 2, hc.w, hc.h, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    roundedRect(ctx, hc.x - hc.w / 2 + 0.5, hc.y - hc.h / 2 + 0.5, hc.w - 1, hc.h - 1, 12); ctx.stroke();
+    text(ctx, LANG === 'zh' ? '✕  关闭' : '✕  CLOSE', hc.x, hc.y, 14, '#fff', 'center', '800');
     ctx.restore();
 }
 function drawHud(ctx, app) {
@@ -6494,7 +6489,7 @@ function drawTouchControls(ctx, app) {
 const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };
 const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };
     const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }; // 帮助按钮：语言按钮右侧、命数卡左侧
-    const HELP_CLOSE = { x: 286, y: 384, r: 12 }; // 帮助页关闭按钮：『帮助提示』卡片最右侧 ✕
+    const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 }; // 帮助页关闭按钮：帮助提示卡下方大按钮（中心坐标）
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
@@ -7011,7 +7006,7 @@ function boot() {
     /** 统一点击分发：语言按钮 → 结算页按钮 → 中央按钮 → 开火。 */
     const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4;
     const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
-    const nearHelpClose = (x, y) => Math.hypot(x - HELP_CLOSE.x, y - HELP_CLOSE.y) <= HELP_CLOSE.r + 4;
+    const nearHelpClose = (x, y) => Math.abs(x - HELP_CLOSE.x) <= HELP_CLOSE.w / 2 + 4 && Math.abs(y - HELP_CLOSE.y) <= HELP_CLOSE.h / 2 + 4;
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };
     const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4;
