@@ -1023,9 +1023,12 @@ function uiSkull(ctx, cx, cy, s, color) {
     const pauseOld = 'const PAUSE_BUTTON = {\n    x: 176, // 从 190 左移：开火热区（圆心256半径32）左缘 224，本按钮热区（半径30）右缘 206，留 18px 缝，点开火绝不误触\n    y: HUD_TOP + MAP_ROWS * CELL + 64,\n    r: 22,\n};';
     const langNew = 'const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };';
     const musicNew = 'const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };';
+    const helpNew = 'const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }; // 帮助按钮：语言按钮右侧、命数卡左侧';
     const pauseNewConst = 'const PAUSE_BUTTON = {\n    x: 122, // 顶栏下行：得分卡最左，开始/暂停紧随其后\n    y: 46,\n    r: 13,\n};';
     if (js.indexOf(langOld) < 0 || js.indexOf(musicOld) < 0) die('UI 改版：语言/音乐按钮常量锚点未找到');
     js = js.replace(langOld, langNew).replace(musicOld, musicNew);
+    // 帮助按钮常量：紧跟在 MUSIC_BUTTON 定义后插入（命中函数 nearHelpButton 在 4h-99 里加）
+    js = js.replace(musicNew, musicNew + '\r\n    ' + helpNew);
     // PAUSE_BUTTON 常量行尾可能是 CRLF，用正则替换
     const pauseConstRe = /const PAUSE_BUTTON = \{[\s\S]*?\n\};/;
     if (!pauseConstRe.test(js)) die('UI 改版：PAUSE_BUTTON 常量锚点未找到');
@@ -1079,6 +1082,10 @@ function uiSkull(ctx, cx, cy, s, color) {
     const lg = LANG_BUTTON;
     uiGlass(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 8, 0.72);
     text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 10, '#9fe8dc', 'center', '700');
+    // 帮助按钮（?）：点开图形动画规则页
+    const hp = HELP_BUTTON;
+    uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, 8, 0.72);
+    text(ctx, '?', hp.x, hp.y, 13, '#ffd75e', 'center', '800');
     // 得分主卡：最左 x8..104（宽96），曾得过 20000 五位数——数字按位数自适应字号，绝不溢出
     uiGlass(ctx, 8, 35, 96, 22, 10, 0.66);
     ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
@@ -2236,6 +2243,128 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     js = js.replace(bulletTailAnchor, bulletTailNew).replace(bulletTailAnchor.replace(/\r\n/g, '\n'), bulletTailNew.replace(/\r\n/g, '\n'));
 }
 
+// 4c8. 帮助页（老泡儿 2026-12-22）：语言按钮旁加 ? 按钮，点开图形动画规则页，教玩家怎么玩。
+{
+    // ① 命中函数 + 动画状态：插在 nearLangButton 定义后。
+    const nearAnchor = '    const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4;';
+    if (!js.includes(nearAnchor)) die('帮助页：nearLangButton 锚点未找到');
+    js = js.replace(nearAnchor, nearAnchor + `
+    const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
+    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;`);
+
+    // ② 点击分发：帮助页优先（开时点右半翻页、点左半关、点 ? 关），插在 handleTap 开头。
+    const tapStart = '    const handleTap = (x, y) => {\r\n        if (nearMusicButton(x, y)) {';
+    if (!js.includes(tapStart) && !js.includes(tapStart.replace(/\r\n/g, '\n'))) die('帮助页：handleTap 锚点未找到');
+    const tapHelp = '    const handleTap = (x, y) => {\r\n' +
+        '        if (app.helpOpen) { // 帮助页：点右半翻页、左半关闭、? 按钮关闭\r\n' +
+        '            if (nearHelpButton(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; return true; }\r\n' +
+        '            app.helpPage = (app.helpPage + 1) % 6; app.helpAnim = 0; return true;\r\n' +
+        '        }\r\n' +
+        '        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; return true; }\r\n' +
+        '        if (nearMusicButton(x, y)) {';
+    js = js.replace(tapStart, tapHelp).replace(tapStart.replace(/\r\n/g, '\n'), tapHelp.replace(/\r\n/g, '\n'));
+
+    // ③ 动画计时：在主循环 loop 里每帧推进 helpAnim（用于示意动画），插在 render(ctx, app) 前。
+    const renderAnchor = '        render(ctx, app);\r\n        surface.requestFrame(loop);';
+    if (!js.includes(renderAnchor) && !js.includes(renderAnchor.replace(/\r\n/g, '\n'))) die('帮助页：主循环 render 锚点未找到');
+    const loopNew = '        if (app.helpOpen) app.helpAnim += dt;\r\n' + renderAnchor;
+    js = js.replace(renderAnchor, loopNew).replace(renderAnchor.replace(/\r\n/g, '\n'), loopNew.replace(/\r\n/g, '\n'));
+
+    // ④ 绘制：在 render() 末尾 drawOverlay 之后画帮助页（最上层）。
+    const overlayAnchor = '    drawOverlay(ctx, app);\r\n    void hud;\r\n}';
+    if (!js.includes(overlayAnchor) && !js.includes(overlayAnchor.replace(/\r\n/g, '\n'))) die('帮助页：drawOverlay 锚点未找到');
+    const overlayNew = '    drawOverlay(ctx, app);\r\n    if (app.helpOpen) drawHelpPage(ctx, app);\r\n    void hud;\r\n}';
+    js = js.replace(overlayAnchor, overlayNew).replace(overlayAnchor.replace(/\r\n/g, '\n'), overlayNew.replace(/\r\n/g, '\n'));
+
+    // ⑤ drawHelpPage 函数：注入到 drawHud 定义之前（全局作用域）。
+    const drawHudAnchor = 'function drawHud(ctx, app) {';
+    if (!js.includes(drawHudAnchor)) die('帮助页：drawHud 定义锚点未找到');
+    const helpFn = `function drawHelpPage(ctx, app) {
+    const W = VIEW_W, H = VIEW_H, a = app.helpAnim || 0, p = app.helpPage || 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(3,10,22,0.90)'; ctx.fillRect(0, 0, W, H);
+    const cx = W / 2, top = 70, cw = 284, ch = 470;
+    // uiGlass 收的是左上角坐标（不是中心点），这里换算，别让卡片跑到右下角。
+    uiGlass(ctx, cx - cw / 2, top, cw, ch, 16, 0.96);
+    // 标题
+    text(ctx, LANG === 'zh' ? '怎么玩 · 规则说明' : 'How to Play', cx, top + 26, 18, '#eaf6ff', 'center', '800');
+    text(ctx, (p + 1) + ' / 6', cx, top + 48, 12, '#7fe8dc', 'center', '700');
+    const cy = top + 160; // 动画区中心
+    const pulse = (Math.sin(a * 5) + 1) / 2;
+    // 通用小蛇：从 (x,y) 起画 n 节，朝 dir
+    const snake = (x, y, n, dir, color, headOnly) => {
+        const cell = 22;
+        for (let i = headOnly ? 0 : n - 1; i >= 0; i--) {
+            const px = x + dir.x * (n - 1 - i) * cell, py = y + dir.y * (n - 1 - i) * cell;
+            ctx.fillStyle = color; ctx.globalAlpha = i === 0 ? 1 : 0.75;
+            ctx.beginPath(); ctx.arc(px, py, cell * 0.42, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    };
+    // 文字行
+    const lines = LANG === 'zh' ? [
+        ['用方向键 / WASD / 左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
+        ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
+        ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
+        ['把最后一节头打掉 = 爆头', '爆头得高分，每 3 次送一颗头命'],
+        ['两条龙头迎面撞：长的赢', '一样长也算你赢，短的当场出局'],
+        ['命用完还有头命，复活只剩头', '头跑得最快，抓机会吃星翻盘']
+    ] : [
+        ['Arrows / WASD / left stick to turn', 'No instant reverse. Turn in 4 directions'],
+        ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
+        ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
+        ['Shoot off the last head = HEADSHOT', 'Big points; 3 headshots earn a head life'],
+        ['Head-on crash: the longer snake wins', 'Tie goes to you; the shorter one dies'],
+        ['Out of lives? Head lives revive you', 'Head-only, fastest — grab stars to comeback']
+    ];
+    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '爆头', '对撞', '生命'] : ['MOVE','GROW','FIRE','HEADSHOT','CRASH','LIVES'];
+    // 动画示意
+    ctx.save();
+    if (p === 0) { // 移动：小蛇沿箭头走
+        const off = (a * 40) % 44;
+        snake(cx - 50 + off, cy, 4, {x:1,y:0}, '#cfe9ff');
+        ctx.strokeStyle = '#7fe8dc'; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.moveTo(cx - 60, cy + 34); ctx.lineTo(cx + 70, cy + 34); ctx.stroke();
+        ctx.fillStyle = '#7fe8dc'; ctx.beginPath(); ctx.moveTo(cx + 78, cy + 34); ctx.lineTo(cx + 68, cy + 28); ctx.lineTo(cx + 68, cy + 40); ctx.fill();
+    } else if (p === 1) { // 吃果：星星 + 蛇变长
+        ctx.fillStyle = '#ffdf66'; ctx.beginPath();
+        for (let i = 0; i < 5; i++) { const ang = -Math.PI/2 + i*Math.PI*2/5, rr = i%2?7:16; const sx=cx+58+Math.cos(ang)*rr, sy=cy+Math.sin(ang)*rr; i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy); }
+        ctx.closePath(); ctx.fill();
+        snake(cx - 70, cy, 3 + Math.floor(pulse*2), {x:1,y:0}, '#cfe9ff');
+    } else if (p === 2) { // 开火：子弹从左飞向右打尾巴
+        snake(cx - 20, cy, 5, {x:1,y:0}, '#ff8a9c');
+        const bx = cx - 100 + (a * 90) % 150;
+        ctx.fillStyle = '#8ff0ff'; ctx.beginPath(); ctx.arc(bx, cy, 5, 0, Math.PI*2); ctx.fill();
+    } else if (p === 3) { // 爆头：子弹打头 + 分数飘
+        snake(cx + 10, cy, 4, {x:1,y:0}, '#ff8a9c', true);
+        const bx = cx - 90 + (a * 110) % 120;
+        ctx.fillStyle = '#8ff0ff'; ctx.beginPath(); ctx.arc(bx, cy, 5, 0, Math.PI*2); ctx.fill();
+        text(ctx, '+500!', cx + 40, cy - 30 - pulse*10, 18, '#ffe27a', 'center', '800');
+    } else if (p === 4) { // 对撞：两蛇碰头，长的赢
+        snake(cx - 30, cy, 6, {x:1,y:0}, '#cfe9ff');
+        snake(cx + 30, cy, 3, {x:-1,y:0}, '#ff8a9c');
+        ctx.fillStyle = '#fff'; ctx.globalAlpha = pulse;
+        ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1;
+    } else { // 生命：心 + 头命
+        ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.arc(cx - 30, cy, 14, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ffd75e'; ctx.beginPath(); ctx.arc(cx + 30, cy, 14, 0, Math.PI*2); ctx.fill();
+        text(ctx, LANG === 'zh' ? '命' : 'LIFE', cx - 30, cy, 12, '#fff', 'center', '800');
+        text(ctx, LANG === 'zh' ? '头' : 'HEAD', cx + 30, cy, 12, '#3a0710', 'center', '800');
+    }
+    ctx.restore();
+    // 标题 + 两行说明
+    text(ctx, titles[p], cx, top + 88, 22, '#ffd75e', 'center', '800');
+    const ls = lines[p];
+    text(ctx, ls[0], cx, top + ch - 100, 12, '#dff2ff', 'center', '700');
+    text(ctx, ls[1], cx, top + ch - 76, 11, '#9fc8dd', 'center', '600');
+    // 底部：点右翻页 / 点左关闭
+    text(ctx, LANG === 'zh' ? '点右侧翻页 · 点 ? 或左侧关闭' : 'Tap right = next · Tap ? or left = close', cx, top + ch - 34, 10, '#7fe8dc', 'center', '600');
+    ctx.restore();
+}
+`;
+    js = js.replace(drawHudAnchor, helpFn + drawHudAnchor);
+}
+
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
 {
     const probeAnchor = 'globalThis.__mazeTest = {';
@@ -2243,6 +2372,9 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (probeIdx < 0) die('__mazeTest 导出锚点未找到（4c2）');
     const lineEnd = js.indexOf('\n', probeIdx);
     js = js.slice(0, lineEnd) + '\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;' + js.slice(lineEnd);
+    // 帮助页探针：供冒烟测试逐页渲染不崩
+    const probe2 = 'globalThis.__mazeTest.drawHelpPage = drawHelpPage;';
+    js = js.replace('globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;', 'globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\n' + probe2);
 }
 
 // ============================================================

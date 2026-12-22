@@ -6059,6 +6059,88 @@ function uiSkull(ctx, cx, cy, s, color) {
     ctx.fillRect(cx + s * 0.2, cy + s * 0.33, s * 0.1, s * 0.1);
     ctx.restore();
 }
+function drawHelpPage(ctx, app) {
+    const W = VIEW_W, H = VIEW_H, a = app.helpAnim || 0, p = app.helpPage || 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(3,10,22,0.90)'; ctx.fillRect(0, 0, W, H);
+    const cx = W / 2, top = 70, cw = 284, ch = 470;
+    // uiGlass 收的是左上角坐标（不是中心点），这里换算，别让卡片跑到右下角。
+    uiGlass(ctx, cx - cw / 2, top, cw, ch, 16, 0.96);
+    // 标题
+    text(ctx, LANG === 'zh' ? '怎么玩 · 规则说明' : 'How to Play', cx, top + 26, 18, '#eaf6ff', 'center', '800');
+    text(ctx, (p + 1) + ' / 6', cx, top + 48, 12, '#7fe8dc', 'center', '700');
+    const cy = top + 160; // 动画区中心
+    const pulse = (Math.sin(a * 5) + 1) / 2;
+    // 通用小蛇：从 (x,y) 起画 n 节，朝 dir
+    const snake = (x, y, n, dir, color, headOnly) => {
+        const cell = 22;
+        for (let i = headOnly ? 0 : n - 1; i >= 0; i--) {
+            const px = x + dir.x * (n - 1 - i) * cell, py = y + dir.y * (n - 1 - i) * cell;
+            ctx.fillStyle = color; ctx.globalAlpha = i === 0 ? 1 : 0.75;
+            ctx.beginPath(); ctx.arc(px, py, cell * 0.42, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    };
+    // 文字行
+    const lines = LANG === 'zh' ? [
+        ['用方向键 / WASD / 左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
+        ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
+        ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
+        ['把最后一节头打掉 = 爆头', '爆头得高分，每 3 次送一颗头命'],
+        ['两条龙头迎面撞：长的赢', '一样长也算你赢，短的当场出局'],
+        ['命用完还有头命，复活只剩头', '头跑得最快，抓机会吃星翻盘']
+    ] : [
+        ['Arrows / WASD / left stick to turn', 'No instant reverse. Turn in 4 directions'],
+        ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
+        ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
+        ['Shoot off the last head = HEADSHOT', 'Big points; 3 headshots earn a head life'],
+        ['Head-on crash: the longer snake wins', 'Tie goes to you; the shorter one dies'],
+        ['Out of lives? Head lives revive you', 'Head-only, fastest — grab stars to comeback']
+    ];
+    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '爆头', '对撞', '生命'] : ['MOVE','GROW','FIRE','HEADSHOT','CRASH','LIVES'];
+    // 动画示意
+    ctx.save();
+    if (p === 0) { // 移动：小蛇沿箭头走
+        const off = (a * 40) % 44;
+        snake(cx - 50 + off, cy, 4, {x:1,y:0}, '#cfe9ff');
+        ctx.strokeStyle = '#7fe8dc'; ctx.lineWidth = 2; ctx.beginPath();
+        ctx.moveTo(cx - 60, cy + 34); ctx.lineTo(cx + 70, cy + 34); ctx.stroke();
+        ctx.fillStyle = '#7fe8dc'; ctx.beginPath(); ctx.moveTo(cx + 78, cy + 34); ctx.lineTo(cx + 68, cy + 28); ctx.lineTo(cx + 68, cy + 40); ctx.fill();
+    } else if (p === 1) { // 吃果：星星 + 蛇变长
+        ctx.fillStyle = '#ffdf66'; ctx.beginPath();
+        for (let i = 0; i < 5; i++) { const ang = -Math.PI/2 + i*Math.PI*2/5, rr = i%2?7:16; const sx=cx+58+Math.cos(ang)*rr, sy=cy+Math.sin(ang)*rr; i?ctx.lineTo(sx,sy):ctx.moveTo(sx,sy); }
+        ctx.closePath(); ctx.fill();
+        snake(cx - 70, cy, 3 + Math.floor(pulse*2), {x:1,y:0}, '#cfe9ff');
+    } else if (p === 2) { // 开火：子弹从左飞向右打尾巴
+        snake(cx - 20, cy, 5, {x:1,y:0}, '#ff8a9c');
+        const bx = cx - 100 + (a * 90) % 150;
+        ctx.fillStyle = '#8ff0ff'; ctx.beginPath(); ctx.arc(bx, cy, 5, 0, Math.PI*2); ctx.fill();
+    } else if (p === 3) { // 爆头：子弹打头 + 分数飘
+        snake(cx + 10, cy, 4, {x:1,y:0}, '#ff8a9c', true);
+        const bx = cx - 90 + (a * 110) % 120;
+        ctx.fillStyle = '#8ff0ff'; ctx.beginPath(); ctx.arc(bx, cy, 5, 0, Math.PI*2); ctx.fill();
+        text(ctx, '+500!', cx + 40, cy - 30 - pulse*10, 18, '#ffe27a', 'center', '800');
+    } else if (p === 4) { // 对撞：两蛇碰头，长的赢
+        snake(cx - 30, cy, 6, {x:1,y:0}, '#cfe9ff');
+        snake(cx + 30, cy, 3, {x:-1,y:0}, '#ff8a9c');
+        ctx.fillStyle = '#fff'; ctx.globalAlpha = pulse;
+        ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1;
+    } else { // 生命：心 + 头命
+        ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.arc(cx - 30, cy, 14, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ffd75e'; ctx.beginPath(); ctx.arc(cx + 30, cy, 14, 0, Math.PI*2); ctx.fill();
+        text(ctx, LANG === 'zh' ? '命' : 'LIFE', cx - 30, cy, 12, '#fff', 'center', '800');
+        text(ctx, LANG === 'zh' ? '头' : 'HEAD', cx + 30, cy, 12, '#3a0710', 'center', '800');
+    }
+    ctx.restore();
+    // 标题 + 两行说明
+    text(ctx, titles[p], cx, top + 88, 22, '#ffd75e', 'center', '800');
+    const ls = lines[p];
+    text(ctx, ls[0], cx, top + ch - 100, 12, '#dff2ff', 'center', '700');
+    text(ctx, ls[1], cx, top + ch - 76, 11, '#9fc8dd', 'center', '600');
+    // 底部：点右翻页 / 点左关闭
+    text(ctx, LANG === 'zh' ? '点右侧翻页 · 点 ? 或左侧关闭' : 'Tap right = next · Tap ? or left = close', cx, top + ch - 34, 10, '#7fe8dc', 'center', '600');
+    ctx.restore();
+}
 function drawHud(ctx, app) {
     const { game, hud } = app;
     const g = ctx.createLinearGradient(0, 0, VIEW_W, HUD_TOP);
@@ -6099,6 +6181,10 @@ function drawHud(ctx, app) {
     const lg = LANG_BUTTON;
     uiGlass(ctx, lg.x - lg.w / 2, lg.y - lg.h / 2, lg.w, lg.h, 8, 0.72);
     text(ctx, LANG === 'zh' ? 'EN' : '中', lg.x, lg.y, 10, '#9fe8dc', 'center', '700');
+    // 帮助按钮（?）：点开图形动画规则页
+    const hp = HELP_BUTTON;
+    uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, 8, 0.72);
+    text(ctx, '?', hp.x, hp.y, 13, '#ffd75e', 'center', '800');
     // 得分主卡：最左 x8..104（宽96），曾得过 20000 五位数——数字按位数自适应字号，绝不溢出
     uiGlass(ctx, 8, 35, 96, 22, 10, 0.66);
     ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
@@ -6202,6 +6288,7 @@ function drawTouchControls(ctx, app) {
 }
 const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };
 const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };
+    const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }; // 帮助按钮：语言按钮右侧、命数卡左侧
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
@@ -6372,6 +6459,7 @@ function render(ctx, app, options = {}) {
     if (app.paused && game.phase === 'playing')
         drawPauseOverlay(ctx, app.started);
     drawOverlay(ctx, app);
+    if (app.helpOpen) drawHelpPage(ctx, app);
     void hud;
 }
 function drawPauseOverlay(ctx, started) {
@@ -6716,12 +6804,19 @@ function boot() {
     });
     /** 统一点击分发：语言按钮 → 结算页按钮 → 中央按钮 → 开火。 */
     const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 4 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 4;
+    const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
+    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 4 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 4;
     // 结算页按钮命中区（与 drawOverlay 对齐）
     const overlayCy = HUD_TOP + MAP_ROWS * CELL / 2;
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
     const handleTap = (x, y) => {
+        if (app.helpOpen) { // 帮助页：点右半翻页、左半关闭、? 按钮关闭
+            if (nearHelpButton(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; return true; }
+            app.helpPage = (app.helpPage + 1) % 6; app.helpAnim = 0; return true;
+        }
+        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; return true; }
         if (nearMusicButton(x, y)) {
             MUSIC_ON = !MUSIC_ON;
             saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');
@@ -6896,6 +6991,7 @@ function boot() {
             }
             hud.best = best;
         }
+        if (app.helpOpen) app.helpAnim += dt;
         render(ctx, app);
         surface.requestFrame(loop);
     };
@@ -6915,6 +7011,7 @@ if (isBrowser || isWechat)
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
 globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };
 globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;
+globalThis.__mazeTest.drawHelpPage = drawHelpPage;
 
 })();
 
