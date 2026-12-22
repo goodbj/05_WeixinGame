@@ -646,8 +646,10 @@ ok('连发节流：两颗子弹至少隔 0.5 秒，点太快不叠一起', () =>
     // update 内 dt 被钳在 0.05（防后台跳帧），要 11 步 ×0.05 = 0.55 秒才走完 0.5 冷却
     for (let i = 0; i < 10; i++) game.update(0.05);
     assert(game.shootCooldown === 0, '累计 0.55 秒后冷却应归零');
+    // 此时第一颗子弹可能已撞墙/飞出界被回收，只验「冷却归零后能再发」：发后场上应 +1
+    const before = game.bullets.length;
     game.shoot();
-    assert(game.bullets.length === 2, '冷却结束后第二发应成功');
+    assert(game.bullets.length === before + 1, '冷却结束后应能再发一颗');
 });
 
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
