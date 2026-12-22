@@ -6069,8 +6069,9 @@ function helpDemoCreate(page) {
     TUNING.baseSpeed = 2.6; TUNING.speedStep = 0.12;
     TUNING.enemyFireMin = 999; TUNING.enemyFireMax = 999;
     TUNING.chaseChance = 0; TUNING.tailChaseInterval = 999;
-    const template = generateMaze(HELP_DEMO_SEED);
-    const game = createGame(template, HELP_DEMO_SEED);
+    const demoSeed = page === 2 ? 6 : HELP_DEMO_SEED; // 第3页「打尾巴」用自带 y=10 x1..11 长直通道的 1-1 真地图，两条龙能边走边逐节打尾
+    const template = generateMaze(demoSeed);
+    const game = createGame(template, demoSeed);
     applyLevel(1, 1);
     for (const k of Object.keys(saved)) TUNING[k] = saved[k];
     // 演示局不靠游戏内刷果，逐页脚本精准投放真星果、真 NPC。
@@ -6137,25 +6138,56 @@ function helpDemoStep(app, dt) {
         g.update(dt);
         if (!d.ate) { const f = fruitAhead(3); if (f && !g.fruits.length) g.fruits.push(f); }
         d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 2) { // 开火：真龙张 O 嘴吐真子弹，打真 NPC 尾巴，真掉一节 + 真爆火花
+    } else if (p0 === 2) { // 打尾巴：两条龙都在真直通道里走，玩家一路吐弹把 NPC 从尾巴逐节削到爆头击杀
         if (d.step === 0) {
-            const f = fruitAhead(4);
-            if (f) {
-                const e = helpDemoNpc(g, f, { x: 0, y: 1 }, 5, '#ff5d73', '#ffd0d8');
-                e.aiStates = 0; // 演示 NPC 不参与 AI 决策（由脚本定场）
-                d.e = e; d.step = 1;
+            // seed 6 的 y=10 是 x1..11 全通的 1-1 真走廊；玩家 2 节从 x=1 向右，红龙 6 节从 x=11 向左。
+            p.cells = [{ x: 1, y: 10 }, { x: 0, y: 10 }];
+            p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
+            g.syncTrail(p);
+            const e = helpDemoNpc(g, { x: 11, y: 10 }, { x: -1, y: 0 }, 6, '#ff5d73', '#ffd0d8');
+            e.aiStates = 0; d.e = e; d.eStartLen = 6; d.step = 1;
+        } else if (d.step === 1) {
+            // 玩家真诚推进（慢速直行、始终朝右吐弹），但不调 g.update 的 AI/头头判定，
+            // 让红龙在右半段慢步巡逻、持续被真子弹逐节削尾，一路打到 1 节头再爆头击杀。
+            g.elapsed += dt;
+            g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
+            g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
+            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
+            const eh = d.e && d.e.cells[0];
+            if (d.e && d.e.alive) {
+                // 红龙始终在动：x<=8 掉头往右，x>=11 掉头往左；只剩头时朝右给玩家子弹追尾爆头。
+                if (d.e.cells.length <= 1 && eh.x >= 9 && d.e.dir.x < 0) {
+                    d.e.dir = { x: 1, y: 0 }; d.e.desiredDir = { x: 1, y: 0 };
+                } else if (eh.x <= 8 && d.e.dir.x < 0) {
+                    d.e.dir = { x: 1, y: 0 }; d.e.desiredDir = { x: 1, y: 0 };
+                } else if (eh.x >= 11 && d.e.dir.x > 0) {
+                    d.e.dir = { x: -1, y: 0 }; d.e.desiredDir = { x: -1, y: 0 };
+                }
+                g.advance(d.e, dt, speedForLength(d.e.cells.length) * 0.7);
             }
-        } else if (d.step === 1 && d.t > 0.5) {
-            g.shoot(); d.step = 2;
-        } else if (d.step === 2 && d.e && d.e.cells.length < 5) {
-            d.step = 3; d.hud.banner = t('hit', 'NPC'); d.hud.bannerTimer = 2;
+            if (!g.bullets.some((b) => b.owner === 'player')) g.shoot();
+            if (d.e && d.e.alive && d.e.cells.length < d.eStartLen) {
+                d.eStartLen = d.e.cells.length;
+                d.hud.banner = t('hit', 'NPC'); d.hud.bannerTimer = 1.6;
+            }
+            if (d.e && d.e.alive) { d.eCells = d.e.cells.slice(); d.eTrail = (d.e.trail || []).slice(); d.eDir = { x: d.e.dir.x, y: d.e.dir.y }; }
+            if (d.e && !d.e.alive && d.step === 1) {
+                d.step = 2; d.hud.kills = 1; d.hud.banner = t('killHead', 'NPC', TUNING.headShotScore); d.hud.bannerTimer = 3;
+                // 爆头击杀没有对撞尸体，补一具真尸体（同 makeCorpse 路径，dir 必须有）
+                g.corpses.push({ cells: d.eCells, trail: d.eTrail, dir: d.eDir, moveProgress: d.e.moveProgress || 0,
+                    color: d.e.color, accent: d.e.accent, age: 0, isEnemy: true });
+            }
+        } else {
+            // 玩家继续走、尸体渐隐完自动重播
+            if (!g.maze.isWall(p.cells[0].x + 1, p.cells[0].y)) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
+            g.updateCorpses(dt);
         }
-        g.player.desiredDir = { x: 0, y: 0 }; // 演示定场：龙停着开火，不靠 AI 乱跑
-        g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt);
+        g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
         g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
         g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
-        d.hud.banner = d.step >= 3 ? t('hit', 'NPC') : t('fire');
-        d.hud.bannerTimer = 2;
+        d.hud.bannerTimer = Math.max(0, (d.hud.bannerTimer || 0) - dt);
+        if (d.hud.bannerTimer === 0) d.hud.banner = '';
+        d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
     } else if (p0 === 3) { // 爆头：真白龙与真 1 节红龙迎面走起来，跑近了真吐弹打头，真 +50 浮字 + 真尸体灰化
         if (d.step === 0) {
             const f = fruitAhead(5);
@@ -6233,8 +6265,8 @@ function helpDemoStep(app, dt) {
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
     d.hud.time = g.elapsed; d.hud.speed = speedForLength(p.cells.length);
-    // 爆头/对撞三页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
-    if ((p0 === 3 || p0 === 4 || p0 === 5 || p0 === 6) && d.step >= 2 && !g.corpses.length && d.t > 3) {
+    // 打尾巴/爆头/对撞三页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
+    if ((p0 === 2 || p0 === 3 || p0 === 4 || p0 === 5 || p0 === 6) && d.step >= 2 && !g.corpses.length && d.t > 3) {
         const fresh = helpDemoCreate(p0); fresh.page = p0;
         app.helpDemo = fresh;
     }
