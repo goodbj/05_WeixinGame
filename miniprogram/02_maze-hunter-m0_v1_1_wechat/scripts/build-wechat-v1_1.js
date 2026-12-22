@@ -2515,7 +2515,8 @@ function helpDemoStep(app, dt) {
             if (p.alive) drive(p, [[12, 8], [10, 10], [0, 10]], 'pRoute', d.spd);
             // 撞红龙：红龙先沿真道路下拐到 y=10 长通道，再一路向左跑到底
             if (d.e && d.e.alive) drive(d.e, [[3, 10], [0, 10]], 'eRoute', d.eSpd);
-            g.updateCorpses(dt);
+            // 撞散粒子和尸体必须一起自然淡出，否则粒子冻在原地像「子弹一直没消失」
+            g.updateCorpses(dt); g.updateParticles(dt); g.updateFloatTexts(dt);
         }
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
