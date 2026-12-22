@@ -6363,12 +6363,19 @@ function drawHelpPage(ctx, app) {
         ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
         ['Out of lives? Head lives revive you', 'Head-only, fastest — grab stars to comeback']
     ];
+    // 帮助提示卡片：挪到地图中间偏下（不是压在操作栏上），带「帮助提示」主题标题 + 放大的字号，
+    // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。
     const ls = lines[p];
+    const cardW = W - 32, cardH = 92, cardX = 16, cardY = 368;
+    const big = LANG === 'zh' ? 14 : 12, sm = LANG === 'zh' ? 12 : 11;
     ctx.save();
-    ctx.fillStyle = 'rgba(4,12,24,0.88)'; ctx.fillRect(0, H - 46, W, 46);
-    text(ctx, ls[0], W / 2, H - 32, 11, '#dff2ff', 'center', '700');
-    text(ctx, ls[1] + '  ·  ' + (LANG === 'zh' ? '点右翻页 · 点 ✕ 关闭' : 'Tap right = next · Tap ✕ to close'),
-        W / 2, H - 12, 9, '#7fe8dc', 'center', '600');
+    uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
+    ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 26, cardW - 28, 1);
+    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, ls[0], W / 2, cardY + 39, big, '#dff2ff', 'center', '700');
+    text(ctx, ls[1], W / 2, cardY + 60, sm, '#a8e8ff', 'center', '600');
+    text(ctx, LANG === 'zh' ? '点右翻页 · 点 ✕ 关闭' : 'Tap right = next · Tap ✕ to close',
+        W / 2, cardY + 79, 10, '#7fe8dc', 'center', '600');
     ctx.restore();
 }
 function drawHud(ctx, app) {
