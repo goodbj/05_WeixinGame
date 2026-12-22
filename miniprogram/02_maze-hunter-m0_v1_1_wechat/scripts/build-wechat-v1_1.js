@@ -1092,6 +1092,10 @@ function uiSkull(ctx, cx, cy, s, color) {
     // 下行 y33..59：一排全 26px 高、全 8px 圆角的等距卡槽，间距统一 6px
     // [得分 8..112][▶ 118..144][♪ 150..176][EN 182..208][? 214..240][命 246..272][头 278..304]，左右各留 8px、卡间统一 6px
     const cardY = 33, cardH = 26, cardR = 8, gap = 6;
+    // 帮助页打开时顶栏下行整体失焦锁定（老泡儿 2026-12-23）：不用离屏 canvas 自拷贝，
+    // 真机 JSCore 100% 稳；ctx.filter 可用时真模糊+去色，不可用时靠微偏移重影+压暗磨砂罩做等效失焦。
+    const helpDim = !!app.helpOpen || !!app.helpDim;
+    const drawRow = () => {
     const pb = PAUSE_BUTTON;
     const over = game.phase !== 'playing' && game.phase !== 'victory_delay';
     const playState = over || !app.started || app.paused;
@@ -1131,6 +1135,28 @@ function uiSkull(ctx, cx, cy, s, color) {
     ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe9a8';
     ctx.fillText('x' + (app.bankedHeadLives || 0), headX + 13, cardY + 19); ctx.restore();
+    };
+    if (helpDim) {
+        // 失焦三连：微偏移重影（无 filter 时也能看出「糊」）+ 低亮灰化；有 filter 时叠真模糊
+        ctx.save();
+        if ('filter' in ctx) {
+            try { ctx.filter = 'blur(1.8px) saturate(0.35)'; } catch (e) {}
+        }
+        ctx.globalAlpha = 0.42;
+        drawRow();
+        ctx.translate(1, 0.6);
+        ctx.globalAlpha = 0.24;
+        drawRow();
+        ctx.restore();
+        ctx.save();
+        ctx.fillStyle = 'rgba(5,14,26,0.58)';
+        ctx.fillRect(0, cardY, VIEW_W, cardH);
+        ctx.strokeStyle = 'rgba(120,180,220,0.18)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, cardY + cardH + 0.5); ctx.lineTo(VIEW_W, cardY + cardH + 0.5); ctx.stroke();
+        ctx.restore();
+    } else {
+        drawRow();
+    }
 }`;
     js = replaceFunction(js, 'drawHud', hudNew);
 
@@ -2352,7 +2378,7 @@ function helpDemoCreate(page) {
     const demoApp = {
         game, hud, control: { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 },
         level: 1, round: 1, generating: false, paused: false, started: true, shake: 0,
-        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: 0,
+        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: 0, helpDim: true,
     };
     return demoApp;
 }
@@ -2614,7 +2640,7 @@ function drawDemoScene(ctx, d) {
     drawDemoScene(ctx, app.helpDemo);
     // 顶部轻提示条：标题 + 页码 + 操作说明（不遮 HUD 与地图主体）
     ctx.save();
-    ctx.fillStyle = 'rgba(4,12,24,0.88)'; ctx.fillRect(0, 0, W, 32);
+    ctx.fillStyle = 'rgba(4,12,24,0.98)'; ctx.fillRect(0, 0, W, 32);
     ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
     const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙']
                                  : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH'];

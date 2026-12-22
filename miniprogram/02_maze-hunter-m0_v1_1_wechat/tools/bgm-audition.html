@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>迷阵猎手 · 10 首 BGM 候选试听</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 0%,#102a4a 0%,#06101f 55%,#030812 100%);color:#eaf6ff;font:14px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;min-height:100vh;padding:24px 16px 60px}
+.wrap{max-width:1060px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+h1{margin:0;font-size:22px;color:#ffe27a;letter-spacing:1px}
+.sub{color:#8fc4e8;font-size:12px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{padding:7px 14px;border-radius:999px;background:rgba(49,226,200,.14);border:1px solid rgba(49,226,200,.45);color:#a3fff0;font-size:12px;font-weight:700}
+.pill b{color:#ffe27a;font-size:15px}
+button{font:inherit;cursor:pointer;border:none;outline:none}
+.stopall{background:rgba(255,94,122,.18);border:1px solid rgba(255,94,122,.55);color:#ffc2cd;border-radius:10px;padding:8px 14px;font-weight:700}
+.stopall:hover{background:rgba(255,94,122,.30)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px}
+.card{position:relative;background:linear-gradient(160deg,rgba(32,68,112,.72),rgba(8,22,44,.88));border:1px solid rgba(120,200,255,.25);border-radius:16px;padding:16px;transition:.18s;overflow:hidden}
+.card:hover{border-color:rgba(94,200,255,.6);transform:translateY(-2px)}
+.card.playing{border-color:#31e2c8;box-shadow:0 0 0 1px rgba(49,226,200,.35),0 12px 32px rgba(0,0,0,.4)}
+.card.picked{border-color:#ffd54d;box-shadow:0 0 0 1px rgba(255,213,77,.35)}
+.top{display:flex;align-items:flex-start;gap:12px}
+.num{width:42px;height:42px;flex:0 0 42px;border-radius:12px;display:grid;place-items:center;font-size:20px;font-weight:900;color:#06101f;background:linear-gradient(135deg,#ffe27a,#ff9f43)}
+.name{font-size:17px;font-weight:800;color:#eaf6ff}
+.en{font-size:11px;color:#8fc4e8;letter-spacing:.6px;text-transform:uppercase}
+.meta{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 8px}
+.tag{font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(94,200,255,.14);color:#a9d4f5;border:1px solid rgba(94,200,255,.2)}
+.tag.bpm{background:rgba(255,213,77,.14);color:#ffe27a;border-color:rgba(255,213,77,.28)}
+.desc{font-size:12px;color:#a9c9e4;min-height:36px}
+.beats{display:flex;gap:3px;height:22px;align-items:flex-end;margin:10px 0 12px}
+.beats i{flex:1;background:rgba(120,200,255,.2);border-radius:2px;height:20%;transition:height .06s,background .06s}
+.beats i.on{background:#31e2c8;height:100%}
+.card.playing .beats i.on{background:#ffe27a}
+.acts{display:flex;gap:8px}
+.play{flex:1;background:linear-gradient(135deg,#31e2c8,#0f8f7c);color:#041820;font-weight:800;border-radius:10px;padding:9px 12px}
+.card.playing .play{background:linear-gradient(135deg,#ff8a9e,#d63a5b);color:#fff}
+.pick{flex:0 0 auto;padding:9px 14px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(150,220,255,.28);color:#cbe6fa;font-weight:700}
+.card.picked .pick{background:linear-gradient(135deg,#ffd54d,#f5a623);color:#1a1200;border-color:transparent}
+footer{margin-top:22px;padding:16px 18px;border-radius:14px;background:rgba(9,26,50,.8);border:1px solid rgba(120,200,255,.22)}
+footer b{color:#ffe27a}
+#pickedList{color:#a3fff0;font-weight:700}
+.tip{font-size:12px;color:#8fc4e8;margin-top:6px}
+</style></head><body><div class="wrap">
+<header>
+  <div><h1>迷阵猎手 · 10 首节奏 BGM 候选</h1><div class="sub">程序化 WebAudio 实时合成 · 小体积零外链 · 微信真机 wx.createWebAudioContext 可播 · 点「试听」听，挑 5 首报编号给老泡儿</div></div>
+  <div class="bar"><span class="pill">已选 <b id="cnt">0</b> / 5</span><button class="stopall" id="stopall">■ 全部停止</button></div>
+</header>
+<div class="grid" id="grid"></div>
+<footer><div>已挑曲目：<span id="pickedList">还没挑，点卡片右侧「✓ 选定」</span></div><div class="tip">每首 8 小节 A/B 变奏无缝循环，BPM 112～150；选定后把编号发过来，咱直接接进 5 关（每关一首，真机不卡启动）。</div></footer>
+</div>
+<script>
+/* ============ 10 首节奏性 BGM 候选（纯 WebAudio 合成，零采样文件） ============ */
+const TRACKS = [
+ {id:1,name:'霓虹脉冲',en:'Neon Pulse',bpm:124,style:'电子舞曲',key:'A 小调',desc:'四拍底鼓 + 八分弹跳贝斯 + 亮琶音，节奏稳、最百搭的开场曲。',
+  root:57,scale:[0,2,3,5,7,8,10],chords:[0,5,3,7],
+  k:'x...x...x...x...',s:'....x.......x...',h:'x.x.x.x.x.x.x.x.',
+  b:[0,null,0,7,0,null,5,7,3,null,3,10,3,null,7,5],
+  l:[7,null,10,12,null,10,7,null,5,null,7,10,null,12,10,7],
+  lead:'square',bass:'sawtooth',cut:2600},
+ {id:2,name:'猎龙进行曲',en:'Dragon Chase',bpm:134,style:'紧张追击',key:'D 小调',desc:'切分军鼓 + 疾走十六分贝斯，压迫感足，适合追着 NPC 打的关。',
+  root:50,scale:[0,2,3,5,7,8,10],chords:[0,8,5,7],
+  k:'x..x..x.x...x...',s:'....x.......x..x',h:'xxxxxxxxxxxxxxxx',
+  b:[0,0,7,0,0,3,7,0,8,8,3,8,7,7,5,3],
+  l:[12,null,10,7,null,10,12,14,null,12,10,7,null,5,7,10],
+  lead:'sawtooth',bass:'square',cut:3200},
+ {id:3,name:'星际弹跳',en:'Cosmic Bounce',bpm:118,style:'俏皮律动',key:'C 大调五声',desc:'轻快弹跳贝斯 + 铃铛式跳音，解压不闹心，适合前两关上手。',
+  root:60,scale:[0,2,4,7,9],chords:[0,7,9,5],
+  k:'x.....x.x.....x.',s:'....x.......x...',h:'x..x..x.x..x..x.',
+  b:[0,null,7,null,0,7,null,4,7,null,4,7,null,2,null,4],
+  l:[4,null,7,9,null,7,4,null,2,null,4,7,null,9,7,4],
+  lead:'triangle',bass:'triangle',cut:3600},
+ {id:4,name:'赛博疾风',en:'Cyber Rush',bpm:142,style:'高速电子',key:'E 小调',desc:'双踩底鼓 + 方波 riff，全程不停歇，手速跟不上耳朵的那种。',
+  root:52,scale:[0,2,3,5,7,8,10],chords:[0,3,10,7],
+  k:'x..xx..xx..xx..x',s:'....x.......x...',h:'xxxxxxxxxxxxxxxx',
+  b:[0,0,0,3,0,0,7,0,3,3,3,5,3,3,7,3],
+  l:[12,10,7,10,12,null,14,12,10,7,5,7,10,null,7,5],
+  lead:'square',bass:'sawtooth',cut:2900},
+ {id:5,name:'迷宫回响',en:'Maze Echo',bpm:112,style:'神秘氛围',key:'F# 小调',desc:'深潜 sub 贝斯 + 点状延迟琶音，迷宫味儿浓，不抢操作注意力。',
+  root:54,scale:[0,2,3,5,7,8,10],chords:[0,3,8,5],
+  k:'x.......x...x...',s:'........x.......',h:'..x...x...x...x.',
+  b:[0,null,null,0,null,null,3,null,8,null,null,7,null,null,5,null],
+  l:[7,null,null,10,null,12,null,null,8,null,null,7,null,5,null,null],
+  lead:'triangle',bass:'sine',cut:2200},
+ {id:6,name:'烈焰战鼓',en:'Blaze Drums',bpm:128,style:'史诗战鼓',key:'G 小调',desc:'重底鼓 + 部落军鼓 + 铜管感 stab，撞头对拼的燃向配乐。',
+  root:55,scale:[0,2,3,5,7,8,10],chords:[0,5,8,7],
+  k:'x...x..xx...x...',s:'....x.......x..x',h:'x.x.x.x.x.x.x.x.',
+  b:[0,null,0,0,7,null,5,0,5,null,5,5,8,null,7,5],
+  l:[12,12,null,10,7,null,10,12,15,null,14,12,10,null,7,10],
+  lead:'sawtooth',bass:'sawtooth',cut:2400},
+ {id:7,name:'糖果冲刺',en:'Candy Sprint',bpm:136,style:'FC 复古芯片',key:'C 大调',desc:'8-bit 方波跳跃主旋律 + 干脆鼓点，童年街机味儿，明快上头。',
+  root:60,scale:[0,2,4,5,7,9,11],chords:[0,5,9,7],
+  k:'x...x...x...x...',s:'....x.......x...',h:'x.x.x.x.x.x.x.x.',
+  b:[0,7,0,7,4,7,4,7,5,0,5,0,7,0,7,4],
+  l:[12,14,16,14,12,9,12,14,16,19,16,14,12,9,7,12],
+  lead:'square',bass:'square',cut:4200},
+ {id:8,name:'暗夜潜行',en:'Night Stalk',bpm:120,style:'低音潜行',key:'B 小调',desc:'半拍踩镲 + 低沉切分 + 点状拨弦，猫着腰绕迷宫的紧张感。',
+  root:59,scale:[0,2,3,5,7,8,10],chords:[0,8,3,10],
+  k:'x.....x...x.....',s:'....x.......x...',h:'..x...x...x...x.',
+  b:[0,null,0,null,null,0,3,null,8,null,8,null,null,7,5,null],
+  l:[7,null,null,3,null,null,5,null,10,null,null,8,null,7,null,3],
+  lead:'triangle',bass:'square',cut:1800},
+ {id:9,name:'涡轮过载',en:'Turbo Overdrive',bpm:150,style:'极速硬核',key:'A 小调',desc:'十六分踩镲 + 全速 riff + 强拍重击，给最后一关压轴的。',
+  root:57,scale:[0,2,3,5,7,8,10],chords:[0,10,5,8],
+  k:'x..xx..xx..xx..x',s:'....x..x....x..x',h:'xxxxxxxxxxxxxxxx',
+  b:[0,0,0,7,3,3,7,7,5,5,5,0,8,8,7,5],
+  l:[12,10,12,14,15,14,12,10,12,10,7,10,12,14,15,17],
+  lead:'sawtooth',bass:'sawtooth',cut:3400},
+ {id:10,name:'星海漂流',en:'Astral Groove',bpm:116,style:'放克律动',key:'D 多利亚',desc:'切分放克贝斯 + 柔亮和弦 stab，摇摆感强，换换口味的收尾曲。',
+  root:62,scale:[0,2,3,5,7,9,10],chords:[0,5,9,7],
+  k:'x.....x..x......',s:'....x.......x...',h:'x..xx..xx..xx..x',
+  b:[0,null,0,3,null,5,null,7,5,null,3,null,0,null,10,7],
+  l:[7,null,9,10,null,12,null,10,9,null,7,null,5,7,null,9],
+  lead:'triangle',bass:'sawtooth',cut:2500}
+];
+
+let ac=null,master=null,noiseBuf=null;
+const active=new Map(); // id -> {timer, step, nextTime, card}
+const picked=new Set();
+
+function initAudio(){
+  if(ac) return;
+  const C=window.AudioContext||window.webkitAudioContext;
+  ac=new C();
+  master=ac.createGain(); master.gain.value=0.52; master.connect(ac.destination);
+  noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+  const d=noiseBuf.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+}
+function env(g,t,a,d){g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(a,t+0.005);g.gain.exponentialRampToValueAtTime(0.0001,t+d);}
+function tone(t,f,dur,type,amp,cut){
+  const o=ac.createOscillator(),g=ac.createGain(),f2=ac.createBiquadFilter();
+  o.type=type;o.frequency.setValueAtTime(f,t);
+  f2.type='lowpass';f2.frequency.setValueAtTime(cut||4000,t);f2.Q.value=1.2;
+  env(g,t,amp,dur);o.connect(f2);f2.connect(g);g.connect(master);
+  o.start(t);o.stop(t+dur+0.02);
+}
+function kick(t,amp){
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.type='sine';o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(44,t+0.11);
+  env(g,t,amp||0.72,0.24);o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);
+}
+function noiseHit(t,dur,amp,hp){
+  const s=ac.createBufferSource(),g=ac.createGain(),f=ac.createBiquadFilter();
+  s.buffer=noiseBuf;f.type='highpass';f.frequency.setValueAtTime(hp,t);
+  env(g,t,amp,dur);s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+dur+0.02);
+}
+function snare(t,amp){noiseHit(t,0.14,amp||0.30,1300);tone(t,185,0.09,'triangle',(amp||0.30)*0.5,1600);}
+function hat(t,amp,open){noiseHit(t,open?0.16:0.045,amp||0.10,7200);}
+const mtof=(m)=>440*Math.pow(2,(m-69)/12);
+function degToMidi(root,scale,d,oct){
+  const i=((d%scale.length)+scale.length)%scale.length;
+  return root+scale[i]+(oct||0)*12;
+}
+function schedule(tr,step,t){
+  const s=step%128, bar=Math.floor(s/16), pos=s%16;
+  const chord=tr.chords[bar%4], B=(s>=64)?1:0; // A/B 段：后 4 小节加花
+  const chSemi=degToMidi(tr.root,tr.scale,chord,0)-tr.root; // 和弦根按本曲音阶级数移调
+  const k=tr.k[pos],sn=tr.s[pos],hh=tr.h[pos];
+  if(k==='x') kick(t,B&&pos===0?0.80:0.68);
+  if(sn==='x') snare(t,B&&pos===12?0.36:0.30);
+  if(hh==='x') hat(t,(pos%4===0)?0.13:0.085,B&&pos===14);
+  // 贝斯：根音随和弦走
+  const bd=tr.b[pos];
+  if(bd!==null && bd!==undefined){
+    const m=degToMidi(tr.root,tr.scale,0,0)+chSemi+(tr.scale[((bd%tr.scale.length)+tr.scale.length)%tr.scale.length]||0);
+    tone(t,mtof(m),0.14,tr.bass,0.20,tr.bass==='sine'?700:1100);
+  }
+  // 主旋律：A 段原样，B 段末两小节升八度点亮
+  const ld=tr.l[pos];
+  if(ld!==null && ld!==undefined){
+    const octUp=(B && bar>=6 && pos%4===0)?12:0;
+    const m=degToMidi(tr.root,tr.scale,ld,0)+chSemi+octUp;
+    tone(t,mtof(m),0.16,tr.lead,0.13,tr.cut);
+    if(B && pos%8===0) tone(t,mtof(m+12),0.10,'triangle',0.045,5000); // 高八度亮片
+  }
+  // 每 4 小节首拍加一个和弦 stab
+  if(pos===0 && bar%2===0 && B){
+    [0,2,4].forEach(i=>tone(t,mtof(degToMidi(tr.root,tr.scale,i,1)+chSemi),0.28,'triangle',0.035,2600));
+  }
+}
+function startTrack(tr){
+  stopTrack(tr.id,false);
+  initAudio();
+  if(ac.state==='suspended') ac.resume();
+  const st={step:0,nextTime:ac.currentTime+0.05,timer:null};
+  const stepDur=60/tr.bpm/4;
+  st.timer=setInterval(()=>{
+    while(st.nextTime<ac.currentTime+0.14){
+      schedule(tr,st.step,st.nextTime);
+      const cur=st.step%16;
+      const bars=document.querySelectorAll('.card[data-id="'+tr.id+'"] .beats i');
+      if(bars[cur]) bars[cur].classList.add('on');
+      setTimeout(()=>{ if(bars[cur] && active.has(tr.id)) bars[cur].classList.remove('on'); },Math.max(40,stepDur*800));
+      st.step++; st.nextTime+=stepDur;
+    }
+  },25);
+  active.set(tr.id,st);
+  document.querySelector('.card[data-id="'+tr.id+'"]').classList.add('playing');
+  document.querySelector('.card[data-id="'+tr.id+'"] .play').textContent='■ 停止';
+}
+function stopTrack(id,updateUI){
+  const st=active.get(id);
+  if(!st) return;
+  clearInterval(st.timer);active.delete(id);
+  if(updateUI!==false){
+    const c=document.querySelector('.card[data-id="'+id+'"]');
+    if(c){c.classList.remove('playing');c.querySelector('.play').textContent='▶ 试听';c.querySelectorAll('.beats i.on').forEach(e=>e.classList.remove('on'));}
+  }
+}
+function refreshPicked(){
+  document.getElementById('cnt').textContent=picked.size;
+  const arr=[...picked].sort((a,b)=>a-b);
+  document.getElementById('pickedList').textContent=arr.length?arr.map(i=>'#'+i+' '+TRACKS[i-1].name).join('  ·  '):'还没挑，点卡片右侧「✓ 选定」';
+}
+const grid=document.getElementById('grid');
+TRACKS.forEach(tr=>{
+  const el=document.createElement('div');el.className='card';el.dataset.id=tr.id;
+  el.innerHTML='<div class="top"><div class="num">'+tr.id+'</div><div><div class="name">'+tr.name+'</div><div class="en">'+tr.en+'</div></div></div>'+
+    '<div class="meta"><span class="tag bpm">'+tr.bpm+' BPM</span><span class="tag">'+tr.style+'</span><span class="tag">'+tr.key+'</span></div>'+
+    '<div class="desc">'+tr.desc+'</div>'+
+    '<div class="beats">'+Array.from({length:16},()=>'<i></i>').join('')+'</div>'+
+    '<div class="acts"><button class="play">▶ 试听</button><button class="pick">✓ 选定</button></div>';
+  el.querySelector('.play').onclick=()=>active.has(tr.id)?stopTrack(tr.id):startTrack(tr);
+  el.querySelector('.pick').onclick=()=>{
+    if(picked.has(tr.id)) picked.delete(tr.id);
+    else { if(picked.size>=5){ alert('最多挑 5 首哦，先取消一首再选～'); return; } picked.add(tr.id); }
+    el.classList.toggle('picked',picked.has(tr.id));
+    el.querySelector('.pick').textContent=picked.has(tr.id)?'✓ 已选':'✓ 选定';
+    refreshPicked();
+  };
+  grid.appendChild(el);
+});
+document.getElementById('stopall').onclick=()=>[...active.keys()].forEach(id=>stopTrack(id));
+</script>
+</body></html>
