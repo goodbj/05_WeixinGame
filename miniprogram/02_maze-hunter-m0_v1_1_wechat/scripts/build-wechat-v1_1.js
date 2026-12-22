@@ -575,10 +575,19 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     ctx.shadowBlur = 6;
     activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, c.color, c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55);
     ctx.restore();
+    // 龙头朝向：头走在 trail[0]→trail[1] 的插值段上，路口格刚改向时不能立刻把嘴拧 90°；
+    // 只有头真正进入新方向那一格（trail[0] 与 trail[1] 沿当前 dir 对齐）才转向，否则沿来路直行。
+    const cur0 = trail[0] || c.cells[0];
+    const prev0 = trail[1] || cur0;
+    const stepX = cur0.x - prev0.x, stepY = cur0.y - prev0.y;
+    const aligned = stepX * c.dir.x + stepY * c.dir.y > 0;
+    // 路口格刚改向：头还在沿来路步进，此时按上一节身体来向画头（stepX/stepY），不提前拧 90°；
+    // 等头真正进入新方向的下一格，step 与新 dir 对齐，才顺滑转过去。
+    const headDir = aligned ? c.dir : (stepX || stepY ? { x: stepX, y: stepY } : c.dir);
     // 身段：尾→头逐节绘制
     for (let i = n - 1; i >= 0; i--) {
         const p = pts[i];
-        const nx = i > 0 ? pts[i - 1] : { x: p.x + c.dir.x * CELL, y: p.y + c.dir.y * CELL };
+        const nx = i > 0 ? pts[i - 1] : { x: p.x + headDir.x * CELL, y: p.y + headDir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
         const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
         ctx.save();

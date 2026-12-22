@@ -465,7 +465,8 @@ ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无�
     assert(skinHead && skinHead[1].indexOf('moveTo(-r * 0.15, my)') >= 0, '经典皮肤 head 应在 flash=0 时画小 ω 嘴');
     // 实走身段也调用 drawHeadShape（头节），且朝向修复用 +dir（不是 -dir 画反）
     assert(/drawHeadShape\(ctx, size, c\.color, c\.accent, headAlpha, true, \(c\.shootFlash \|\| 0\) \/ 0\.18, c\.kind !== 'player'\)/.test(src), '实走身段头节应复用带 flash/isEnemy 参数的真龙头（NPC 用 !== player 判敌）');
-    assert(src.indexOf('x: p.x + c.dir.x * CELL') >= 0, '头部朝向应指向前进方向（+dir），复眼不再画反');
+    assert(src.indexOf('x: p.x + headDir.x * CELL') >= 0 && src.indexOf('const aligned = stepX * c.dir.x + stepY * c.dir.y > 0;') >= 0,
+        '头部朝向应沿真实行进方向（直行走 c.dir、路口格走到中心后才转头），复眼不再画反');
     // 动态确认：造一个预警敌人，spawnDir 应为可行方向，且 dir/desiredDir 与之一致
     const before = game.enemies.length;
     game.beginSpawnWarning();
