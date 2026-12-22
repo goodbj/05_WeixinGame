@@ -143,7 +143,7 @@ ok('真机修复：子弹寿命按地图对角线算，不再半截凭空消失�
     assert(/enemy\.desiredDir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 desiredDir 应与 spawnDir 锁死');
 });
 
-ok('规则：吃果后下一颗——玩家 1 节立刻刷（谁吃都刷），>=2 节 3~10 秒随机刷', () => {
+ok('规则：吃果后下一颗——玩家 1 节立刻刷（谁吃都刷），>=2 节严格按对照表计时', () => {
     const t = sandbox.__mazeTest;
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(4242), 4242);
@@ -159,14 +159,16 @@ ok('规则：吃果后下一颗——玩家 1 节立刻刷（谁吃都刷），>
     g.updateFruits(0.016);
     assert(g.fruits.length === 1, '玩家 1 节时敌吃果也应立刻刷下一颗，实为 ' + g.fruits.length);
     assert(g.fruitTimer === 0, '玩家 1 节吃完下一颗 timer 应为 0');
-    // 玩家 2 节：吃完 timer 落在 3~10 秒
+    // 玩家 2 节：吃完按对照表重算（倍率 0.442 → 1-1 实际 22~66 秒），不再是 3~10 秒高频
     g.debugSetLength(g.player, 2);
     g.fruits.length = 0;
     g.fruitTimer = 999;
     g.debugSpawnFruitAt(g.player.cells[0].x, g.player.cells[0].y);
     g.updateFruits(0.016);
-    assert(g.fruitTimer >= 3 && g.fruitTimer <= 10, '玩家 2 节吃完应在 3~10 秒随机刷，实为 ' + g.fruitTimer);
-    assert(g.fruits.length === 0, '3~10 秒等待期场上不应立刻补果');
+    const low = 30 * t.fruitLengthScale(2) * t.TUNING.timeScale;
+    const high = 90 * t.fruitLengthScale(2) * t.TUNING.timeScale;
+    assert(g.fruitTimer >= low - 0.1 && g.fruitTimer <= high + 0.1, '玩家 2 节吃完应按对照表 22~66 秒，实为 ' + g.fruitTimer);
+    assert(g.fruits.length === 0, '等待期场上不应立刻补果');
 });
 
 ok('规则：迷宫生成连通且规格合规', () => {
@@ -529,11 +531,11 @@ ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.pl
     assert(deathBranch && deathBranch[1].indexOf('onDeath') >= 0, '最终死亡仍走 onDeath');
 });
 
-ok('撞头死回退：第二节身体不会弹到头前（用碰撞前第二节，不用探出去的当前头）', () => {
-    assert(src.indexOf('cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));') >= 0,
-        '回退头时第二节应取 cells.slice(1)（碰撞前第二节），不是 slice(0,len-1)（探出去的当前头）');
-    assert(src.indexOf('trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(1));') >= 0,
-        'trail 回退同理，不能把探出去的头接成第二节');
+ok('撞头死回退：第二节身体不会弹到头前（整条回退一帧，头+身体一致）', () => {
+    assert(src.indexOf('cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));') >= 0,
+        '回退头时整条应为 [lastHead].concat(cells.slice(0,-1))（上一帧的头+身体），不能用 slice(1)（当前帧第二节会甩到头前）');
+    assert(src.indexOf('trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));') >= 0,
+        'trail 回退同理，整条退一帧');
 });
 
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {

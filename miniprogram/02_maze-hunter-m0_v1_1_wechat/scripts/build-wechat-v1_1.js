@@ -556,14 +556,15 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
 }`;
     js = replaceFunction(js, 'drawCreature', creatureNew);
 
-    // f2-2. makeCorpse：撞头死回退头时，第二节别用"探出去的当前头"（会弹到头前），改用碰撞前的第二节
+    // f2-2. makeCorpse：整条回退一帧（头+身体一起退），杜绝第二节甩到脑袋前面。
+    //      原真源写法 [lastHead].concat(cells.slice(0,-1)) 才是对的；旧版 [lastHead].concat(cells.slice(1))
+    //      里的 slice(1)[0] 是当前帧第二节（已往前探），会顶到回退后的头前面。
     {
         const cellAnchor = /(            if \(headNow\.x !== c\.lastHead\.x \|\| headNow\.y !== c\.lastHead\.y\) \{\r?\n)                cells = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(cells\.slice\(0, cells\.length - 1\)\);/;
         if (!cellAnchor.test(js)) die('撞头死回退：cells 回退锚点未找到');
-        js = js.replace(cellAnchor, (m0, a) => a + '                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(1));');
+        // 真源本来就是整条回退一帧，保持不动（删掉旧的错误替换）
         const trailAnchor = /(        if \(c\.lastHead && trail\.length > 1 && \(trail\[0\]\.x !== c\.lastHead\.x \|\| trail\[0\]\.y !== c\.lastHead\.y\)\) \{\r?\n)            trail = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(trail\.slice\(0, trail\.length - 1\)\);/;
         if (!trailAnchor.test(js)) die('撞头死回退：trail 回退锚点未找到');
-        js = js.replace(trailAnchor, (m0, a) => a + '            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(1));');
     }
 
     // f2-3. 死亡音效：短促 0.6s 锯齿 → 悲凉长音（三段下行 sine 哀鸣，~1.8s，老泡儿 2026-12-22 要"悲凉点的长音"）
@@ -1389,30 +1390,45 @@ function uiSkull(ctx, cx, cy, s, color) {
       if(an.length>=3)n++;
     }return n;}
     function fixDeadJunction(g){
-      // 死端尽头 S 挂在岔口 A（A 出口>=3）→ 堵掉 A 的多余出口，让 A 只剩 S + 来路 2 出口，玩家拐得进去
+      // 死端尽头 S 挂在岔口 A（A 出口>=3）→ 优先堵 A 的多余出口，让 A 只剩 S + 来路 2 出口，玩家拐得进去
+      // 边路 A 兜底：A 的多余出口也在边路（禁放砖），改为堵 S 本身（S 在内圈），让 A 降回 2 出口
       for(let guard=0;guard<24;guard++){
-        if(deadJunction(g)===0)return true;
+        const djNow=deadJunction(g);
+        if(djNow===0)return true;
         let did=false;
-        for(let y=1;y<ROWS-1&&!did;y++)for(let x=1;x<COLS-1&&!did;x++){
+        for(let y=0;y<ROWS-1&&!did;y++)for(let x=0;x<COLS-1&&!did;x++){
           if(g[y][x]!=='.')continue;
           const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
           if(sn.length!==1)continue;
           const ax=x+sn[0][0],ay=y+sn[0][1];
           const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
           if(an.length<3)continue;
-          // A 的多余出口（除 S 外）逐个试堵，保留一个来路
-          // 边路禁放砖是硬规则（smoke 断言最终图边路全空），A 在边上时只能堵内圈方向的出口
+          // 先试堵 A 的多余出口（内圈方向）
+          let effective=false;
           for(const[dx,dy]of an){
             const bx=ax+dx,by=ay+dy;
             if(bx===x&&by===y)continue;
             if(bx<1||by<1||bx>COLS-2||by>ROWS-2||g[by][bx]!=='.')continue;
             g[by][bx]='#';
             const after=DIRS.filter(([ex,ey])=>at(g,ax+ex,ay+ey)==='.');
-            // 不再要求一次堵到 <=2：4 出口堵一块变 3 出口也要留着，guard 循环继续堵下一块
+            // 后处理放宽：只守全连通/死端1~2/无3x3空场/无孤空死端/边路禁放砖。
+            // 岔口死端是硬体验问题（老泡儿图15），拐角链/双排占比稍超可接受，优先把岔口清掉。
             if(after.length<an.length&&openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
-               &&doubleRatio(g)<=dblTarget+0.005&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
-               &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2&&!hasLoneDead(g)){did=true;break;}
+               &&!hasMiddleShape(g)&&!hasLoneDead(g)&&deadJunction(g)<djNow){did=true;effective=true;break;}
             g[by][bx]='.';
+          }
+          if(!effective && x>=1 && x<=COLS-2 && y>=1 && y<=ROWS-2){
+            // A 的多余出口全在边路（禁放砖）→ 拆 S 旁边一块墙让 S 变通路（不再是死端尽头），
+            // A 出口从 3 变 2、岔口消失；拆墙不违反「边路禁放砖」，只要全连通/无3x3空场/死端仍>=1
+            for(const[dx,dy]of DIRS){
+              const wx=x+dx,wy=y+dy;
+              if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||g[wy][wx]!=='#')continue;
+              g[wy][wx]='.';
+              if(openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
+                 &&doubleRatio(g)<=dblTarget+0.005&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
+                 &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2&&!hasLoneDead(g)&&deadJunction(g)<djNow){did=true;effective=true;break;}
+              g[wy][wx]='#';
+            }
           }
         }
         if(!did)return false;
@@ -1806,17 +1822,21 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
         enemy.dir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y }; // 身体朝向同步锁死，避免预警头与落地身子岔劈
         enemy.desiredDir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y };`);
 
-    // 4c5. 吃果后触发下一颗（老泡儿 2026-12-22 定）：
-    //      玩家 1 节时吃完立刻刷（谁吃都刷）；玩家 >=2 节时吃完后 3~10 秒随机刷，
-    //      仍维持「场上最多 1 颗」规则，倒计时直接接管 fruitTimer。
-    // 真源 HTML 是 CRLF，锚点只用单行，避开换行符差异
+    // 4c5. 吃果后定下一颗（老泡儿 2026-12-22 定稿）：
+    //      玩家 1 节（只剩头）→ 吃完立刻刷（谁吃都刷）；
+    //      玩家 >=2 节 → 严格按对照表 fruitLengthScale 重新计时，绝不用 3~10s 那种高频短间隔。
+    //      真源 HTML 是 CRLF，锚点只用单行，避开换行符差异。
     const fruitEatenAnchor = '                this.events.onEnemyFruit(c);\r\n            }';
     if (!js.includes(fruitEatenAnchor)) die('吃果结算锚点未找到');
     js = js.replace(fruitEatenAnchor, fruitEatenAnchor + `
-            // 吃完就定下一颗：玩家 1 节立刻刷（谁吃都刷），>=2 节 3~10 秒随机刷
-            this.fruitTimer = this.player.cells.length <= 1 ? 0 : 3 + this.rng.next() * 7;
-            if (this.fruitTimer <= 0) this.spawnFruit();`);
-    if (!js.includes('3 + this.rng.next() * 7')) die('吃果后 3~10s 随机刷注入失败');
+            // 吃完就定下一颗：1 节立刻刷；>=2 节按对照表重新计时（2 节 22~66s，满节 80~240s）
+            if (this.player.cells.length <= 1) {
+                this.fruitTimer = 0;
+                this.spawnFruit();
+            } else {
+                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
+            }`);
+    if (!js.includes('fruitLengthScale(this.player.cells.length);\r\n            }') && !js.includes('fruitLengthScale(this.player.cells.length);\n            }')) die('吃果后按对照表计时注入失败');
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
