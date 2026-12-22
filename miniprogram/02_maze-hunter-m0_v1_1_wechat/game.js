@@ -6145,6 +6145,7 @@ function helpDemoStep(app, dt) {
     if (!d) return;
     d.t += dt;
     const g = d.game, p = g.player, H = p.cells[0];
+    if (d.page >= 3 && d.page <= 5) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; }
     const setDir = (dx, dy) => { p.desiredDir = { x: dx, y: dy }; };
     const turn = (dir) => { p.dir = dir; p.desiredDir = dir; };
     const fruitAhead = (dist) => {
@@ -6305,8 +6306,9 @@ function drawDemoScene(ctx, d) {
     drawMaze(ctx, g.maze, g.elapsed, 1);
     if (g.drawDeadEndMarkers) g.drawDeadEndMarkers(ctx, g.elapsed);
     // 对撞三页只画地图/尸体/龙，不画星果/子弹/粒子/加分浮字（撞头演示干净，不混开火得分）
+    // 放在 drawHelpPage 步进之后、绘制之前，保证这一帧新生成的果/弹/粒子/浮字也不露脸。
     const cleanCrash = d.page >= 3 && d.page <= 5;
-    if (cleanCrash) { g.bullets = []; g.particles = []; g.floatTexts = []; g.fruits = []; }
+    if (cleanCrash) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; }
     if (!cleanCrash) for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     if (!cleanCrash) for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
