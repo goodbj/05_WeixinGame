@@ -6145,7 +6145,7 @@ function helpDemoStep(app, dt) {
     if (!d) return;
     d.t += dt;
     const g = d.game, p = g.player, H = p.cells[0];
-    if (d.page >= 3 && d.page <= 5) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; }
+    if (d.page >= 3 && d.page <= 5) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; g.rings.length = 0; }
     const setDir = (dx, dy) => { p.desiredDir = { x: dx, y: dy }; };
     const turn = (dir) => { p.dir = dir; p.desiredDir = dir; };
     const fruitAhead = (dist) => {
@@ -6262,7 +6262,7 @@ function helpDemoStep(app, dt) {
                 d.step = 2;
                 // 对撞演示干净收场：撞完只剩尸体与撞散粒子，不留子弹/加分浮字/计分/击杀数，
                 // 让老泡儿一眼看清「这就是撞头」，不是开火打死的。
-                g.bullets = []; g.floatTexts = []; g.score = 0; g.kills = 0;
+                g.bullets = []; g.floatTexts = []; g.particles = []; g.fruits = []; g.rings = []; g.score = 0; g.kills = 0;
                 d.hud.banner = (LANG === 'zh' ? (cfg.win ? '对撞获胜 · 对方出局！' : '对撞失败 · 玩家出局！')
                                               : (cfg.win ? 'Head-on win — foe dies!' : 'Head-on crash — you lose!'));
                 d.hud.bannerTimer = 3;
@@ -6308,7 +6308,7 @@ function drawDemoScene(ctx, d) {
     // 对撞三页只画地图/尸体/龙，不画星果/子弹/粒子/加分浮字（撞头演示干净，不混开火得分）
     // 放在 drawHelpPage 步进之后、绘制之前，保证这一帧新生成的果/弹/粒子/浮字也不露脸。
     const cleanCrash = d.page >= 3 && d.page <= 5;
-    if (cleanCrash) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; }
+    if (cleanCrash) { g.bullets.length = 0; g.particles.length = 0; g.floatTexts.length = 0; g.fruits.length = 0; g.rings.length = 0; }
     if (!cleanCrash) for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     if (!cleanCrash) for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
