@@ -814,11 +814,16 @@ ok('帮助页：语言按钮旁 ? 按钮打开，6 页图形动画规则逐页�
     assert(src.indexOf("if (nearHelpButton(x, y)) { app.helpOpen = true;") >= 0, '点 ? 应打开帮助页');
     assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 6;') >= 0, '点右侧应翻页（6页循环）');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
-    assert(src.indexOf('if (app.helpOpen) app.helpAnim += dt;') >= 0, '帮助页动画应逐帧推进');
+    assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }') >= 0, '帮助页动画应逐帧推进并驱动独立演示局');
     assert(src.indexOf('const HELP_CLOSE = { x: 268, y: 88, r: 14 }') >= 0, '帮助页应有明确的 ✕ 关闭按钮常量');
     assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
-    assert(src.indexOf('drawCreature(ctx, demoCreature(x, y, n, dir, isEnemy, flash), a, false);') >= 0, '示例龙应直接调用游戏正在用的 drawCreature（1:1 还原，不造新轮子）');
-    assert(src.indexOf('const demoDragon =') >= 0 && src.indexOf('snake(cx') < 0, '示例龙用真实 drawCreature，不再用圆点串或自绘逻辑');
+    assert(src.indexOf('drawMaze(ctx, g.maze, g.elapsed, 1);') >= 0 && src.indexOf('drawHud(ctx, d);') >= 0 && src.indexOf('drawTouchControls(ctx, d);') >= 0,
+        '演示页应直接复刻游戏整屏场景：真迷宫 + 真 HUD + 真摇杆/开火控件');
+    assert(src.indexOf('drawFruit(ctx, f, g.elapsed);') >= 0 && src.indexOf('drawCorpse(ctx, corpse);') >= 0 && src.indexOf('drawCreature(ctx, g.player, g.elapsed, false);') >= 0,
+        '演示页应直接复用真星果、真尸体、真龙绘制');
+    assert(src.indexOf('g.update(dt);') >= 0 && src.indexOf('g.shoot();') >= 0 && src.indexOf('g.resolveHeadCollisions();') >= 0,
+        '演示页应由真 Game 逻辑推进（移动/吃果/开火/对撞），不另造假动画');
+    assert(src.indexOf('const demoCreature =') < 0 && src.indexOf('demoDragon(') < 0, '不应残留旧版自绘示例龙');
     assert(typeof t.drawHelpPage === 'function', '应暴露 drawHelpPage 供测试');
     // 动态：6 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作。
     const calls = [];
