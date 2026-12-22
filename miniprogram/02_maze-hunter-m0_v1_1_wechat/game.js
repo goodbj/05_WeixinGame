@@ -3768,34 +3768,38 @@ function mazeMeetsSpec(g, targets) {
       //   一格死端拐进去撞头没开炮机会；2~4 格盲巷有缓冲。盲巷 = S(尽头) + 2~4 格通道，
       //   通道两侧全墙（每格出口=2），巷口接开阔区。这样 dj 天生为 0，不用事后修。
       let placedDead=0;
-      const deadLanes=new Set(); // 已建盲巷的通道格，补砖阶段保护
       const order=[];for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++)order.push([x,y]);
       for(let i=order.length-1;i>0;i--){const j=rng.int(i+1);const t=order[i];order[i]=order[j];order[j]=t;}
       const deadKinds=[];
+      // 后续每步相对前一步的方向（旋转量：0=直行,1=右转,-1=左转），相对初始 dx,dy。
+      // 龙头→标2 固定直行（cells[0] 恒为 0），标3/标4 可拐（老泡儿铁律）。
+      const DEAD_SHAPES=[
+        {kind:'dead2', turns:[0]},           // 龙头→标2 封口
+        {kind:'T3',    turns:[0,0]},         // →标3 岔口
+        {kind:'T4',    turns:[0,0,0]},       // →标4 岔口
+        {kind:'L4',    turns:[0,0,1]}        // →标4 处右转继续
+      ];
       for(let step=0;step<targetDead;step++){
-        // 老泡儿 2026-12-22 定稿：死端按概率生成，不是清一色。
-        // 标准2格 = 龙头+标2（通道格1）；标准3格 = 龙头+标2+标3（通道格2）。
-        // 用独立 hash 抽，不消耗主 rng（保住补砖随机序列，双排/窄通道才稳）。
         const h=(((seed>>>0)^Math.imul(step+1,0x9e3779b9))>>>0);
         const roll=((h>>>8)%1000)/1000;
-        const laneLen=roll<0.5?1:2; // 50% 标准2格 / 50% 标准3格；都保证直线≥2格
-        deadKinds.push('dead'+(laneLen+1));
+        const shape=DEAD_SHAPES[Math.floor(roll*DEAD_SHAPES.length)%DEAD_SHAPES.length];
+        deadKinds.push(shape.kind);
         let built=false;
         outer2: for(const[sx,sy]of order){
           if(corridor.has(sx+','+sy))continue;
           if(g[sy][sx]!=='.')continue;
           for(const[dx,dy]of DIRS){
-            const len=laneLen; // 固定深度，绝不出现 1 格死端
-            const lane=[];let ok=true;
-            for(let k=1;k<=len;k++){
-              const cx=sx+dx*k,cy=sy+dy*k;
+            const path=[[sx,sy]];let ok=true,cdir=[dx,dy];
+            for(const turn of shape.turns){
+              if(turn===1)cdir=[-cdir[1],cdir[0]];      // 右转
+              else if(turn===-1)cdir=[cdir[1],-cdir[0]];// 左转
+              const cx=path[path.length-1][0]+cdir[0],cy=path[path.length-1][1]+cdir[1];
               if(cx<1||cy<1||cx>COLS-2||cy>ROWS-2||g[cy][cx]!=='.'||corridor.has(cx+','+cy)){ok=false;break;}
-              lane.push([cx,cy]);
+              path.push([cx,cy]);
             }
             if(!ok)continue;
-            // 收集要堵的墙：S 除外侧和 keep 的 2 邻 + 通道每格的 2 侧（共 2+2*len 块）
+            // 堵墙：龙头三邻 + 路径每格的侧向（末格留通路，让岔口/拐弯自然形成）
             const walls=new Set();
-            // S 尽头：外侧(dx,dy 反向)在界内则堵，另两侧堵
             for(const[ex,ey]of DIRS){
               if(ex===dx&&ey===dy)continue;
               const nx=sx+ex,ny=sy+ey;
@@ -3803,38 +3807,36 @@ function mazeMeetsSpec(g, targets) {
               if(g[ny][nx]==='.')walls.add(nx+','+ny);
             }
             if(!ok)continue;
-            const perp=dy===0?[[0,1],[0,-1]]:[[1,0],[-1,0]];
-            // 标2（第一通道格）必须堵侧向成通道格，保证开炮缓冲；
-            // 最后一格（标3）侧向不堵 → 成 T 型岔口变体（老泡儿图22 口径）。
-            for(let i=0;i<lane.length;i++){
-              if(i===lane.length-1&&lane.length>=2)continue; // 3格死端末格(标3)留岔口；2格死端标2必须堵墙封口
-              const[cx,cy]=lane[i];
-              for(const[ex,ey]of perp){
+            const keep=new Set(path.map(p=>p[0]+','+p[1]));
+            for(let i=1;i<path.length;i++){
+              if(i===path.length-1&&shape.kind!=='dead2')continue; // 末格留岔口/拐弯通路
+              const[cx,cy]=path[i];
+              for(const[ex,ey]of DIRS){
                 const nx=cx+ex,ny=cy+ey;
                 if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2){ok=false;break;}
-                if(g[ny][nx]==='.')walls.add(nx+','+ny);
+                if(g[ny][nx]==='.'&&!keep.has(nx+','+ny))walls.add(nx+','+ny);
               }
             }
             if(!ok)continue;
             for(const k of walls){const[wx,wy]=k.split(',').map(Number);g[wy][wx]='#';}
-            if(deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)&&deadJunction(g)===0){
-              placedDead++;lane.forEach(c=>deadLanes.add(c[0]+','+c[1]));built=true;break outer2;
+            if(deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)&&!hasLoneDead(g)){
+              placedDead++;built=true;break outer2;
             }
             for(const k of walls){const[wx,wy]=k.split(',').map(Number);g[wy][wx]='.';}
           }
         }
         if(!built){
-          // 兜底：内圈找不到盲巷位，沿用老骨架建 2 格死端
+          // 兜底：内圈找不到位置，沿用老骨架建 2 格死端
           for(const[x,y]of order){
             if(corridor.has(x+','+y))continue;
             const wallDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='#');
             if(wallDirs.length!==1)continue;
             const openDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
             if(openDirs.length!==3)continue;
-            const keep=openDirs[rng.int(openDirs.length)];
+            const keepDir=openDirs[rng.int(openDirs.length)];
             const added=[];let good=true;
-            for(const d of openDirs){if(d===keep)continue;const nx=x+d[0],ny=y+d[1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2||corridor.has(nx+','+ny)){good=false;break;}g[ny][nx]='#';added.push([nx,ny]);}
-            if(good&&deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)){placedDead++;break;}
+            for(const d of openDirs){if(d===keepDir)continue;const nx=x+d[0],ny=y+d[1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2||corridor.has(nx+','+ny)){good=false;break;}g[ny][nx]='#';added.push([nx,ny]);}
+            if(good&&deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)){placedDead++;deadKinds.push('dead2');break;}
             for(const[ax,ay]of added)g[ay][ax]='.';
           }
         }
