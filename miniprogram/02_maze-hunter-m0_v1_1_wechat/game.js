@@ -6333,7 +6333,8 @@ function drawDemoScene(ctx, d) {
     }
     ctx.globalAlpha = 1;
     clearShadow(ctx);
-    for (const corpse of g.corpses) drawCorpse(ctx, corpse);
+    // 对撞三页撞完不画尸体：画面只留赢家一条龙继续往前跑，没有碎片/星果/子弹/加分
+    if (!cleanCrash) for (const corpse of g.corpses) drawCorpse(ctx, corpse);
     for (const e of g.enemies) drawCreature(ctx, e, g.elapsed, false);
     drawCreature(ctx, g.player, g.elapsed, false);
     clearShadow(ctx);
