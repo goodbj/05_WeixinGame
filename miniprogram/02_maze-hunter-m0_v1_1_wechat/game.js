@@ -6162,10 +6162,10 @@ function helpDemoStep(app, dt) {
         if (d.step === 0) {
             // 玩家用真出生点 [6,8] 的 2 节白龙（绝不瞬移）；NPC 一字排开顶在 seed 203 的 y=10 真死端 x=10，
             // 头在 x=10 朝右顶墙，身体依次 x=9..5，共 6 节。
-            const e = helpDemoNpc(g, { x: 10, y: 10 }, { x: 1, y: 0 }, 6, '#ff5d73', '#ffd0d8');
-            e.cells = Array.from({ length: 6 }, (_, i) => ({ x: 10 - i, y: 10 }));
+            const e = helpDemoNpc(g, { x: 11, y: 10 }, { x: 1, y: 0 }, 6, '#ff5d73', '#ffd0d8');
+            e.cells = Array.from({ length: 6 }, (_, i) => ({ x: 11 - i, y: 10 }));
             e.trail = e.cells.map((c) => ({ x: c.x, y: c.y }));
-            e.trail.push({ x: 4, y: 10 });
+            e.trail.push({ x: 5, y: 10 });
             e.aiStates = 0; d.e = e; d.eStartLen = 6; d.step = 1;
         } else if (d.step === 1) {
             // 玩家真诚推进 + 真 shoot 节流；不调 g.update 的 AI/头头判定，
@@ -6266,6 +6266,37 @@ function drawDemoScene(ctx, d) {
     clearShadow(ctx);
     ctx.save();
     drawMaze(ctx, g.maze, g.elapsed, 1);
+    if (d.page === 2) {
+        // 死端标志：x=11 是死端尽头格（x=12 实墙），画红色警戒区 + 警示牌，一眼看清 NPC 顶在死胡同
+        const my = HUD_TOP + 10 * CELL;
+        const pulse = 0.55 + 0.45 * Math.sin(g.elapsed * 4);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,90,110,' + (0.14 + pulse * 0.12).toFixed(3) + ')';
+        ctx.fillRect(11 * CELL + 2, my + 2, CELL - 4, CELL - 4);
+        ctx.strokeStyle = 'rgba(255,110,130,' + (0.65 + pulse * 0.3).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(11 * CELL + 2.5, my + 2.5, CELL - 5, CELL - 5);
+        ctx.setLineDash([]);
+        // 尽头墙上的红色斜纹警示
+        ctx.fillStyle = '#ff5d73';
+        for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.moveTo(12 * CELL - 1, my + 4 + i * 7);
+            ctx.lineTo(12 * CELL + 1, my + 4 + i * 7);
+            ctx.lineTo(12 * CELL - 2, my + 9 + i * 7);
+            ctx.lineTo(12 * CELL - 4, my + 9 + i * 7);
+            ctx.closePath(); ctx.fill();
+        }
+        // 死端警示牌（贴在尽头格上方，不压住龙身）
+        const bx = 11 * CELL + CELL / 2, by = my - 12;
+        ctx.fillStyle = 'rgba(255,70,95,0.95)';
+        roundedRect(ctx, bx - 22, by - 9, 44, 18, 6); ctx.fill();
+        ctx.strokeStyle = '#ffd0d8'; ctx.lineWidth = 1;
+        roundedRect(ctx, bx - 21.5, by - 8.5, 43, 17, 6); ctx.stroke();
+        ctx.restore();
+        text(ctx, LANG === 'zh' ? '死端' : 'DEAD END', bx, by, 11, '#fff', 'center', '800');
+    }
     for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
