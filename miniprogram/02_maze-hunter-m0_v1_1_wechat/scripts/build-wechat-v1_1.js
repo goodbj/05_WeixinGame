@@ -2261,7 +2261,7 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     const tapHelp = '    const handleTap = (x, y) => {\r\n' +
         '        if (app.helpOpen) { // 帮助页：点 ✕ 或左半关闭，其余翻页\r\n' +
         '            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; return true; }\r\n' +
-        '            app.helpPage = (app.helpPage + 1) % 7; app.helpAnim = 0; app.helpDemo = null; return true;\r\n' +
+        '            app.helpPage = (app.helpPage + 1) % 6; app.helpAnim = 0; app.helpDemo = null; return true;\r\n' +
         '        }\r\n' +
         '        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }\r\n' +
         '        if (nearMusicButton(x, y)) {';
@@ -2308,9 +2308,11 @@ function helpDemoCreate(page) {
     for (const e of game.enemies) { e.alive = false; e.warning = 0; }
     game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
     game.spawnedCount = 999;
-    game.player.cells = Array.from({ length: page === 2 ? 2 : page === 6 ? 1 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
+    game.player.cells = Array.from({ length: page === 2 ? 2 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
     game.syncTrail(game.player);
-    game.player.dir = { x: 1, y: 0 }; game.player.desiredDir = { x: 1, y: 0 };
+    // 开火页从真出生点朝左直行出发（不先朝右再猛拐），到路口格中心才转向下拐进死端通道
+    const initDir = page === 2 ? { x: -1, y: 0 } : { x: 1, y: 0 };
+    game.player.dir = { x: initDir.x, y: initDir.y }; game.player.desiredDir = { x: initDir.x, y: initDir.y };
     game.player.color = '#ffffff'; game.player.accent = '#ffffff';
     const hud = {
         time: 0, score: 0, best: 8880, kills: 0,
@@ -2320,7 +2322,7 @@ function helpDemoCreate(page) {
     const demoApp = {
         game, hud, control: { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 },
         level: 1, round: 1, generating: false, paused: false, started: true, shake: 0,
-        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: page === 6 ? 1 : 0,
+        playing: false, overlay: '', t: 0, step: 0, bankedHeadLives: 0,
     };
     return demoApp;
 }
@@ -2403,16 +2405,21 @@ function helpDemoStep(app, dt) {
             g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
             g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
             const ph = p.cells[0], eh = d.e && d.e.cells[0];
-            // 玩家速度降 50%（0.9 → 0.45）；从真出生点单调走到死端通道，到 x=7 就停住，绝不来回走。
-            if (!d.inCorridor && ph.y === 10 && ph.x >= 2) d.inCorridor = true;
+            // 玩家速度降 50%（0.9 → 0.45）；从真出生点走到路口再拐进死端通道，绝不提前转向。
+            // 严格走到路口格才转向：只在当前格已可沿新方向直行时才改向，绝不提前预拐。
+            // 路口顺序：出生点[6,8]→[4,8]下拐→[4,10]右拐→一路直行到死端[11,10]。
+            if (!d.turnedDown && ph.x === 4 && ph.y === 8 && p.moveProgress >= 0.5) {
+                d.turnedDown = true;
+                p.dir = { x: 0, y: 1 }; p.desiredDir = { x: 0, y: 1 };
+            }
+            if (!d.inCorridor && ph.x === 4 && ph.y === 10 && p.moveProgress >= 0.5) d.inCorridor = true;
             if (d.inCorridor) {
                 p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
                 // 一直往前走，直到顶到死端墙（x=11 是 NPC 头占据的死端尽头格，再往前是 x=12 实墙）
                 if (!d.e || d.e.alive || ph.x < 10)
                     g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             } else {
-                const cdir = helpDemoBfsDir(g.maze, [ph.x, ph.y], [2, 10]);
-                if (cdir) { p.dir = cdir; p.desiredDir = cdir; }
+                // 还没走到 [4,10] 路口：沿当前方向直行，不提前转向
                 g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             }
             g.updateEnemyColors();
@@ -2488,24 +2495,6 @@ function helpDemoStep(app, dt) {
             if (d.e && d.e.alive) drive(d.e, [[3, 10], [0, 10]], 'eRoute', d.eSpd);
             g.updateCorpses(dt);
         }
-    } else if (p0 === 6) { // 生命：真 1 节头命（白龙）+ 真 HUD 命/头计数，真吃星翻盘
-        if (d.step === 0) {
-            const f = fruitAhead(3);
-            if (f) { g.fruits.push(f); d.step = 1; }
-        } else if (d.step === 1) {
-            if (g.fruits.length === 0 && p.cells.length > 1) {
-                d.step = 2; d.ate = true; d.hud.banner = t('fruit', TUNING.fruitScore); d.hud.bannerTimer = 2;
-            } else if (g.fruits.length === 0) {
-                // 刚吃完果、规则立刻刷了下一颗：只标一次「吃到星果」，别反复刷
-                if (!d.ate) { d.ate = true; d.hud.banner = t('fruit', TUNING.fruitScore); d.hud.bannerTimer = 2; }
-                d.step = 2;
-            }
-        }
-        g.update(dt);
-        if (!d.ate) { const f = fruitAhead(3); if (f && !g.fruits.length) g.fruits.push(f); }
-        d.hud.bannerTimer = Math.max(0, (d.hud.bannerTimer || 0) - dt);
-        if (d.hud.bannerTimer === 0) d.hud.banner = '';
-        d.hud.length = p.cells.length;
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
     d.hud.time = g.elapsed; d.hud.speed = speedForLength(p.cells.length);
@@ -2579,10 +2568,10 @@ function drawDemoScene(ctx, d) {
     ctx.save();
     ctx.fillStyle = 'rgba(4,12,24,0.88)'; ctx.fillRect(0, 0, W, 32);
     ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
-    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙', '生命']
-                                 : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH','LIVES'];
+    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙']
+                                 : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH'];
     text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + titles[p], 12, 16, 13, '#ffe27a', 'left', '800');
-    text(ctx, (p + 1) + ' / 7', W - 42, 16, 11, '#7fe8dc', 'center', '700');
+    text(ctx, (p + 1) + ' / 6', W - 42, 16, 11, '#7fe8dc', 'center', '700');
     ctx.restore();
     // 底部规则说明（压在操作栏上沿，不挡地图）
     const lines = LANG === 'zh' ? [
@@ -2591,16 +2580,14 @@ function drawDemoScene(ctx, d) {
         ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
         ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
         ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢'],
-        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢'],
-        ['命用完还有头命，复活只剩头', '头跑得最快，抓机会吃星翻盘']
+        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢']
     ] : [
         ['Arrows / WASD / left stick to turn', 'No instant reverse. Turn in 4 directions'],
         ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
         ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
         ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
         ['Head-on crash: tie goes to you', 'Gold dragon is your length — you win'],
-        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
-        ['Out of lives? Head lives revive you', 'Head-only, fastest — grab stars to comeback']
+        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win']
     ];
     // 帮助提示卡片：挪到地图中间偏下，带「帮助提示」主题标题 + 放大的字号 + 底部大关闭按钮，
     // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。

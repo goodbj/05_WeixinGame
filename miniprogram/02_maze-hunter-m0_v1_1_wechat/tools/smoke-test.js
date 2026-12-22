@@ -805,14 +805,14 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(game.fruits.length === before, '场上已有果时不应再刷第二颗');
 });
 
-ok('帮助页：语言按钮旁 ? 按钮打开，7 页实机演示逐页渲染不崩', () => {
+ok('帮助页：语言按钮旁 ? 按钮打开，6 页实机演示逐页渲染不崩', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
     assert(src.indexOf('const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }') >= 0, '语言按钮旁应有帮助按钮常量');
     assert(src.indexOf('const nearHelpButton =') >= 0, '应有帮助按钮命中判定');
     assert(src.indexOf("if (nearHelpButton(x, y)) { app.helpOpen = true;") >= 0, '点 ? 应打开帮助页');
-    assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 7;') >= 0, '点右侧应翻页（7页循环）');
+    assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 6;') >= 0, '点右侧应翻页（6页循环）');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
     assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }') >= 0, '帮助页动画应逐帧推进并驱动独立演示局');
     assert(src.indexOf('const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 }') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方大按钮）');
@@ -825,7 +825,7 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页实机演示逐页渲染�
         '演示页应由真 Game 逻辑推进（移动/吃果/开火/对撞），不另造假动画');
     assert(src.indexOf('const demoCreature =') < 0 && src.indexOf('demoDragon(') < 0, '不应残留旧版自绘示例龙');
     assert(typeof t.drawHelpPage === 'function', '应暴露 drawHelpPage 供测试');
-    // 动态：7 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作。
+    // 动态：6 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作。
     const calls = [];
     const hctx = new Proxy({}, {
         get(tg, k) {
@@ -835,7 +835,7 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页实机演示逐页渲染�
         },
         set(tg, k, v) { calls.push('set:' + k); return true; },
     });
-    for (let p = 0; p < 7; p++) {
+    for (let p = 0; p < 6; p++) {
         app.helpOpen = true; app.helpPage = p; app.helpAnim = 0.5 + p * 0.3;
         calls.length = 0;
         t.drawHelpPage(hctx, app);
