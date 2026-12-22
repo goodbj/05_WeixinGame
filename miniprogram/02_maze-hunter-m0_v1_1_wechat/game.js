@@ -6079,7 +6079,7 @@ function helpDemoCreate(page) {
     for (const e of game.enemies) { e.alive = false; e.warning = 0; }
     game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
     game.spawnedCount = 999;
-    game.player.cells = Array.from({ length: page === 6 ? 1 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
+    game.player.cells = Array.from({ length: page === 2 ? 2 : page === 6 ? 1 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
     game.syncTrail(game.player);
     game.player.dir = { x: 1, y: 0 }; game.player.desiredDir = { x: 1, y: 0 };
     game.player.color = '#ffffff'; game.player.accent = '#ffffff';
@@ -6108,6 +6108,26 @@ function helpDemoClear(game) {
     game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
     game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = [];
     game.phase = 'playing'; game.kills = 0;
+}
+/** 帮助页演示专用：迷宫 BFS 求下一步方向（沿真道路走，不穿墙）。 */
+function helpDemoBfsDir(maze, from, goal) {
+    const q = [[from[0], from[1]]], prev = new Map();
+    prev.set(from[0] + ',' + from[1], null);
+    while (q.length) {
+        const [x, y] = q.shift();
+        if (x === goal[0] && y === goal[1]) break;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+            if (!maze.isWall(nx, ny) && !prev.has(k)) { prev.set(k, [x, y]); q.push([nx, ny]); }
+        }
+    }
+    let cur = goal;
+    while (cur) {
+        const par = prev.get(cur[0] + ',' + cur[1]);
+        if (par && par[0] === from[0] && par[1] === from[1]) return { x: cur[0] - from[0], y: cur[1] - from[1] };
+        cur = par;
+    }
+    return null;
 }
 function helpDemoStep(app, dt) {
     const d = app.helpDemo;
@@ -6138,23 +6158,34 @@ function helpDemoStep(app, dt) {
         g.update(dt);
         if (!d.ate) { const f = fruitAhead(3); if (f && !g.fruits.length) g.fruits.push(f); }
         d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 2) { // 打尾巴：死端里 NPC 顶墙不动，玩家从身后边走边打，真子弹逐节削光直到爆头
+    } else if (p0 === 2) { // 打尾巴：玩家从真出生点走往死端，NPC 一字排开顶死端不动，逐节打光并随长度变色
         if (d.step === 0) {
-            // seed 203 的 y=10 是 x0..10 真通道、x=11 是墙：红龙 6 节顶在死端 x=10，朝右顶墙不走。
-            // 玩家 2 节从 x=2 出发向右推进，一路朝右真吐弹打掉红龙尾巴。
-            p.cells = [{ x: 2, y: 10 }, { x: 1, y: 10 }];
-            p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
-            g.syncTrail(p);
+            // 玩家用真出生点 [6,8] 的 2 节白龙（绝不瞬移）；NPC 一字排开顶在 seed 203 的 y=10 真死端 x=10，
+            // 头在 x=10 朝右顶墙，身体依次 x=9..5，共 6 节。
             const e = helpDemoNpc(g, { x: 10, y: 10 }, { x: 1, y: 0 }, 6, '#ff5d73', '#ffd0d8');
+            e.cells = Array.from({ length: 6 }, (_, i) => ({ x: 10 - i, y: 10 }));
+            e.trail = e.cells.map((c) => ({ x: c.x, y: c.y }));
+            e.trail.push({ x: 4, y: 10 });
             e.aiStates = 0; d.e = e; d.eStartLen = 6; d.step = 1;
         } else if (d.step === 1) {
-            // 玩家真诚推进（只推玩家与真子弹，不调 g.update 的 AI/头头判定），
-            // 红龙在死端顶住不动，真子弹一节一节削尾，最后爆头击杀。
+            // 玩家真诚推进 + 真 shoot 节流；不调 g.update 的 AI/头头判定，
+            // 红龙顶死端不动，真子弹逐节削尾，每帧跑真 updateEnemyColors() 按长度红→黄→绿变色。
             g.elapsed += dt;
             g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
             g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
-            if (p.cells[0].x < 7) g.advance(p, dt, TUNING.baseSpeed * 0.6);
-            if (!g.bullets.some((b) => b.owner === 'player')) g.shoot();
+            const ph = p.cells[0], eh = d.e && d.e.cells[0];
+            // 先沿真迷宫道路走到死端通道入口 (2,10)，再朝右推进到 x=7 停住（不贴脸）
+            if (!(ph.y === 10 && ph.x >= 2 && ph.x <= 7)) {
+                const cdir = helpDemoBfsDir(g.maze, [ph.x, ph.y], [2, 10]);
+                if (cdir) { p.dir = cdir; p.desiredDir = cdir; }
+            } else {
+                p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
+            }
+            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.9);
+            g.updateEnemyColors();
+            // 进入死端通道且位于红龙左侧才真吐弹，路上不浪费子弹
+            const p2 = p.cells[0];
+            if (d.e && d.e.alive && p2.y === 10 && p2.x < eh.x && !g.bullets.some((b) => b.owner === 'player')) g.shoot();
             if (d.e && d.e.alive && d.e.cells.length < d.eStartLen) {
                 d.eStartLen = d.e.cells.length;
                 d.hud.banner = t('hit', 'NPC'); d.hud.bannerTimer = 1.6;
