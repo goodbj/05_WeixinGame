@@ -3394,14 +3394,14 @@ function createSfx() {
             return null;
         }
     };
-    const blip = (freq, dur, type, gain, slideTo) => {
+    const blip = (freq, dur, type, gain, slideTo, delay) => {
         const ac = ensure();
         if (!ac)
             return;
         try {
             const osc = ac.createOscillator();
             const g = ac.createGain();
-            const t0 = ac.currentTime;
+            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout
             osc.type = type;
             osc.frequency.setValueAtTime(freq, t0);
             if (slideTo !== undefined)
@@ -3450,7 +3450,16 @@ function createSfx() {
                     blip(784, 0.20, 'triangle', 0.07, 784);   // G
                     break;
                 case 'victory':
-                    blip(523, 0.4, 'triangle', 0.08, 1046);
+                    // 胜利音乐：4 秒上行旋律（老泡儿 2026-12-22 定稿，每关清场后播）
+                    blip(523, 0.35, 'triangle', 0.07, 523, 0.00);   // C
+                    blip(659, 0.35, 'triangle', 0.07, 659, 0.35);   // E
+                    blip(784, 0.35, 'triangle', 0.07, 784, 0.70);   // G
+                    blip(1046, 0.50, 'triangle', 0.07, 1046, 1.05); // C 高音
+                    blip(784, 0.35, 'sine', 0.06, 784, 1.70);      // G
+                    blip(880, 0.35, 'sine', 0.06, 880, 2.05);      // A
+                    blip(988, 0.35, 'sine', 0.06, 988, 2.40);      // B
+                    blip(1046, 0.90, 'triangle', 0.08, 1046, 2.75);// C 收尾长音
+                    blip(1318, 0.90, 'sine', 0.04, 1318, 2.75);    // 高八度泛音
                     break;
                 case 'warn':
                     blip(330, 0.14, 'square', 0.05, 494); // NPC 出生预警：短促提示
@@ -5103,11 +5112,18 @@ class Game {
     }
     updateFruits(dt) {
         var _a, _b;
+        // 玩家被打短/复活成更少节数：立刻按新节数重算出果间隔（1节最勤），别干等旧的长倒计时。
+        const curLen = this.player.cells.length;
+        if (this._lastFruitLen !== undefined && curLen < this._lastFruitLen) {
+            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(curLen);
+        }
+        this._lastFruitLen = curLen;
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
             this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
             this.spawnFruit();
         }
+        const playerLenBefore = this.player.cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）
         const eaters = [{ c: this.player, isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
         for (let i = this.fruits.length - 1; i >= 0; i--) {
             const f = this.fruits[i];
@@ -5136,11 +5152,11 @@ class Game {
                 this.events.onEnemyFruit(c);
             }
             // 吃完就定下一颗：1 节立刻刷；>=2 节按对照表重新计时（2 节 22~66s，满节 80~240s）
-            if (this.player.cells.length <= 1) {
+            if (playerLenBefore <= 1) {
                 this.fruitTimer = 0;
                 this.spawnFruit();
             } else {
-                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
+                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(playerLenBefore);
             }
         }
     }
@@ -5631,14 +5647,15 @@ const CLASSIC_DRAGON_SKIN = {
         if (showMouth) {
             const my = -r * 0.86;
             if (flash > 0.05) {
+                // 老泡儿 2026-12-22 定稿：吐弹张 O 嘴整体再放大一倍（口腔/弹丸残影同步放大），常态小 ω 不变。
                 ctx.fillStyle = '#08131c';
-                ctx.beginPath(); ctx.ellipse(0, my, r * (0.10 + 0.10 * flash), r * (0.10 + 0.14 * flash), 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(0, my, r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash), 0, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = '#ff8fa8';
-                ctx.beginPath(); ctx.ellipse(0, my, r * 0.06 * flash, r * 0.07 * flash, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(0, my, r * 0.12 * flash, r * 0.14 * flash, 0, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = accent; ctx.globalAlpha = alpha * 0.9 * flash;
-                ctx.beginPath(); ctx.arc(0, my - r * (0.42 + 0.1 * flash), r * 0.10, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, my - r * (0.52 + 0.1 * flash), r * 0.20, 0, Math.PI * 2); ctx.fill();
                 ctx.globalAlpha = alpha * 0.45 * flash;
-                ctx.beginPath(); ctx.arc(0, my - r * (0.62 + 0.1 * flash), r * 0.07, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, my - r * (0.80 + 0.1 * flash), r * 0.14, 0, Math.PI * 2); ctx.fill();
                 ctx.globalAlpha = alpha;
             } else {
                 ctx.strokeStyle = '#08131c'; ctx.lineWidth = Math.max(1.5, r * 0.06);
@@ -6516,6 +6533,7 @@ function boot() {
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
         onVictoryDelay: () => {
+            sfx.play('victory'); // 敌龙清零立刻播 4 秒胜利音乐
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
             // 用 setTimeout 让主循环先把本帧画完，避免同步生成卡住倒计时第一帧。
             setTimeout(() => {

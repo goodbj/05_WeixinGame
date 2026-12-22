@@ -467,14 +467,15 @@ const CLASSIC_DRAGON_SKIN = {
         if (showMouth) {
             const my = -r * 0.86;
             if (flash > 0.05) {
+                // 老泡儿 2026-12-22 定稿：吐弹张 O 嘴整体再放大一倍（口腔/弹丸残影同步放大），常态小 ω 不变。
                 ctx.fillStyle = '#08131c';
-                ctx.beginPath(); ctx.ellipse(0, my, r * (0.10 + 0.10 * flash), r * (0.10 + 0.14 * flash), 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(0, my, r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash), 0, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = '#ff8fa8';
-                ctx.beginPath(); ctx.ellipse(0, my, r * 0.06 * flash, r * 0.07 * flash, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.ellipse(0, my, r * 0.12 * flash, r * 0.14 * flash, 0, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = accent; ctx.globalAlpha = alpha * 0.9 * flash;
-                ctx.beginPath(); ctx.arc(0, my - r * (0.42 + 0.1 * flash), r * 0.10, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, my - r * (0.52 + 0.1 * flash), r * 0.20, 0, Math.PI * 2); ctx.fill();
                 ctx.globalAlpha = alpha * 0.45 * flash;
-                ctx.beginPath(); ctx.arc(0, my - r * (0.62 + 0.1 * flash), r * 0.07, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, my - r * (0.80 + 0.1 * flash), r * 0.14, 0, Math.PI * 2); ctx.fill();
                 ctx.globalAlpha = alpha;
             } else {
                 ctx.strokeStyle = '#08131c'; ctx.lineWidth = Math.max(1.5, r * 0.06);
@@ -2168,6 +2169,64 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     const prefetchAnchor = '            }, 32);';
     if (!js.includes(prefetchAnchor)) die('过关算图延时锚点未找到');
     js = js.replace(prefetchAnchor, '            }, 1000); // 敌龙清零1秒后才开始算下一关地图');
+}
+
+// 4c7. 老泡儿 2026-12-22 三项：①每关胜利播3~5秒胜利音乐 ②吐弹嘴再大一倍 ③1头/1头1尾出果实测无效修复。
+{
+    // ⑤ 胜利音乐：blip 扩展第6参 delay（按音频时钟排程，不靠 setTimeout），victory case 播 4 秒上行旋律。
+    const blipAnchor = '    const blip = (freq, dur, type, gain, slideTo) => {';
+    if (!js.includes(blipAnchor)) die('胜利音乐：blip 定义锚点未找到');
+    js = js.replace(blipAnchor, '    const blip = (freq, dur, type, gain, slideTo, delay) => {');
+    const t0Anchor = '            const t0 = ac.currentTime;';
+    if (!js.includes(t0Anchor)) die('胜利音乐：blip t0 锚点未找到');
+    js = js.replace(t0Anchor, '            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout');
+
+    // victory case：3~5 秒胜利音乐（上行大调琶音 + 收尾和弦，约 4 秒），替换原来 0.4 秒短音。
+    const victoryOld = "                case 'victory':\r\n                    blip(523, 0.4, 'triangle', 0.08, 1046);\r\n                    break;";
+    const victoryOldLf = victoryOld.replace(/\r\n/g, '\n');
+    const victoryNew = "                case 'victory':\r\n" +
+        "                    // 胜利音乐：4 秒上行旋律（老泡儿 2026-12-22 定稿，每关清场后播）\r\n" +
+        "                    blip(523, 0.35, 'triangle', 0.07, 523, 0.00);   // C\r\n" +
+        "                    blip(659, 0.35, 'triangle', 0.07, 659, 0.35);   // E\r\n" +
+        "                    blip(784, 0.35, 'triangle', 0.07, 784, 0.70);   // G\r\n" +
+        "                    blip(1046, 0.50, 'triangle', 0.07, 1046, 1.05); // C 高音\r\n" +
+        "                    blip(784, 0.35, 'sine', 0.06, 784, 1.70);      // G\r\n" +
+        "                    blip(880, 0.35, 'sine', 0.06, 880, 2.05);      // A\r\n" +
+        "                    blip(988, 0.35, 'sine', 0.06, 988, 2.40);      // B\r\n" +
+        "                    blip(1046, 0.90, 'triangle', 0.08, 1046, 2.75);// C 收尾长音\r\n" +
+        "                    blip(1318, 0.90, 'sine', 0.04, 1318, 2.75);    // 高八度泛音\r\n" +
+        "                    break;";
+    if (!js.includes(victoryOld) && !js.includes(victoryOldLf)) die('胜利音乐：victory case 锚点未找到');
+    js = js.replace(victoryOld, victoryNew).replace(victoryOldLf, victoryNew.replace(/\r\n/g, '\n'));
+
+    // 敌人被杀光那一刻（onVictoryDelay 触发）就播胜利音乐，不必等结算界面。
+    const vdAnchor = '        onVictoryDelay: () => {\r\n            // 全清自由活动这 5 秒先别闲着';
+    if (!js.includes(vdAnchor) && !js.includes(vdAnchor.replace(/\r\n/g, '\n'))) die('胜利音乐：onVictoryDelay 锚点未找到');
+    js = js.replace(vdAnchor, '        onVictoryDelay: () => {\r\n            sfx.play(\'victory\'); // 敌龙清零立刻播 4 秒胜利音乐\r\n            // 全清自由活动这 5 秒先别闲着')
+        .replace(vdAnchor.replace(/\r\n/g, '\n'), '        onVictoryDelay: () => {\n            sfx.play(\'victory\'); // 敌龙清零立刻播 4 秒胜利音乐\n            // 全清自由活动这 5 秒先别闲着');
+
+    // ⑦ 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，
+    //    所以"1节立刻刷"永远进不去。改为吃果前记录玩家节数（playerLenBefore），用它判断。
+    const eatersAnchor = '        const eaters = [{ c: this.player, isPlayer: true }]';
+    if (!js.includes(eatersAnchor)) die('出果修复：eaters 锚点未找到');
+    js = js.replace(eatersAnchor, '        const playerLenBefore = this.player.cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）\r\n' + eatersAnchor);
+    const decideAnchor = '            if (this.player.cells.length <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);\r\n            }';
+    if (!js.includes(decideAnchor) && !js.includes(decideAnchor.replace(/\r\n/g, '\n'))) die('出果修复：吃果后判断锚点未找到');
+    const decideNew = '            if (playerLenBefore <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(playerLenBefore);\r\n            }';
+    js = js.replace(decideAnchor, decideNew).replace(decideAnchor.replace(/\r\n/g, '\n'), decideNew.replace(/\r\n/g, '\n'));
+
+    // ⑦ 真凶补刀：玩家被打短/复活成 1 节时，fruitTimer 还留着上颗果子按长节数设的长倒计时
+    //    （最多 90×1.667=150 秒），"1节出果最勤"根本没机会生效。检测到节数变少就按当前节数重算一次。
+    const tickAnchor = '        this.fruitTimer -= dt;\r\n        if (this.fruitTimer <= 0) {';
+    if (!js.includes(tickAnchor) && !js.includes(tickAnchor.replace(/\r\n/g, '\n'))) die('出果修复：fruitTimer 递减锚点未找到');
+    const tickNew = '        // 玩家被打短/复活成更少节数：立刻按新节数重算出果间隔（1节最勤），别干等旧的长倒计时。\r\n' +
+        '        const curLen = this.player.cells.length;\r\n' +
+        '        if (this._lastFruitLen !== undefined && curLen < this._lastFruitLen) {\r\n' +
+        '            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(curLen);\r\n' +
+        '        }\r\n' +
+        '        this._lastFruitLen = curLen;\r\n' +
+        tickAnchor;
+    js = js.replace(tickAnchor, tickNew).replace(tickAnchor.replace(/\r\n/g, '\n'), tickNew.replace(/\r\n/g, '\n'));
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）

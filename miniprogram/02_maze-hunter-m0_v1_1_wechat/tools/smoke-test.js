@@ -461,7 +461,7 @@ ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无�
     // 吐弹嘴部（老泡儿 2026-12-22 定稿）：经典皮肤 head 画前端小 ω 嘴 + 张 O 喷弹残影。
     const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy\) \{([\s\S]*?)\n    \}/);
     assert(skinHead && skinHead[1].indexOf('const flash = Math.min(1, Math.max(0, shootFlash || 0))') >= 0, '经典皮肤 head 应接收并归一化吐弹 flash');
-    assert(skinHead && skinHead[1].indexOf("ctx.ellipse(0, my, r * (0.10 + 0.10 * flash)") >= 0, '经典皮肤 head 应在 flash>0 时张 O 嘴');
+    assert(skinHead && skinHead[1].indexOf("ctx.ellipse(0, my, r * (0.20 + 0.20 * flash)") >= 0, '经典皮肤 head 应在 flash>0 时张大 O 嘴（再大一倍）');
     assert(skinHead && skinHead[1].indexOf('moveTo(-r * 0.15, my)') >= 0, '经典皮肤 head 应在 flash=0 时画小 ω 嘴');
     // 实走身段也调用 drawHeadShape（头节），且朝向修复用 +dir（不是 -dir 画反）
     assert(/drawHeadShape\(ctx, size, c\.color, c\.accent, headAlpha, true, \(c\.shootFlash \|\| 0\) \/ 0\.18, c\.kind !== 'player'\)/.test(src), '实走身段头节应复用带 flash/isEnemy 参数的真龙头（NPC 用 !== player 判敌）');
@@ -729,9 +729,9 @@ ok('老泡儿四项：出果设定 + 头命铃铛 + 命奖励喜悦音 + 过关1
     assert(typeof t.fruitLengthScale === 'function', '应暴露 fruitLengthScale');
     assert(Math.abs(t.fruitLengthScale(1) - 0.35) < 1e-9, '1节(只剩头) 出果倍率 0.35（最勤）');
     assert(Math.abs(t.fruitLengthScale(2) - 0.442) < 0.002, '2节(1头1尾) 出果倍率约 0.442');
-    assert(src.indexOf('if (this.player.cells.length <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();') >= 0
-        || src.indexOf('if (this.player.cells.length <= 1) {\n                this.fruitTimer = 0;\n                this.spawnFruit();') >= 0,
-        '1节吃果后应立刻刷下一颗');
+    assert(src.indexOf('if (playerLenBefore <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();') >= 0
+        || src.indexOf('if (playerLenBefore <= 1) {\n                this.fruitTimer = 0;\n                this.spawnFruit();') >= 0,
+        '1节吃果后应立刻刷下一颗（按吃果前节数判断）');
     // ② 头命奖励铃铛音：case 'headLife' 高频双音 + 奖励点 sfx.play('headLife')。
     assert(src.indexOf("case 'headLife':") >= 0, '应有 headLife 铃铛音 case');
     assert(src.indexOf("blip(1568, 0.18, 'sine', 0.08, 2093)") >= 0, '铃铛音应为高频 sine 双音（叮铃）');
@@ -743,6 +743,47 @@ ok('老泡儿四项：出果设定 + 头命铃铛 + 命奖励喜悦音 + 过关1
     // ④ 过关算图延时 1 秒：nextTemplateCache 预生成 setTimeout 32ms → 1000ms。
     assert(src.indexOf('}, 1000); // 敌龙清零1秒后才开始算下一关地图') >= 0, '过关后应延时 1 秒才开始算下一关地图');
     assert(src.indexOf('}, 32); // 下一关地图') < 0, '过关预生成不应残留 32ms 立即算图（别处的 32ms 不算）');
+});
+
+ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头出果实测修复', () => {
+    // ⑤ 胜利音乐：blip 支持延时排程 + victory case 4 秒旋律 + 清场即播。
+    assert(src.indexOf('const blip = (freq, dur, type, gain, slideTo, delay) =>') >= 0, 'blip 应支持第6参 delay 排程');
+    assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
+    assert(src.indexOf("// 胜利音乐：4 秒上行旋律") >= 0, 'victory 应是 3~5 秒胜利音乐（4 秒）');
+    assert(src.indexOf("sfx.play('victory'); // 敌龙清零立刻播 4 秒胜利音乐") >= 0, '敌龙清零那一刻应播胜利音乐');
+    // ⑥ 吐弹嘴再大一倍：O 嘴椭圆系数 0.10→0.20、0.14→0.28；常态 ω 不动。
+    assert(src.indexOf('r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash)') >= 0, '吐弹 O 嘴应比上版再大一倍');
+    assert(src.indexOf('r * (0.10 + 0.10 * flash)') < 0, '不应残留旧的小嘴尺寸');
+    assert(src.indexOf('moveTo(-r * 0.15, my)') >= 0, '常态小 ω 嘴不变');
+    // ⑦ 出果实测无效修复：吃果前记录节数 playerLenBefore，用它判断，不用吃果后已 push 的节数。
+    assert(src.indexOf('const playerLenBefore = this.player.cells.length;') >= 0, '应记录吃果前节数');
+    assert(src.indexOf('if (playerLenBefore <= 1) {') >= 0, '1节立刻刷应按吃果前节数判断');
+    assert(src.indexOf('fruitLengthScale(playerLenBefore)') >= 0, '>=2节按表重算应用吃果前节数');
+    // 动态：玩家 1 节时吃果 → 立刻刷下一颗（fruitTimer=0 且场上补 1 颗）。
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    game.debugSetLength(game.player, 1);
+    game.fruits.length = 0;
+    game.fruitTimer = 999;
+    game.debugSpawnFruitAt(game.player.cells[0].x, game.player.cells[0].y);
+    game.updateFruits(0.016);
+    assert(game.fruitTimer === 0, '1节吃果后 fruitTimer 应立刻归零（实测无效 bug 修复）');
+    assert(game.fruits.length === 1, '1节吃果后应立刻补 1 颗（场上始终有果）');
+    // 玩家 2 节时吃果 → 按表重算（>0，不立刻刷）。
+    game.debugSetLength(game.player, 2);
+    game.fruits.length = 0;
+    game.fruitTimer = 999;
+    game.debugSpawnFruitAt(game.player.cells[0].x, game.player.cells[0].y);
+    game.updateFruits(0.016);
+    assert(game.fruitTimer > 0, '2节吃果后应按表重算，不立刻刷');
+    // 真凶：玩家被打短/复活成 1 节时，旧的 fruitTimer 是长节数设的长倒计时 → 检测节数变少立刻重算。
+    game.debugSetLength(game.player, 8);
+    game._lastFruitLen = 8;
+    game.fruitTimer = 999; // 模拟满节时长倒计时
+    game.fruits.length = 0;
+    game.debugSetLength(game.player, 1);
+    game.updateFruits(0.016);
+    assert(game.fruitTimer < 999, '从8节掉到1节应重算出果间隔（1节最勤），不能干等旧的长倒计时');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
