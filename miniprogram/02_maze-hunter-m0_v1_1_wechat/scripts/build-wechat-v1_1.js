@@ -2385,26 +2385,36 @@ function helpDemoStep(app, dt) {
         g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
         d.hud.banner = d.step >= 3 ? t('hit', 'NPC') : t('fire');
         d.hud.bannerTimer = 2;
-    } else if (p0 === 3) { // 爆头：真子弹打掉真 NPC 最后一节头，真 +50 浮字 + 真尸体灰化
+    } else if (p0 === 3) { // 爆头：真白龙与真 1 节红龙迎面走起来，跑近了真吐弹打头，真 +50 浮字 + 真尸体灰化
         if (d.step === 0) {
-            const f = fruitAhead(4);
+            const f = fruitAhead(5);
             if (f) {
-                const e = helpDemoNpc(g, f, { x: 0, y: 1 }, 1, '#ff5d73', '#ffd0d8');
+                // 红龙 1 节（头即尾，子弹打中就是爆头），朝玩家迎面走；玩家朝右前进。
+                const e = helpDemoNpc(g, f, { x: -1, y: 0 }, 1, '#ff5d73', '#ffd0d8');
                 e.aiStates = 0; d.e = e; d.step = 1;
             }
-        } else if (d.step === 1 && d.t > 0.5) {
-            // 击杀前留一份真身体快照，供爆头后的真尸体灰化渐隐复用
-            d.eCells = d.e.cells.slice(); d.eTrail = (d.e.trail || []).slice();
-            g.shoot(); d.step = 2;
+        } else if (d.step === 1) {
+            // 两条龙都按真速度往前走，不是定格摆拍。
+            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
+            if (d.e && d.e.alive) g.advance(d.e, dt, speedForLength(d.e.cells.length));
+            const ph = p.cells[0], eh = d.e && d.e.cells[0];
+            if (eh && Math.abs(ph.x - eh.x) + Math.abs(ph.y - eh.y) <= 3.5) {
+                // 击杀前留真身体快照（含朝向），供爆头后的真尸体灰化渐隐复用。
+                d.eCells = d.e.cells.slice(); d.eTrail = (d.e.trail || []).slice();
+                d.eDir = { x: d.e.dir.x, y: d.e.dir.y };
+                g.shoot(); d.step = 2;
+            }
         } else if (d.step === 2 && d.e && !d.e.alive) {
             d.step = 3; d.hud.kills = 1; d.hud.banner = t('killHead', 'NPC', TUNING.headShotScore); d.hud.bannerTimer = 3;
-            g.corpses.push({ cells: d.eCells, trail: d.eTrail, moveProgress: d.e.moveProgress || 0,
+            // 爆头击杀没有对撞尸体，补一具真尸体（同 makeCorpse 的灰化渐隐路径；dir 必须有，drawCorpse 要读它算朝向）。
+            g.corpses.push({ cells: d.eCells, trail: d.eTrail, dir: d.eDir, moveProgress: d.e.moveProgress || 0,
                 color: d.e.color, accent: d.e.accent, age: 0, isEnemy: true });
         }
-        g.player.desiredDir = { x: 0, y: 0 };
+        // 只推子弹/粒子/尸体，不推 AI、不判头头对撞：这页演的是「爆头」，不能让对撞抢戏。
         g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
         g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
         g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
+        d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
     } else if (p0 === 4) { // 对撞：真长龙 vs 真短龙迎面撞，真判定、真尸体冻结灰化
         if (d.step === 0) {
             const f = fruitAhead(4);
@@ -2442,6 +2452,11 @@ function helpDemoStep(app, dt) {
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
     d.hud.time = g.elapsed; d.hud.speed = speedForLength(p.cells.length);
+    // 爆头/对撞页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
+    if ((p0 === 3 || p0 === 4) && d.step >= 2 && !g.corpses.length && d.t > 3) {
+        const fresh = helpDemoCreate(p0); fresh.page = p0;
+        app.helpDemo = fresh;
+    }
 }
 function drawDemoScene(ctx, d) {
     const g = d.game;
