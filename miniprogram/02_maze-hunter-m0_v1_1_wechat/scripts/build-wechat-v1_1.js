@@ -778,9 +778,9 @@ function __respawnDir(maze,spot){
 
     // 4g-3. 连发节流：两颗子弹之间至少隔 0.1 秒（老泡儿 2026-12-22：点太快两颗叠一起，看不出第二颗发没发）。
     //      用 shootCooldown 倒计时，发一颗锁 0.1s；update 两个分支都递减，死亡/结算也不影响。
-    const SHOOT_GAP = 0.1;
+    const SHOOT_GAP = 0.5;
     const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
-    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};`;
+    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.5 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};`;
     if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
     js = js.replace(shootOld, shootNew);
     // update 两个分支递减：在每处 `this.elapsed += dt;` 后紧跟注入
