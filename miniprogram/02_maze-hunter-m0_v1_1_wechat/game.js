@@ -3660,22 +3660,24 @@ function mazeMeetsSpec(g, targets) {
     function hasLoneDead(g){for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)return true;}return false;}
     // 死端入口岔口化：死端尽头 S 的唯一空邻 A 若有 >=3 出口，S 就是孤零零挂在岔口上，玩家拐不进去打不了头
     // 老泡儿定策（2026-12-22）：只有「孤零零一格」挂岔口才是病灶；2格通道挂岔口是完美死端，不消灭
-    const loneSet=g=>loneOpenCells(g);
-    function deadJunction(g){const lone=loneSet(g);let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
-      if(g[y][x]!=='.'||!lone.has(x+','+y))continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
-      const ax=x+sn[0][0],ay=y+sn[0][1];const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
-      if(an.length>=3)n++;
-    }return n;}
-    // 完美2格死端：视觉2格通道（非孤空）尽头 S 挂在岔口 A（A 出口>=3），玩家拐得进去打头
-    function deadLen2(g){const lone=loneSet(g);let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
-      if(g[y][x]!=='.'||lone.has(x+','+y))continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
-      const ax=x+sn[0][0],ay=y+sn[0][1];const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
-      if(an.length>=3)n++;
-    }return n;}
+    // 一次遍历统计：死端尽头 S（出口1）沿唯一路走，[1,2,2]=标准2格死端，[1,3]/[1,4]=孤零零挂岔口
+    function deadStats(g){let dj=0,d2=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+      if(g[y][x]!=='.')continue;const e0=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(e0.length!==1)continue;
+      const[dx,dy]=e0[0];const ax=x+dx,ay=y+dy;const e1=DIRS.filter(([ex,ey])=>at(g,ax+ex,ay+ey)==='.');
+      if(e1.length>=3){dj++;continue;}
+      // e1==2：继续走一步到 A，看 A 出口数
+      let nx=-1,ny=-1;
+      for(const[ex,ey]of e1){if(ax+ex===x&&ay+ey===y)continue;nx=ax+ex;ny=ay+ey;break;}
+      if(nx<0)continue;
+      const e2=DIRS.filter(([ex,ey])=>at(g,nx+ex,ny+ey)==='.');
+      if(e2.length===2)d2++;
+    }return {dj,d2};}
+    function deadJunction(g){return deadStats(g).dj;}
+    function deadLen2(g){return deadStats(g).d2;}
     function fixDeadJunction(g){
       // 死端尽头 S 挂在岔口 A（A 出口>=3）→ 优先堵 A 的多余出口，让 A 只剩 S + 来路 2 出口，玩家拐得进去
       // 边路 A 兜底：A 的多余出口也在边路（禁放砖），改为堵 S 本身（S 在内圈），让 A 降回 2 出口
-      for(let guard=0;guard<24;guard++){
+      for(let guard=0;guard<2;guard++){
         const djNow=deadJunction(g);
         if(djNow===0)return true;
         let did=false;
@@ -3795,13 +3797,13 @@ function mazeMeetsSpec(g, targets) {
       // ② 按老泡儿顺序补空场：4xN → 3xN → 2xN，剩余即保留的双通道
       const fitAndScore=(cells,mode)=>{
         for(const[x,y]of cells){if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')return null;}
-        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g), dj0=deadJunction(g);
+        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g);
         for(const[x,y]of cells)g[y][x]='#';
         const b1=big3(g).n, w1=wideSpots(g,4).length, o21=open2x2(g), dr1=doubleRatio(g), dg1=diagWall(g), tj1=tinyJunction(g);
         const ok=openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
                &&maxCorridorRun(g)<=(relax?5:4)&&(relax||blobOk(g))
                &&fourWay(g)<=(relax?fw0+2:fw0)&&o21<=o20&&dg1<=dg0&&maxCornerChain(g)<=2
-               &&!hasLoneDead(g)&&deadJunction(g)<=dj0
+               &&!hasLoneDead(g)
                &&(mode===4?w1<w0:(mode===3?b1<b0:dr1<dr0&&b1<=b0));
         if(!ok){for(const[x,y]of cells)g[y][x]='.';return null;}
         return true;
@@ -3905,11 +3907,11 @@ function mazeMeetsSpec(g, targets) {
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 8 ? 0 : 1, targetDead);
         var ok = r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob && r.dbl <= dblTarget + 0.005;
         if (ok) {
-          // 2格死端是主力：优先 d2 多的；dj=0 必须满足（孤空挂岔是病灶）
+          // 先保无死角（dj=0），再挑标准2格死端（d2 多）；dj 优先于 d2 避免挑到 relaxed 窄通道图
           if (r.dj === 0 && (!best_r || best_r.dj !== 0 || r.d2 > best_r.d2 || (r.d2 === best_r.d2 && r.dbl < best_r.dbl))) best_r = r;
-          else if (r.dj > 0 && (!best_r || best_r.dj > 0) && (r.d2 > best_r.d2 || (r.d2 === best_r.d2 && r.dj < best_r.dj))) best_r = r;
-          if (r.dj === 0 && r.d2 >= 1) break;
-        } else if (!fallback_r || r.d2 > fallback_r.d2 || (r.d2 === fallback_r.d2 && (r.dj < fallback_r.dj || (r.dj === fallback_r.dj && r.dbl < fallback_r.dbl)))) fallback_r = r;
+          else if (r.dj > 0 && (!best_r || (best_r.dj > 0 && r.d2 > best_r.d2))) best_r = r;
+          if (r.d2 >= 1 && r.dj === 0 && r.dbl <= dblTarget + 0.005) break;
+        } else if (r.neck <= 3 && r.run <= 4 && (!fallback_r || r.dbl < fallback_r.dbl || (r.dbl === fallback_r.dbl && r.d2 > fallback_r.d2) || (r.dbl === fallback_r.dbl && r.d2 === fallback_r.d2 && r.dj < fallback_r.dj))) fallback_r = r;
       }
       if (!best_r) best_r = fallback_r;
       var rows = best_r.g.map(function(r){return r.join('');});
