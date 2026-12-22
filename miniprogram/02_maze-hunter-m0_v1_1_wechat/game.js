@@ -4520,11 +4520,11 @@ class Game {
     }
     shoot() {
         var _a, _b;
-        // 连发节流：两颗子弹至少隔 0.3 秒，杜绝点太快两颗叠一起看不出第二颗。
+        // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。
         const inField = this.bullets.filter((b) => b.owner === 'player').length;
         if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
             return;
-        this.shootCooldown = 0.3;
+        this.shootCooldown = 0.1;
         this.player.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、

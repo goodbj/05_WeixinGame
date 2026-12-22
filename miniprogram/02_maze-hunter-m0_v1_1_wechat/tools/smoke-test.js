@@ -654,13 +654,13 @@ ok('尾部虚拟碰撞点：擦边飞过不判中，贴中尾巴才判中', () =
     assert(Game.bulletHitsTail(6, 0.2, 6, -0.4, c) === false, '离尾锥 1 格飞过不应判中');
 });
 
-ok('连发节流：两颗子弹至少隔 0.3 秒，点太快不叠一起', () => {
-    // 老泡儿 2026-12-22 定稿：0.1 仍重叠、0.5 太钝，0.3 敲死且「任何时候都不要变」。
+ok('连发节流：两颗子弹至少隔 0.1 秒，点太快不叠一起', () => {
+    // 老泡儿 2026-12-22 最新拍板：第二颗子弹发射延迟改成 0.1（历史 0.1→0.5→0.3→又拍回 0.1）。
     // 锁死断言：谁改了常量这里立刻飘红（读构建脚本源码，定稿标记在那儿）
     const BUILD_JS = path.join(__dirname, '..', 'scripts', 'build-wechat-v1_1.js');
     const srcBuild = fs.readFileSync(BUILD_JS, 'utf8');
-    assert(/const SHOOT_GAP = 0\.3; \/\/ 【定稿常量·禁改】/.test(srcBuild), 'SHOOT_GAP 必须是定稿 0.3 且带禁改标记，不许改');
-    assert(src.indexOf('this.shootCooldown = 0.3;') >= 0, '开火后应锁 0.3 秒冷却');
+    assert(/const SHOOT_GAP = 0\.1; \/\/ 【定稿常量·禁改】/.test(srcBuild), 'SHOOT_GAP 必须是最新定稿 0.1 且带禁改标记，不许改');
+    assert(src.indexOf('this.shootCooldown = 0.1;') >= 0, '开火后应锁 0.1 秒冷却');
     assert(src.indexOf('(this.shootCooldown || 0) > 0') >= 0, '冷却未完应拒绝开火');
     const decs = (src.match(/this\.shootCooldown = Math\.max\(0, \(this\.shootCooldown \|\| 0\) - dt\);/g) || []).length;
     assert(decs === 2, 'update 两个分支都应递减冷却，实为 ' + decs);
@@ -669,14 +669,14 @@ ok('连发节流：两颗子弹至少隔 0.3 秒，点太快不叠一起', () =>
     game.phase = 'playing'; game.bullets = []; game.shootCooldown = 0;
     game.shoot();
     assert(game.bullets.length === 1, '第一发应成功');
-    assert(Math.abs(game.shootCooldown - 0.3) < 1e-9, '第一发后冷却应为 0.3');
+    assert(Math.abs(game.shootCooldown - 0.1) < 1e-9, '第一发后冷却应为 0.1');
     game.shoot();
     assert(game.bullets.length === 1, '冷却未完第二发应被拒（不叠一起）');
-    // update 内 dt 被钳在 0.05（防后台跳帧），要 7 步 ×0.05 = 0.35 秒才走完 0.3 冷却
-    for (let i = 0; i < 6; i++) game.update(0.05);
-    assert(game.shootCooldown > 0, '过 0.3 秒前冷却仍未归零');
+    // update 内 dt 被钳在 0.05（防后台跳帧），2 步 ×0.05 = 0.1 秒走完 0.1 冷却
     game.update(0.05);
-    assert(game.shootCooldown === 0, '累计 0.35 秒后冷却应归零');
+    assert(game.shootCooldown > 0, '过 0.1 秒前冷却仍未归零');
+    game.update(0.05);
+    assert(game.shootCooldown === 0, '累计 0.1 秒后冷却应归零');
     const before = game.bullets.length;
     game.shoot();
     assert(game.bullets.length === before + 1, '冷却结束后应能再发一颗');
