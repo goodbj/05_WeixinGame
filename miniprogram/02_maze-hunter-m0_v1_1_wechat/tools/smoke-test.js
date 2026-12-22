@@ -531,11 +531,32 @@ ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.pl
     assert(deathBranch && deathBranch[1].indexOf('onDeath') >= 0, '最终死亡仍走 onDeath');
 });
 
-ok('撞头死回退：第二节身体不会弹到头前（整条回退一帧，头+身体一致）', () => {
-    assert(src.indexOf('cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));') >= 0,
-        '回退头时整条应为 [lastHead].concat(cells.slice(0,-1))（上一帧的头+身体），不能用 slice(1)（当前帧第二节会甩到头前）');
-    assert(src.indexOf('trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));') >= 0,
-        'trail 回退同理，整条退一帧');
+ok('撞头死回退：第二节身体不会弹到头前（丢掉碰撞格新头，整条退一帧）', () => {
+    // 老泡儿 2026-12-22 报：死亡瞬间往前猛探一下，第二节跑到头前面。
+    // 病根：cells[0] 是已探进对方格的新头，cells[1] 才是 lastHead；
+    // 旧写法 [lastHead].concat(cells.slice(0,-1)) 把新头留成第二节 → 顶到头前面。
+    assert(src.indexOf('cells = trail.slice(1);') >= 0,
+        '整条退回碰撞前一帧：cells 应取 trail.slice(1)（丢掉碰撞格新头），不能用 slice(0,-1) 把新头留成第二节');
+    assert(src.indexOf('trail = cells.concat([ cells[cells.length - 1] ]);') >= 0,
+        'trail 回退后应补一个尾端供绘制插值');
+    assert(src.indexOf('cells.slice(0, cells.length - 1));') < 0,
+        '不应残留把新头留成第二节的旧写法');
+    // 动态验证：模拟一条蛇 trail=[新头(5,5), 旧头(5,4), (5,3), 尾(5,3)]，lastHead=(5,4)
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    const fake = {
+        cells: [{x:5,y:5},{x:5,y:4},{x:5,y:3}],
+        trail: [{x:5,y:5},{x:5,y:4},{x:5,y:3},{x:5,y:3}],
+        lastHead: {x:5,y:4}, dir: {x:0,y:1}, color:'#fff', accent:'#fff',
+    };
+    game.corpses.length = 0;
+    game.makeCorpse(fake);
+    const corpse = game.corpses[game.corpses.length - 1];
+    assert(corpse.cells.length === 3, '尸体长度应与原蛇一致（整条退一帧不缩节）');
+    assert(corpse.cells[0].x === 5 && corpse.cells[0].y === 4, '尸体头应回退到碰撞前旧头(5,4)');
+    assert(corpse.cells[1].x === 5 && corpse.cells[1].y === 3, '尸体第二节应为(5,3)，绝非碰撞格新头(5,5)');
+    assert(corpse.trail[0].x === 5 && corpse.trail[0].y === 4, 'trail 头也应回退到旧头(5,4)');
+    assert(corpse.trail[1].x === 5 && corpse.trail[1].y === 3, 'trail 第二节应=身体第二节(5,3)，渲染插值时头不会前探');
 });
 
 ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {

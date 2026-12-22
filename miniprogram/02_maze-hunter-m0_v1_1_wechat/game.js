@@ -5218,17 +5218,13 @@ class Game {
     makeCorpse(c) {
         if (!c || !c.cells || !c.cells.length) return;
         // 对撞瞬间头已探进对方格；尸体回退到碰撞前位置（lastHead），别让输家"往前探一下"再死。
-        let cells = c.cells.slice();
-        if (c.lastHead && cells.length > 1) {
-            const headNow = cells[0];
-            if (headNow.x !== c.lastHead.x || headNow.y !== c.lastHead.y) {
-                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));
-            }
-        }
-        // trail 也要同步回退：尸体渲染优先读 trail[0]，不回退头还是探出去的
+        // 尸体整条退回碰撞前一帧：trail[0]=碰撞格新头，trail[1]=旧头(lastHead)。
+        // 丢掉 trail[0] 即为碰撞前完整蛇身，头不再前探，第二节也不会甩到头前面。
         let trail = (c.trail || []).slice();
+        let cells = c.cells.slice();
         if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {
-            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));
+            cells = trail.slice(1);                              // 碰撞前整条蛇（不含探出去的新头）
+            trail = cells.concat([ cells[cells.length - 1] ]);    // 补一个尾端，供 drawCorpse 插值
         }
         this.corpses.push({
             cells: cells,

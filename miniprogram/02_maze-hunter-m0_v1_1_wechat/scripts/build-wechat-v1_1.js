@@ -556,15 +556,22 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
 }`;
     js = replaceFunction(js, 'drawCreature', creatureNew);
 
-    // f2-2. makeCorpse：整条回退一帧（头+身体一起退），杜绝第二节甩到脑袋前面。
-    //      原真源写法 [lastHead].concat(cells.slice(0,-1)) 才是对的；旧版 [lastHead].concat(cells.slice(1))
-    //      里的 slice(1)[0] 是当前帧第二节（已往前探），会顶到回退后的头前面。
+    // f2-2. makeCorpse 撞头死回退修正（老泡儿 2026-12-22 报：死亡瞬间往前猛探一下，第二节跑到头前面）。
+    //      病根：lastHead = 本帧移动前的头；碰撞时 cells[0]/trail[0] 是已探进对方格的新头，trail[1] 才是旧头。
+    //      旧写法 [lastHead].concat(cells.slice(0,-1)) 把新头留成第二节 → 顶到回退后的头前面。
+    //      正解：整条退回碰撞前一帧 —— cells=trail.slice(1)（碰撞前整条蛇），trail 补一个尾端供插值。
     {
-        const cellAnchor = /(            if \(headNow\.x !== c\.lastHead\.x \|\| headNow\.y !== c\.lastHead\.y\) \{\r?\n)                cells = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(cells\.slice\(0, cells\.length - 1\)\);/;
-        if (!cellAnchor.test(js)) die('撞头死回退：cells 回退锚点未找到');
-        // 真源本来就是整条回退一帧，保持不动（删掉旧的错误替换）
-        const trailAnchor = /(        if \(c\.lastHead && trail\.length > 1 && \(trail\[0\]\.x !== c\.lastHead\.x \|\| trail\[0\]\.y !== c\.lastHead\.y\)\) \{\r?\n)            trail = \[ \{ x: c\.lastHead\.x, y: c\.lastHead\.y \} \]\.concat\(trail\.slice\(0, trail\.length - 1\)\);/;
-        if (!trailAnchor.test(js)) die('撞头死回退：trail 回退锚点未找到');
+        const oldBody = '        let cells = c.cells.slice();\r\n        if (c.lastHead && cells.length > 1) {\r\n            const headNow = cells[0];\r\n            if (headNow.x !== c.lastHead.x || headNow.y !== c.lastHead.y) {\r\n                cells = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(cells.slice(0, cells.length - 1));\r\n            }\r\n        }\r\n        // trail 也要同步回退：尸体渲染优先读 trail[0]，不回退头还是探出去的\r\n        let trail = (c.trail || []).slice();\r\n        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {\r\n            trail = [ { x: c.lastHead.x, y: c.lastHead.y } ].concat(trail.slice(0, trail.length - 1));\r\n        }';
+        const newBody = '        // 尸体整条退回碰撞前一帧：trail[0]=碰撞格新头，trail[1]=旧头(lastHead)。\r\n' +
+            '        // 丢掉 trail[0] 即为碰撞前完整蛇身，头不再前探，第二节也不会甩到头前面。\r\n' +
+            '        let trail = (c.trail || []).slice();\r\n' +
+            '        let cells = c.cells.slice();\r\n' +
+            '        if (c.lastHead && trail.length > 1 && (trail[0].x !== c.lastHead.x || trail[0].y !== c.lastHead.y)) {\r\n' +
+            '            cells = trail.slice(1);                              // 碰撞前整条蛇（不含探出去的新头）\r\n' +
+            '            trail = cells.concat([ cells[cells.length - 1] ]);    // 补一个尾端，供 drawCorpse 插值\r\n' +
+            '        }';
+        if (js.indexOf(oldBody) < 0) die('撞头死回退：makeCorpse 回退块未找到');
+        js = js.replace(oldBody, newBody);
     }
 
     // f2-3. 死亡音效：短促 0.6s 锯齿 → 悲凉长音（三段下行 sine 哀鸣，~1.8s，老泡儿 2026-12-22 要"悲凉点的长音"）
