@@ -232,8 +232,11 @@ js = js.replace("try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on'
     "saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');");
 
 // ============================================================
-// 3. 指针/触摸双发铁律：微信端 onPointerDown noop
+// 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
 // ============================================================
+js = js.replace("onKeyDown() { },", "onKeyDown() { /* 微信小游戏无键盘事件，帮助页文案只写摇杆 */ },");
+js = js.replace("手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P", "左下摇杆移动 / 顶栏开始暂停 / 右下开火");
+js = js.replace("Mobile: joystick to move / center start-pause / fire button · PC: WASD/Arrows + Space + P", "Left stick to move / top bar pause / bottom-right FIRE");
 js = js.replace(
     /onPointerDown\(h\) \{ pointerDownHandlers\.push\(h\); \},/,
     `onPointerDown(h) { void h; /* 微信端禁用 pointer 回调：触摸只走 onTouchTap，防双发 */ },`
@@ -2602,14 +2605,14 @@ function drawDemoScene(ctx, d) {
     ctx.restore();
     // 底部规则说明（压在操作栏上沿，不挡地图）
     const lines = LANG === 'zh' ? [
-        ['用方向键 / WASD / 左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
+        ['用左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
         ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
         ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
         ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
         ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢'],
         ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢']
     ] : [
-        ['Arrows / WASD / left stick to turn', 'No instant reverse. Turn in 4 directions'],
+        ['Use the left stick to turn', 'No instant reverse. Turn in 4 directions'],
         ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
         ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
         ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
