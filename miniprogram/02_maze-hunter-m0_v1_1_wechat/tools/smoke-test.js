@@ -723,5 +723,27 @@ ok('开局玩家随机方向：出生即可行方向，开局自动往前走（�
     assert(dirs.size >= 2, '多个 seed 应至少出现 2 种不同方向（证明随机，不是写死右）');
 });
 
+ok('老泡儿四项：出果设定 + 头命铃铛 + 命奖励喜悦音 + 过关1秒算图', () => {
+    // ① 出果：1节立刻刷、>=2节按 fruitLengthScale 对照表；节数越少越勤。
+    const t = sandbox.__mazeTest;
+    assert(typeof t.fruitLengthScale === 'function', '应暴露 fruitLengthScale');
+    assert(Math.abs(t.fruitLengthScale(1) - 0.35) < 1e-9, '1节(只剩头) 出果倍率 0.35（最勤）');
+    assert(Math.abs(t.fruitLengthScale(2) - 0.442) < 0.002, '2节(1头1尾) 出果倍率约 0.442');
+    assert(src.indexOf('if (this.player.cells.length <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();') >= 0
+        || src.indexOf('if (this.player.cells.length <= 1) {\n                this.fruitTimer = 0;\n                this.spawnFruit();') >= 0,
+        '1节吃果后应立刻刷下一颗');
+    // ② 头命奖励铃铛音：case 'headLife' 高频双音 + 奖励点 sfx.play('headLife')。
+    assert(src.indexOf("case 'headLife':") >= 0, '应有 headLife 铃铛音 case');
+    assert(src.indexOf("blip(1568, 0.18, 'sine', 0.08, 2093)") >= 0, '铃铛音应为高频 sine 双音（叮铃）');
+    assert(src.indexOf("sfx.play('headLife'); // 每3次爆头奖励头命") >= 0, '每3次爆头奖励头命时应播铃铛音');
+    // ③ 命奖励喜悦音：case 'lifeUp' 上行琶音 + 奖励点 sfx.play('lifeUp')。
+    assert(src.indexOf("case 'lifeUp':") >= 0, '应有 lifeUp 喜悦音 case');
+    assert(src.indexOf("blip(523, 0.12, 'triangle'") >= 0, '喜悦音应为上行大三和弦琶音（triangle）');
+    assert(src.indexOf("sfx.play('lifeUp'); // 得分奖励命") >= 0, '得分奖励命时应播喜悦音');
+    // ④ 过关算图延时 1 秒：nextTemplateCache 预生成 setTimeout 32ms → 1000ms。
+    assert(src.indexOf('}, 1000); // 敌龙清零1秒后才开始算下一关地图') >= 0, '过关后应延时 1 秒才开始算下一关地图');
+    assert(src.indexOf('}, 32); // 下一关地图') < 0, '过关预生成不应残留 32ms 立即算图（别处的 32ms 不算）');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);

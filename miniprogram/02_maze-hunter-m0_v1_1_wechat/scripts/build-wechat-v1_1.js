@@ -2131,6 +2131,45 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (!js.includes('fruitLengthScale(this.player.cells.length);\r\n            }') && !js.includes('fruitLengthScale(this.player.cells.length);\n            }')) die('吃果后按对照表计时注入失败');
 }
 
+// 4c6. 老泡儿 2026-12-22 四项：查出果设定(仅核对)、头命铃铛音、命奖励喜悦音、过关延时1秒算图。
+{
+    // ② 清脆铃铛音：新增 case 'headLife'（高频 sine 双音，叮铃），头命奖励时播。
+    const bellAnchor = "                case 'bonus':\r\n                    blip(784, 0.1, 'sine', 0.07, 1174);";
+    if (!js.includes(bellAnchor) && !js.includes(bellAnchor.replace(/\r\n/g, '\n'))) die('铃铛音：bonus 音效锚点未找到');
+    const bellNew = "                case 'headLife':\r\n" +
+        "                    blip(1568, 0.18, 'sine', 0.08, 2093);   // 清脆铃铛：高频叮\r\n" +
+        "                    blip(2093, 0.22, 'sine', 0.05, 1568);   // 泛音铃尾：铃\r\n" +
+        "                    break;\r\n" +
+        bellAnchor;
+    js = js.replace(bellAnchor, bellNew).replace(bellAnchor.replace(/\r\n/g, '\n'), bellNew.replace(/\r\n/g, '\n'));
+
+    // ③ 喜悦音：新增 case 'lifeUp'（上行大三和弦琶音 C-E-G，明朗），命奖励时播。
+    const joyAnchor = "                case 'victory':\r\n                    blip(523, 0.4, 'triangle', 0.08, 1046);";
+    if (!js.includes(joyAnchor) && !js.includes(joyAnchor.replace(/\r\n/g, '\n'))) die('喜悦音：victory 音效锚点未找到');
+    const joyNew = "                case 'lifeUp':\r\n" +
+        "                    blip(523, 0.12, 'triangle', 0.07, 523);   // 喜悦琶音：C\r\n" +
+        "                    blip(659, 0.12, 'triangle', 0.07, 659);   // E\r\n" +
+        "                    blip(784, 0.20, 'triangle', 0.07, 784);   // G\r\n" +
+        "                    break;\r\n" +
+        joyAnchor;
+    js = js.replace(joyAnchor, joyNew).replace(joyAnchor.replace(/\r\n/g, '\n'), joyNew.replace(/\r\n/g, '\n'));
+
+    // ③ 命奖励处播喜悦音（跟在 setBanner(t('lifeBonus')) 后）
+    const lifeBanner = "                    setBanner(t('lifeBonus'));";
+    if (!js.includes(lifeBanner)) die('命奖励 banner 锚点未找到');
+    js = js.replace(lifeBanner, lifeBanner + "\r\n                    sfx.play('lifeUp'); // 得分奖励命：喜悦音");
+
+    // ② 头命奖励处播铃铛音（跟在 setBanner(t('killLife3')) 后）
+    const headBanner = "                setBanner(t('killLife3'));";
+    if (!js.includes(headBanner)) die('头命奖励 banner 锚点未找到');
+    js = js.replace(headBanner, headBanner + "\r\n                sfx.play('headLife'); // 每3次爆头奖励头命：清脆铃铛音");
+
+    // ④ 过关算图延时 32ms → 1000ms（敌龙清零进入自由活动后，1 秒才开始算下一关地图）
+    const prefetchAnchor = '            }, 32);';
+    if (!js.includes(prefetchAnchor)) die('过关算图延时锚点未找到');
+    js = js.replace(prefetchAnchor, '            }, 1000); // 敌龙清零1秒后才开始算下一关地图');
+}
+
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
 {
     const probeAnchor = 'globalThis.__mazeTest = {';

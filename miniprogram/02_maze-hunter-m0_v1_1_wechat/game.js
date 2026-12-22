@@ -3431,6 +3431,10 @@ function createSfx() {
                 case 'fruit':
                     blip(660, 0.12, 'sine', 0.08, 990);
                     break;
+                case 'headLife':
+                    blip(1568, 0.18, 'sine', 0.08, 2093);   // 清脆铃铛：高频叮
+                    blip(2093, 0.22, 'sine', 0.05, 1568);   // 泛音铃尾：铃
+                    break;
                 case 'bonus':
                     blip(784, 0.1, 'sine', 0.07, 1174); // 尾巴满级吃果：上行双音加分
                     blip(1174, 0.14, 'sine', 0.06, 1568);
@@ -3439,6 +3443,11 @@ function createSfx() {
                     blip(440, 0.9, 'sine', 0.09, 220);   // 哀鸣起
                     blip(330, 1.2, 'sine', 0.07, 110);   // 下行悲鸣
                     blip(220, 1.6, 'sine', 0.06, 55);    // 低沉余韵
+                    break;
+                case 'lifeUp':
+                    blip(523, 0.12, 'triangle', 0.07, 523);   // 喜悦琶音：C
+                    blip(659, 0.12, 'triangle', 0.07, 659);   // E
+                    blip(784, 0.20, 'triangle', 0.07, 784);   // G
                     break;
                 case 'victory':
                     blip(523, 0.4, 'triangle', 0.08, 1046);
@@ -6524,7 +6533,7 @@ function boot() {
                     nextTemplateCache = null; // 预生成失败不打断自由活动，点下一关再走异步兜底
                     console.error('prefetch next maze failed:', e);
                 }
-            }, 32);
+            }, 1000); // 敌龙清零1秒后才开始算下一关地图
         },
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
@@ -6846,6 +6855,7 @@ function boot() {
                 if (app.game.lives > 0) {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
+                    sfx.play('lifeUp'); // 得分奖励命：喜悦音
                 }
                 lifeGranted++;
                 nextLifeAt = (lifeGranted + 1) * TUNING.extraLifeScore; // 200,400,600,800... 固定步长
@@ -6855,6 +6865,7 @@ function boot() {
                 bankedHeadLives += 1;
                 app.game.headLives = bankedHeadLives; // HUD 与库存同步
                 setBanner(t('killLife3'));
+                sfx.play('headLife'); // 每3次爆头奖励头命：清脆铃铛音
                 headLifeGranted++;
                 nextHeadLifeAt = (headLifeGranted + 1) * TUNING.killLifeEvery; // 3,6,9... 固定步长
             }
