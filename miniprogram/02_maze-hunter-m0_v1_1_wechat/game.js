@@ -3535,16 +3535,18 @@ function createSfx() {
                     blip(784, 0.20, 'triangle', 0.07, 784);   // G
                     break;
                 case 'victory':
-                    // 胜利音乐：4 秒上行旋律（老泡儿 2026-12-22 定稿，每关清场后播）
-                    blip(523, 0.35, 'triangle', 0.07, 523, 0.00);   // C
-                    blip(659, 0.35, 'triangle', 0.07, 659, 0.35);   // E
-                    blip(784, 0.35, 'triangle', 0.07, 784, 0.70);   // G
-                    blip(1046, 0.50, 'triangle', 0.07, 1046, 1.05); // C 高音
-                    blip(784, 0.35, 'sine', 0.06, 784, 1.70);      // G
-                    blip(880, 0.35, 'sine', 0.06, 880, 2.05);      // A
-                    blip(988, 0.35, 'sine', 0.06, 988, 2.40);      // B
-                    blip(1046, 0.90, 'triangle', 0.08, 1046, 2.75);// C 收尾长音
-                    blip(1318, 0.90, 'sine', 0.04, 1318, 2.75);    // 高八度泛音
+                    // 胜利音乐：按等待下一关生图的实际时长动态铺满（老泡儿 2026-12-23）
+                    {
+                        const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);
+                        const notes = [523, 659, 784, 1046, 784, 880, 988, 1046, 1175, 1318, 1046, 1318];
+                        const step = span / notes.length;
+                        for (let i = 0; i < notes.length; i++) {
+                            const last = i === notes.length - 1;
+                            blip(notes[i], last ? step * 1.6 : step * 0.92, i % 3 === 0 ? 'triangle' : 'sine',
+                                last ? 0.08 : 0.065, notes[i], i * step);
+                        }
+                        blip(1568, step * 1.6, 'sine', 0.035, 1568, (notes.length - 1) * step); // 高八度收尾泛音
+                    }
                     break;
                 case 'warn':
                     blip(330, 0.14, 'square', 0.05, 494); // NPC 出生预警：短促提示
@@ -4832,6 +4834,13 @@ class Game {
             }
         }
         const head = e.cells[0];
+        // 最近走过格短记忆（防边道频繁绕圈）：进新格才记，最多留 12 格
+        if (!e.recentCells) e.recentCells = [];
+        const hk = keyOf(head.x, head.y);
+        if (e.recentCells[e.recentCells.length - 1] !== hk) {
+            e.recentCells.push(hk);
+            if (e.recentCells.length > 12) e.recentCells.shift();
+        }
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。
         const stallKey = keyOf(head.x, head.y);
         const stall = this.aiStalls[index];
@@ -4867,7 +4876,10 @@ class Game {
         }
         this.chaseTimers[index] = chase;
         this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
-        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6 / TUNING.timeScale)
+        const reroll = chase > 0 || tailChaser
+            ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
+            : (openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale); // 游走只在真路口低频重选，非每帧乱拧
+        if (!this.canContinue(e) || stuck || reroll)
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);
         this.updateCreature(e, dt);
     }
@@ -4894,7 +4906,22 @@ class Game {
             }
             e.desiredDir = this.rng.pick(candidates);
         } else {
-            e.desiredDir = this.rng.pick(options);
+            // 短记忆：刚走过/待过的格子降权，但仍保留小概率回头，避免把 NPC 逼死在死端。
+            if (!e.recentCells) e.recentCells = [];
+            const recent = e.recentCells;
+            const weights = options.map((d) => {
+                const k = keyOf(h.x + d.x, h.y + d.y);
+                const rank = recent.indexOf(k);
+                return rank < 0 ? 1.0 : 0.12 + 0.08 * (rank / Math.max(1, recent.length));
+            });
+            let total = 0;
+            for (const w of weights) total += w;
+            let roll = this.rng.next() * total, chosen = options[options.length - 1];
+            for (let i = 0; i < options.length; i++) {
+                roll -= weights[i];
+                if (roll <= 0) { chosen = options[i]; break; }
+            }
+            e.desiredDir = chosen;
         }
         void index;
     }
@@ -6992,9 +7019,9 @@ function boot() {
         onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
         onPlayerDeath: () => { sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
-        onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },
+        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
         onVictoryDelay: () => {
-            sfx.play('victory'); // 敌龙清零立刻播 4 秒胜利音乐
+            sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
             // 用 setTimeout 让主循环先把本帧画完，避免同步生成卡住倒计时第一帧。
             setTimeout(() => {

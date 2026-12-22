@@ -2242,6 +2242,9 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
 // 4c7. 老泡儿 2026-12-22 三项：①每关胜利播3~5秒胜利音乐 ②吐弹嘴再大一倍 ③1头/1头1尾出果实测无效修复。
 {
     // ⑤ 胜利音乐：blip 扩展第6参 delay（按音频时钟排程，不靠 setTimeout），victory case 播 4 秒上行旋律。
+    // 胜利音乐：铺满整段「清场后等待下一关生图」的自由活动时间（老泡儿 2026-12-23）：
+    // 等待时长 = victoryDelayTimer = 5 * TUNING.timeScale（1-1 约 8.3s，随轮次递增），
+    // 旋律按该时长动态铺满全段、留 0.15s 尾韵，不再出现「曲子早放完干等」。
     const blipAnchor = '    const blip = (freq, dur, type, gain, slideTo) => {';
     if (!js.includes(blipAnchor)) die('胜利音乐：blip 定义锚点未找到');
     js = js.replace(blipAnchor, '    const blip = (freq, dur, type, gain, slideTo, delay) => {');
@@ -2249,31 +2252,94 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (!js.includes(t0Anchor)) die('胜利音乐：blip t0 锚点未找到');
     js = js.replace(t0Anchor, '            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout');
 
-    // victory case：3~5 秒胜利音乐（上行大调琶音 + 收尾和弦，约 4 秒），替换原来 0.4 秒短音。
     const victoryOld = "                case 'victory':\r\n                    blip(523, 0.4, 'triangle', 0.08, 1046);\r\n                    break;";
     const victoryOldLf = victoryOld.replace(/\r\n/g, '\n');
-    const victoryNew = "                case 'victory':\r\n" +
-        "                    // 胜利音乐：4 秒上行旋律（老泡儿 2026-12-22 定稿，每关清场后播）\r\n" +
-        "                    blip(523, 0.35, 'triangle', 0.07, 523, 0.00);   // C\r\n" +
-        "                    blip(659, 0.35, 'triangle', 0.07, 659, 0.35);   // E\r\n" +
-        "                    blip(784, 0.35, 'triangle', 0.07, 784, 0.70);   // G\r\n" +
-        "                    blip(1046, 0.50, 'triangle', 0.07, 1046, 1.05); // C 高音\r\n" +
-        "                    blip(784, 0.35, 'sine', 0.06, 784, 1.70);      // G\r\n" +
-        "                    blip(880, 0.35, 'sine', 0.06, 880, 2.05);      // A\r\n" +
-        "                    blip(988, 0.35, 'sine', 0.06, 988, 2.40);      // B\r\n" +
-        "                    blip(1046, 0.90, 'triangle', 0.08, 1046, 2.75);// C 收尾长音\r\n" +
-        "                    blip(1318, 0.90, 'sine', 0.04, 1318, 2.75);    // 高八度泛音\r\n" +
-        "                    break;";
+    const victoryNew = `                case 'victory':
+                    // 胜利音乐：按等待下一关生图的实际时长动态铺满（老泡儿 2026-12-23）
+                    {
+                        const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);
+                        const notes = [523, 659, 784, 1046, 784, 880, 988, 1046, 1175, 1318, 1046, 1318];
+                        const step = span / notes.length;
+                        for (let i = 0; i < notes.length; i++) {
+                            const last = i === notes.length - 1;
+                            blip(notes[i], last ? step * 1.6 : step * 0.92, i % 3 === 0 ? 'triangle' : 'sine',
+                                last ? 0.08 : 0.065, notes[i], i * step);
+                        }
+                        blip(1568, step * 1.6, 'sine', 0.035, 1568, (notes.length - 1) * step); // 高八度收尾泛音
+                    }
+                    break;`;
     if (!js.includes(victoryOld) && !js.includes(victoryOldLf)) die('胜利音乐：victory case 锚点未找到');
     js = js.replace(victoryOld, victoryNew).replace(victoryOldLf, victoryNew.replace(/\r\n/g, '\n'));
 
-    // 敌人被杀光那一刻（onVictoryDelay 触发）就播胜利音乐，不必等结算界面。
+    // 只在「敌龙清零、进入自由活动等待」那一刻播一次；结算界面 onVictory 不再重复播（老泡儿 2026-12-23 第②条）。
     const vdAnchor = '        onVictoryDelay: () => {\r\n            // 全清自由活动这 5 秒先别闲着';
     if (!js.includes(vdAnchor) && !js.includes(vdAnchor.replace(/\r\n/g, '\n'))) die('胜利音乐：onVictoryDelay 锚点未找到');
-    js = js.replace(vdAnchor, '        onVictoryDelay: () => {\r\n            sfx.play(\'victory\'); // 敌龙清零立刻播 4 秒胜利音乐\r\n            // 全清自由活动这 5 秒先别闲着')
-        .replace(vdAnchor.replace(/\r\n/g, '\n'), '        onVictoryDelay: () => {\n            sfx.play(\'victory\'); // 敌龙清零立刻播 4 秒胜利音乐\n            // 全清自由活动这 5 秒先别闲着');
+    js = js.replace(vdAnchor, '        onVictoryDelay: () => {\r\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\r\n            // 全清自由活动这 5 秒先别闲着')
+        .replace(vdAnchor.replace(/\r\n/g, '\n'), '        onVictoryDelay: () => {\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\n            // 全清自由活动这 5 秒先别闲着');
+    const ovAnchor = "        onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },";
+    if (!js.includes(ovAnchor)) die('胜利音乐：onVictory 锚点未找到');
+    js = js.replace(ovAnchor, "        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播");
 
-    // ⑦ 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，
+    // 4c6. NPC 边道绕圈降频（老泡儿 2026-12-23 第③条）：允许转圈，但别总绕边道打转。
+    //      给每条 NPC 加最近走过格短记忆（最近 10 格），游走选向时对刚走过的方向降权，
+    //      且到路口才决策（不每帧 0.36 次原地乱拧），追踪模式完全不受影响。
+    {
+        const wanderAnchor = `        } else {\r
+            e.desiredDir = this.rng.pick(options);\r
+        }\r
+        void index;`;
+        const wanderLf = wanderAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(wanderAnchor) && !js.includes(wanderLf)) die('NPC 游走选向锚点未找到');
+        const wanderNew = `        } else {
+            // 短记忆：刚走过/待过的格子降权，但仍保留小概率回头，避免把 NPC 逼死在死端。
+            if (!e.recentCells) e.recentCells = [];
+            const recent = e.recentCells;
+            const weights = options.map((d) => {
+                const k = keyOf(h.x + d.x, h.y + d.y);
+                const rank = recent.indexOf(k);
+                return rank < 0 ? 1.0 : 0.12 + 0.08 * (rank / Math.max(1, recent.length));
+            });
+            let total = 0;
+            for (const w of weights) total += w;
+            let roll = this.rng.next() * total, chosen = options[options.length - 1];
+            for (let i = 0; i < options.length; i++) {
+                roll -= weights[i];
+                if (roll <= 0) { chosen = options[i]; break; }
+            }
+            e.desiredDir = chosen;
+        }
+        void index;`;
+        js = js.replace(wanderAnchor, wanderNew).replace(wanderLf, wanderNew.replace(/\r\n/g, '\n'));
+        if (!js.includes('if (!e.recentCells) e.recentCells = [];')) die('NPC 短记忆注入失败');
+
+        // 只在跨入新格时记录足迹，并只在真路口（>2 个可行方向）或撞墙兜底时重选游走方向，
+        // 不再每帧 0.36 次随机换向——边道一条道走到黑再自然拐弯，不再原地打转。
+        const aiAnchor = '        const head = e.cells[0];\r\n        // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。';
+        const aiLf = aiAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(aiAnchor) && !js.includes(aiLf)) die('NPC AI 头部锚点未找到');
+        const aiNew = `        const head = e.cells[0];
+        // 最近走过格短记忆（防边道频繁绕圈）：进新格才记，最多留 12 格
+        if (!e.recentCells) e.recentCells = [];
+        const hk = keyOf(head.x, head.y);
+        if (e.recentCells[e.recentCells.length - 1] !== hk) {
+            e.recentCells.push(hk);
+            if (e.recentCells.length > 12) e.recentCells.shift();
+        }
+        // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。`;
+        js = js.replace(aiAnchor, aiNew).replace(aiLf, aiNew.replace(/\r\n/g, '\n'));
+
+        const rerollAnchor = '        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6 / TUNING.timeScale)\r\n            this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);';
+        const rerollLf = rerollAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(rerollAnchor) && !js.includes(rerollLf)) die('NPC 随机换向锚点未找到');
+        const rerollNew = `        const reroll = chase > 0 || tailChaser
+            ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
+            : (openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale); // 游走只在真路口低频重选，非每帧乱拧
+        if (!this.canContinue(e) || stuck || reroll)
+            this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);`;
+        js = js.replace(rerollAnchor, rerollNew).replace(rerollLf, rerollNew.replace(/\r\n/g, '\n'));
+    }
+
+    // 4c7. 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，
     //    所以"1节立刻刷"永远进不去。改为吃果前记录玩家节数（playerLenBefore），用它判断。
     const eatersAnchor = '        const eaters = [{ c: this.player, isPlayer: true }]';
     if (!js.includes(eatersAnchor)) die('出果修复：eaters 锚点未找到');

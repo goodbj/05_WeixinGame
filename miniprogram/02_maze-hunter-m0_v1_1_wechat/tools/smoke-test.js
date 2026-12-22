@@ -751,8 +751,9 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     // ⑤ 胜利音乐：blip 支持延时排程 + victory case 4 秒旋律 + 清场即播。
     assert(src.indexOf('const blip = (freq, dur, type, gain, slideTo, delay) =>') >= 0, 'blip 应支持第6参 delay 排程');
     assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
-    assert(src.indexOf("// 胜利音乐：4 秒上行旋律") >= 0, 'victory 应是 3~5 秒胜利音乐（4 秒）');
-    assert(src.indexOf("sfx.play('victory'); // 敌龙清零立刻播 4 秒胜利音乐") >= 0, '敌龙清零那一刻应播胜利音乐');
+    assert(src.indexOf('// 胜利音乐：按等待下一关生图的实际时长动态铺满') >= 0, 'victory 应铺满整段清场等待时长');
+    assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间") >= 0, '敌龙清零那一刻应播胜利音乐');
+    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner')); }") >= 0, '结算界面不应重复播胜利音乐');
     // ⑥ 吐弹嘴再大一倍：O 嘴椭圆系数 0.10→0.20、0.14→0.28；常态 ω 不动。
     assert(src.indexOf('r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash)') >= 0, '吐弹 O 嘴应比上版再大一倍');
     assert(src.indexOf('r * (0.10 + 0.10 * flash)') < 0, '不应残留旧的小嘴尺寸');
@@ -891,6 +892,34 @@ ok('5关BGM：老泡儿选定 10/1/7/4/9 按 1→5 关接入，程序化合成�
     assert(notes.length > n1, '切关后应继续排程新曲音符');
     bgm.stop();
     sandbox.wx = prevWx;
+});
+
+ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全空地图设定本就不存在', () => {
+    const t = sandbox.__mazeTest;
+    // ① 胜利曲动态铺满等待时长（victoryDelayTimer），且只有 onVictoryDelay 播一次
+    assert(src.indexOf('const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);') >= 0,
+        '胜利曲应按 victoryDelayTimer 动态铺满整段等待');
+    assert((src.match(/sfx\.play\('victory'\)/g) || []).length === 1, '胜利音乐全局只应播 1 次');
+    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner')); }") >= 0, '结算界面不应重复播胜利曲');
+    // ② NPC 短记忆 + 仅真路口低频换向，边道不再频繁绕圈
+    assert(src.indexOf('if (!e.recentCells) e.recentCells = [];') >= 0 && src.indexOf('e.recentCells.push(hk);') >= 0,
+        'NPC 应记录最近走过格');
+    assert(src.indexOf('return rank < 0 ? 1.0 : 0.12 + 0.08 * (rank / Math.max(1, recent.length));') >= 0,
+        '游走选向应对刚走过的格降权');
+    assert(src.indexOf('openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale') >= 0,
+        '游走只在真路口低频重选，不再每帧 0.36 次乱拧');
+    // ③ 实测生成 120 张图：3x3 全空块恒为 0（V5 硬禁 big3===0），证实「全空地图」设定从未存在
+    let big3 = 0;
+    for (let i = 0; i < 120; i++) {
+        const rows = t.generateMaze(i * 7919 + 13).rows;
+        for (let y = 0; y < 15; y++) for (let x = 0; x < 11; x++) {
+            let ok = true;
+            for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3; dx++)
+                if (rows[y + dy][x + dx] !== '.') { ok = false; break; }
+            if (ok) big3++;
+        }
+    }
+    assert(big3 === 0, 'V5 应硬性禁 3x3 全空块，实测发现 ' + big3 + ' 处');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
