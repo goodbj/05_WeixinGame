@@ -1400,9 +1400,13 @@ function uiSkull(ctx, cx, cy, s, color) {
     function deadJunction(g){return deadStats(g).dj;}
     function deadLen2(g){return deadStats(g).d2;}
     function fixDeadJunction(g){
-      // 死端尽头 S 挂在岔口 A（A 出口>=3）→ 优先堵 A 的多余出口，让 A 只剩 S + 来路 2 出口，玩家拐得进去
-      // 边路 A 兜底：A 的多余出口也在边路（禁放砖），改为堵 S 本身（S 在内圈），让 A 降回 2 出口
-      for(let guard=0;guard<2;guard++){
+      // 老泡儿 2026-12-22：一格死端的根病是「拐进去就撞头，没开炮时间」。
+      // 死端尽头 S 的唯一邻 A 若出口>=3（岔口），S 就是一格死端。
+      // 修法：堵掉 A 的多余出口，让 A 变回通道格（出口2），玩家拐进去有 A→B 一段开炮通道。
+      // 收敛放宽：堵一个出口常冒新 dj，只要求 dj 不增、连通、死端数守住，多轮收敛（guard 加到 12）。
+      const valid=()=>openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
+        &&!hasMiddleShape(g)&&!hasLoneDead(g);
+      for(let guard=0;guard<12;guard++){
         const djNow=deadJunction(g);
         if(djNow===0)return true;
         let did=false;
@@ -1413,30 +1417,23 @@ function uiSkull(ctx, cx, cy, s, color) {
           const ax=x+sn[0][0],ay=y+sn[0][1];
           const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
           if(an.length<3)continue;
-          // 先试堵 A 的多余出口（内圈方向）
-          let effective=false;
+          // 堵 A 的多余出口：让 A 从岔口退回通道格，给死端留出开炮缓冲
           for(const[dx,dy]of an){
             const bx=ax+dx,by=ay+dy;
             if(bx===x&&by===y)continue;
             if(bx<1||by<1||bx>COLS-2||by>ROWS-2||g[by][bx]!=='.')continue;
             g[by][bx]='#';
             const after=DIRS.filter(([ex,ey])=>at(g,ax+ex,ay+ey)==='.');
-            // 后处理放宽：只守全连通/死端1~2/无3x3空场/无孤空死端/边路禁放砖。
-            // 岔口死端是硬体验问题（老泡儿图15），拐角链/双排占比稍超可接受，优先把岔口清掉。
-            if(after.length<an.length&&openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
-               &&!hasMiddleShape(g)&&!hasLoneDead(g)&&deadJunction(g)<djNow){did=true;effective=true;break;}
+            if(after.length<an.length&&valid()&&deadJunction(g)<=djNow){did=true;break;}
             g[by][bx]='.';
           }
-          if(!effective && x>=1 && x<=COLS-2 && y>=1 && y<=ROWS-2){
-            // A 的多余出口全在边路（禁放砖）→ 拆 S 旁边一块墙让 S 变通路（不再是死端尽头），
-            // A 出口从 3 变 2、岔口消失；拆墙不违反「边路禁放砖」，只要全连通/无3x3空场/死端仍>=1
+          if(!did && x>=1 && x<=COLS-2 && y>=1 && y<=ROWS-2){
+            // A 的多余出口全在边路（禁放砖）→ 拆 S 旁边一块墙让 S 变通路，A 出口降回 2
             for(const[dx,dy]of DIRS){
               const wx=x+dx,wy=y+dy;
               if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||g[wy][wx]!=='#')continue;
               g[wy][wx]='.';
-              if(openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
-                 &&doubleRatio(g)<=dblTarget+0.005&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
-                 &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2&&!hasLoneDead(g)&&deadJunction(g)<djNow){did=true;effective=true;break;}
+              if(valid()&&doubleRatio(g)<=dblTarget+0.005&&maxNarrowRun(g)<=3&&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2&&deadJunction(g)<=djNow){did=true;break;}
               g[wy][wx]='#';
             }
           }
@@ -1491,29 +1488,69 @@ function uiSkull(ctx, cx, cy, s, color) {
       const dblTarget=0.10+((seed>>>0)%21)/100-0.015;
       const g=Array.from({length:ROWS},()=>Array(COLS).fill('.'));
       const corridor=makeCorridor(rng);
-      // ① 死端骨架（边路禁放砖）：75% 两砖通道 / 25% 三砖块，从源头杜绝 1 格孤空死端
+      // ① 老泡儿 2026-12-22 硬杠杠：开图先按概率布局死端，且死端必须有开炮进深。
+      //   NPC 卡在死端被一节节打，最后剩头在尽头，玩家要用子弹打头拿高分。
+      //   一格死端拐进去撞头没开炮机会；2~4 格盲巷有缓冲。盲巷 = S(尽头) + 2~4 格通道，
+      //   通道两侧全墙（每格出口=2），巷口接开阔区。这样 dj 天生为 0，不用事后修。
       let placedDead=0;
+      const deadLanes=new Set(); // 已建盲巷的通道格，补砖阶段保护
       const order=[];for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++)order.push([x,y]);
       for(let i=order.length-1;i>0;i--){const j=rng.int(i+1);const t=order[i];order[i]=order[j];order[j]=t;}
       const deadKinds=[];
       for(let step=0;step<targetDead;step++){
-        // 按权重抽形态（60% 两砖通道 / 35% 三砖块 / 10% 一砖块，合计 105% 归一化）；
-        // 第一个形态落不进时，再按剩余权重补抽重试，直到成功或试满 targetDead 次
-        const deadKind=pickKind();
-        deadKinds.push(deadKind);
-        const kindsOrder=[deadKind,'corridor2','block3'].filter((v,i,a)=>a.indexOf(v)===i);
-        outer: for(const kind of kindsOrder){
-          const need=kind==='block3'?3:2,needWall=kind==='block3'?0:1;
+        // 盲巷固定 2 格（S + A，A 侧向堵墙）：最小可用开炮缓冲，墙少生成快；
+        // 3~4 格深死端靠补砖自然形成，不强求。关键：绝不出现一格死端。
+        const laneLen=2;
+        deadKinds.push('corridor2');
+        let built=false;
+        outer2: for(const[sx,sy]of order){
+          if(corridor.has(sx+','+sy))continue;
+          if(g[sy][sx]!=='.')continue;
+          for(const[dx,dy]of DIRS){
+            const len=laneLen; // 固定深度，绝不出现 1 格死端
+            const lane=[];let ok=true;
+            for(let k=1;k<=len;k++){
+              const cx=sx+dx*k,cy=sy+dy*k;
+              if(cx<1||cy<1||cx>COLS-2||cy>ROWS-2||g[cy][cx]!=='.'||corridor.has(cx+','+cy)){ok=false;break;}
+              lane.push([cx,cy]);
+            }
+            if(!ok)continue;
+            // 收集要堵的墙：S 除外侧和 keep 的 2 邻 + 通道每格的 2 侧（共 2+2*len 块）
+            const walls=new Set();
+            // S 尽头：外侧(dx,dy 反向)在界内则堵，另两侧堵
+            for(const[ex,ey]of DIRS){
+              if(ex===dx&&ey===dy)continue;
+              const nx=sx+ex,ny=sy+ey;
+              if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2){ok=false;break;}
+              if(g[ny][nx]==='.')walls.add(nx+','+ny);
+            }
+            if(!ok)continue;
+            const perp=dy===0?[[0,1],[0,-1]]:[[1,0],[-1,0]];
+            for(const[cx,cy]of lane)for(const[ex,ey]of perp){
+              const nx=cx+ex,ny=cy+ey;
+              if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2){ok=false;break;}
+              if(g[ny][nx]==='.')walls.add(nx+','+ny);
+            }
+            if(!ok)continue;
+            for(const k of walls){const[wx,wy]=k.split(',').map(Number);g[wy][wx]='#';}
+            if(deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)&&deadJunction(g)===0){
+              placedDead++;lane.forEach(c=>deadLanes.add(c[0]+','+c[1]));built=true;break outer2;
+            }
+            for(const k of walls){const[wx,wy]=k.split(',').map(Number);g[wy][wx]='.';}
+          }
+        }
+        if(!built){
+          // 兜底：内圈找不到盲巷位，沿用老骨架建 2 格死端
           for(const[x,y]of order){
             if(corridor.has(x+','+y))continue;
             const wallDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='#');
+            if(wallDirs.length!==1)continue;
             const openDirs=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
-            if(wallDirs.length!==needWall||openDirs.length!==4-needWall)continue;
+            if(openDirs.length!==3)continue;
             const keep=openDirs[rng.int(openDirs.length)];
-            if(kind==='corridor2'){const tx=x+keep[0]*2,ty=y+keep[1]*2,px=x+keep[0],py=y+keep[1];if(tx<1||ty<1||tx>COLS-2||ty>ROWS-2||g[ty][tx]!=='.')continue;if(corridor.has(px+','+py))continue;}
-            const added=[];
-            for(const d of openDirs){if(d===keep)continue;const nx=x+d[0],ny=y+d[1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2||corridor.has(nx+','+ny)){added.length=0;break;}g[ny][nx]='#';added.push([nx,ny]);}
-            if(added.length===need&&deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)){placedDead++;break outer;}
+            const added=[];let good=true;
+            for(const d of openDirs){if(d===keep)continue;const nx=x+d[0],ny=y+d[1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2||corridor.has(nx+','+ny)){good=false;break;}g[ny][nx]='#';added.push([nx,ny]);}
+            if(good&&deadEnds(g)===placedDead+1&&openConnected(g)&&!hasMiddleShape(g)){placedDead++;break;}
             for(const[ax,ay]of added)g[ay][ax]='.';
           }
         }
@@ -1618,6 +1655,7 @@ function uiSkull(ctx, cx, cy, s, color) {
       };
       finish2x2();
       clearBig3();
+      // 老泡儿硬杠杠：先清孤空死端，再清挂岔口死端（两者都可能互相制造，兜底各跑一次）
       fixLoneOpen(g);
       fixDeadJunction(g);
       return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g)};
@@ -1628,15 +1666,17 @@ function uiSkull(ctx, cx, cy, s, color) {
       const dblTarget = 0.10 + ((seed >>> 0) % 21) / 100;
       var best_r = null, fallback_r = null;
       // 16 候选：死端岔口化残留靠候选池挑 dj=0 的图；24 候选残留数不降（那几个 seed 的候选池里就没 dj=0 图），回退省时间
-      for (var a = 0; a < 16; a++) {
-        var r = genOnce(((seed + a * 1013904223) >>> 0), a < 8 ? 0 : 1, targetDead);
-        var ok = r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob && r.dbl <= dblTarget + 0.005;
+      for (var a = 0; a < 8; a++) {
+        var r = genOnce(((seed + a * 1013904223) >>> 0), a < 4 ? 0 : 1, targetDead);
+        // 老泡儿硬杠杠：dj=0（有开炮进深）是铁律；双排比不在候选阶段卡（交给 post 补砖循环压），
+        // 让第一个 dj=0 的候选立刻收工，把生成速度从 8 秒压回毫秒级。
+        var ok = r.dj === 0 && r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob;
         if (ok) {
-          // 先保无死角（dj=0），再挑标准2格死端（d2 多）；dj 优先于 d2 避免挑到 relaxed 窄通道图
-          if (r.dj === 0 && (!best_r || best_r.dj !== 0 || r.d2 > best_r.d2 || (r.d2 === best_r.d2 && r.dbl < best_r.dbl))) best_r = r;
-          else if (r.dj > 0 && (!best_r || (best_r.dj > 0 && r.d2 > best_r.d2))) best_r = r;
-          if (r.d2 >= 1 && r.dj === 0 && r.dbl <= dblTarget + 0.005) break;
-        } else if (r.neck <= 3 && r.run <= 4 && (!fallback_r || r.dbl < fallback_r.dbl || (r.dbl === fallback_r.dbl && r.d2 > fallback_r.d2) || (r.dbl === fallback_r.dbl && r.d2 === fallback_r.d2 && r.dj < fallback_r.dj))) fallback_r = r;
+          // 全部 dj=0：挑双排比低的，其次 d2 多的（标准2格死端），窄通道达标优先
+          if (!best_r || r.dbl < best_r.dbl || (r.dbl === best_r.dbl && r.d2 > best_r.d2)) best_r = r;
+          // 老泡儿硬杠杠：dj=0 + 规整合规立即收工；双排比交给 post 补砖循环压
+          break;
+        } else if (!fallback_r || (r.dj < fallback_r.dj) || (r.dj === fallback_r.dj && r.dbl < fallback_r.dbl) || (r.dj === fallback_r.dj && r.dbl === fallback_r.dbl && r.d2 > fallback_r.d2)) fallback_r = r;
       }
       if (!best_r) best_r = fallback_r;
       var rows = best_r.g.map(function(r){return r.join('');});
@@ -1657,7 +1697,7 @@ function uiSkull(ctx, cx, cy, s, color) {
           if(wCount!==1||bx<1||bx>COLS-2||by<1||by>ROWS-2)continue;
           best_r.g[by][bx]='.';
           if(big3(best_r.g).n===0&&postDead(best_r.g)>=1&&postDead(best_r.g)<=2
-             &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.005&&!postHasLoneDead(best_r.g)
+             &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.06&&!postHasLoneDead(best_r.g)
              &&maxCornerChain(best_r.g)<=2){changed=true;}
           else best_r.g[by][bx]='#';
         }
@@ -1677,8 +1717,12 @@ function uiSkull(ctx, cx, cy, s, color) {
         for(let x=0;x<COLS;x++){let run=0;for(let y=0;y<ROWS;y++){
           if(g[y][x]==='.'&&at(g,x-1,y)==='#'&&at(g,x+1,y)==='#'){run++;if(run>best)best=run;}else run=0;}}
         return best;}
+      // 补砖专用判定：双排比交给外层 postDblOk 管，窄通道放宽到 ≤4 给补砖留空间（生成端也是 ≤4）
+      function postValidForDbl(g){return big3(g).n===0&&postDead(g)>=1&&postDead(g)<=2&&postConn(g)
+        &&!postMid(g)&&postNeck(g)<=4&&postRun(g)<=4&&maxCornerChain(g)<=2;}
       function postValid(g){return big3(g).n===0&&postDead(g)>=1&&postDead(g)<=2&&postConn(g)
-        &&doubleRatio(g)<=dblTarget+0.005&&!postMid(g)&&postNeck(g)<=3&&postRun(g)<=4&&maxCornerChain(g)<=2;}
+        &&!postMid(g)&&postNeck(g)<=3&&postRun(g)<=4&&maxCornerChain(g)<=2;}
+      function postValidDbl(g){return postValid(g)&&doubleRatio(g)<=dblTarget+0.005;}
       for(var guard=0;guard<32;guard++){
         if(maxNarrowLine(best_r.g)<=7)break;
         var cut=null;
@@ -1698,7 +1742,7 @@ function uiSkull(ctx, cx, cy, s, color) {
           for(const[wx,wy]of cand){
             if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||best_r.g[wy][wx]!=='#')continue;
             best_r.g[wy][wx]='.';
-            if(postValid(best_r.g)){cut=[wx,wy];break;}
+            if(postValidDbl(best_r.g)){cut=[wx,wy];break;}
             best_r.g[wy][wx]='#';
           }
         }
@@ -1708,6 +1752,44 @@ function uiSkull(ctx, cx, cy, s, color) {
       // 图10「3空1墙拆孤砖」后处理会造出孤空死端/岔口死端，补跑一轮清掉
       if(typeof fixLoneOpen==='function')fixLoneOpen(best_r.g);
       if(typeof fixDeadJunction==='function')fixDeadJunction(best_r.g);
+      // 补砖降双排：2x2 全空格补一块砖，直接削掉 4 个双排格。守住 dj=0（开炮进深）铁律。
+      // 老泡儿硬杠杠：一格死端（dj>0）绝不允许，补砖前后都查。
+      function postDblOk(g){return doubleRatio(g)<=dblTarget+0.005;}
+      for(var dg=0;dg<80;dg++){
+        if(postDblOk(best_r.g))break;
+        var before=doubleRatio(best_r.g),pick=null;
+        for(var y=0;y<ROWS-1&&!pick;y++)for(var x=0;x<COLS-1&&!pick;x++){
+          if(!(best_r.g[y][x]==='.'&&best_r.g[y][x+1]==='.'&&best_r.g[y+1][x]==='.'&&best_r.g[y+1][x+1]==='.'))continue;
+          for(const[cx,cy]of [[x,y],[x+1,y],[x,y+1],[x+1,y+1]]){
+            if(cx<1||cy<1||cx>COLS-2||cy>ROWS-2)continue;
+            best_r.g[cy][cx]='#';
+            if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)){pick=[cx,cy];break;}
+            best_r.g[cy][cx]='.';
+            // 墙回退：拆一堵邻墙腾地方，再补两堵砖（净增 1 墙），找严格合规的位置
+            if(pick)break;
+            for(const[dx,dy]of DIRS){
+              const wx=cx+dx,wy=cy+dy;
+              if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||best_r.g[wy][wx]!=='#')continue;
+              best_r.g[wy][wx]='.';best_r.g[cy][cx]='#';
+              if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)){pick=[cx,cy];break;}
+              best_r.g[wy][wx]='#';best_r.g[cy][cx]='.';
+            }
+          }
+        }
+        if(!pick)break;
+      }
+      function postHasLoneDead_less(g){return typeof deadJunction!=='function'||deadJunction(g)===0;}
+      // 孤空尽头格（2x2 里唯一空 + 出口≤1）= 一格死端，补砖绝不能造出来
+      function postHasLoneOpenDead(g){
+        for(var y=0;y<ROWS-1;y++)for(var x=0;x<COLS-1;x++){
+          var cnt=0,ox=-1,oy=-1;
+          for(var dy=0;dy<2;dy++)for(var dx=0;dx<2;dx++)if(g[y+dy][x+dx]==='.'){cnt++;ox=x+dx;oy=y+dy;}
+          if(cnt!==1)continue;
+          var e=0;for(var d=0;d<4;d++)if(gAt(g,ox+DIRS[d][0],oy+DIRS[d][1])==='.')e++;
+          if(e<=1)return true;
+        }
+        return false;
+      }
       rows = best_r.g.map(function(r){return r.join('');});
       var isOpenAt = function(x, y) { return y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.'; };
       var exits2 = function(p) { return DIRS.filter(function(d){return isOpenAt(p[0]+d[0], p[1]+d[1]);}).length; };
