@@ -465,7 +465,7 @@
     }
     // 底部操作提示
     g.fillStyle = 'rgba(255,235,200,.9)'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center';
-    g.fillText('点击正确答案的数字牌，拔枪击败赏金猎人！', 640, 694);
+    g.fillText('点中正确的答案即可拔枪射击 · 连击越高伤害越猛', 640, 694);
     // 右下角音乐开关：金边圆形 + ♪ / ♪̸
     var mx = 1222, my = 660, mr = 28;
     g.fillStyle = 'rgba(40,22,8,.85)'; g.strokeStyle = '#d4a017'; g.lineWidth = 2;
@@ -582,12 +582,32 @@
     if (state.phase === 'menu' || state.phase === 'over') {
       ctx.fillStyle = 'rgba(8,4,7,.78)'; ctx.fillRect(0, 0, SW, SH);
       ctx.fillStyle = 'rgba(64,38,20,.97)'; ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 4;
-      roundRect(280, 160, 720, 400, 24); ctx.fill(); ctx.stroke();
+      roundRect(280, 150, 720, 420, 24); ctx.fill(); ctx.stroke();
       ctx.textAlign = 'center'; ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 54px sans-serif';
       var title = state.phase === 'menu' ? '乘法格斗王' : (state.playerHP <= 0 ? '决斗失败' : (state.level >= LEVELS.length - 1 ? '全部通关' : '决斗胜利'));
-      ctx.fillText(title, 640, 260);
+      ctx.fillText(title, 640, 248);
+      // 副标题（对齐网页版 ovSub）：菜单态介绍玩法，结算态说明下一关/失败原因
       ctx.fillStyle = '#e8c9a0'; ctx.font = '20px sans-serif';
-      ctx.fillText('西部枪战 · 七关递进 · 点击开始', 640, 320);
+      var sub = '';
+      if (state.phase === 'menu') {
+        sub = '西部枪战 · 九九乘法大决斗';
+        ctx.fillText(sub, 640, 300);
+        ctx.fillText('七关递进，从清晨打到黎明决战', 640, 330);
+      } else if (state.playerHP <= 0) {
+        ctx.fillText('你倒在了「' + LEVELS[state.level].name + '」的枪口下……', 640, 300);
+        ctx.fillText('再来一次，把乘法表练得更熟！', 640, 330);
+      } else if (state.level >= LEVELS.length - 1) {
+        ctx.fillText('从清晨打到黎明决战，你已经成为真正的乘法格斗王！', 640, 310);
+      } else {
+        var nx = LEVELS[state.level + 1];
+        ctx.fillText('下一关：' + nx.name, 640, 300);
+        ctx.fillText('乘数 ' + nx.range[0] + '~' + nx.range[1] + ' · ' + nx.blocks + ' 个方块 · ' + nx.time.toFixed(1) + ' 秒', 640, 330);
+      }
+      // 结算时把本局战绩亮出来
+      if (state.phase === 'over') {
+        ctx.fillStyle = '#ffdf9e'; ctx.font = 'bold 20px sans-serif';
+        ctx.fillText('得分 ' + state.score + '　·　击败 ' + state.kills + ' 名赏金猎人', 640, 366);
+      }
       ctx.fillStyle = 'rgba(74,42,18,.95)'; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
       roundRect(500, 400, 280, 76, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 28px sans-serif';
