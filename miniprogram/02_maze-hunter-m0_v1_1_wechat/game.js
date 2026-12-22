@@ -4983,7 +4983,7 @@ class Game {
                     else {
                         p.cells.length -= 1;
                         this.syncTrail(p);
-                        if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中按新节数重算出果间隔
+                        if (this.player && this.player.cells.length >= 1) { this.fruitTimer = this.player.cells.length <= 1 ? 0 : Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中：1节立刻刷，>=2节按新节数重算
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
                     }
                 }
@@ -5109,7 +5109,7 @@ class Game {
         }
         c.cells.length -= amount;
         this.syncTrail(c);
-        if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中按新节数重算出果间隔
+        if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { this.fruitTimer = this.player.cells.length <= 1 ? 0 : Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中：1节立刻刷，>=2节按新节数重算
         if (c.kind !== 'player') this.score += TUNING.tailHitScore; // 打掉一节尾巴
     }
     updateFruits(dt) {
