@@ -2218,10 +2218,10 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     // ⑦ 老泡儿 2026-12-22 定稿：刷果按玩家剩余节数的设定，应在「玩家尾部被击中后」判定，不是每帧比对节数。
     //    在 shrink()（玩家尾巴被击中）与子弹命中玩家尾巴的分支里，减节后立即按新节数重算 fruitTimer。
     //    删掉上一版 _lastFruitLen 每帧比对（不准：复活/非受击掉节也会触发，跟"尾部被击中"不是一回事）。
-    // 老泡儿 2026-12-22 实测：还剩一个头时没立刻刷果子。
-    // 真凶：旧 recomputeLine 用 Math.min(旧timer, 按1节倍率算的值)=17.5~52.5秒，根本不是"立刻"。
-    // 正解：玩家掉到 1 节 → fruitTimer=0（下一帧立刻刷）；>=2 节才按新节数倍率重算。
-    const recomputeLine = 'if (this.player && this.player.cells.length >= 1) { this.fruitTimer = this.player.cells.length <= 1 ? 0 : Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } // 尾部被击中：1节立刻刷，>=2节按新节数重算';
+    // 老泡儿 2026-12-22 定稿：NPC 把玩家尾巴打掉、剩一个头时，若场上无果子 → 当场立刻刷一颗。
+    // 真凶：旧写法 fruitTimer=0 要等下一帧，且没判断场上有没有果子；按倍率算又是17.5秒，都不是"立刻"。
+    // 正解：1节时直接调 spawnFruit()（内部 fruits.length>=1 保护 = 场上无果才刷）；>=2节才按新节数倍率重算。
+    const recomputeLine = 'if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算';
 
     // 路径一：shrink(c, amount) 里减节后（玩家被打尾巴走这）。
     const shrinkAnchor = '        c.cells.length -= amount;\r\n        this.syncTrail(c);\r\n        if (c.kind !== \'player\') this.score += TUNING.tailHitScore;';

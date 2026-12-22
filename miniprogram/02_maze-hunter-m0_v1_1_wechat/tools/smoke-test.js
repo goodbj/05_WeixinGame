@@ -778,8 +778,8 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(game.fruitTimer > 0, '2节吃果后应按表重算，不立刻刷');
     // 老泡儿定稿：刷果按剩余节数的设定，应在「玩家尾部被击中后」判定（事件驱动），不是每帧比对节数。
     assert(src.indexOf('_lastFruitLen') < 0, '不应再用 _lastFruitLen 每帧比对节数（老泡儿要求改事件驱动）');
-    assert(src.indexOf("if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { this.fruitTimer = this.player.cells.length <= 1 ? 0 : Math.min(") >= 0,
-        'shrink() 里玩家尾巴被击中后：1节 timer 归0立刻刷，>=2节按新节数重算');
+    assert(src.indexOf("if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); }") >= 0,
+        'shrink() 里玩家尾巴被击中：剩1头当场刷果（场上无果才刷），>=2节按新节数重算');
     // 动态：玩家 8 节、fruitTimer 是长倒计时 999，shrink 掉一节 → 立刻按新节数重算（取更短值）。
     game.debugSetLength(game.player, 8);
     game.fruitTimer = 999; // 模拟满节时长倒计时
@@ -790,18 +790,19 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     const TUNING = sandbox.__mazeTest.TUNING;
     const cap7 = (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin) * TUNING.timeScale * t.fruitLengthScale(7) + TUNING.fruitIntervalMin * TUNING.timeScale * t.fruitLengthScale(7);
     assert(game.fruitTimer <= cap7 + 1e-6, '重算值应落在7节对应的出果区间内（比999短）');
-    // 实测反馈：还剩一个头时没立刻刷果子。玩家掉到 1 节 → fruitTimer 应归 0（下一帧立即刷），不是17.5秒。
+    // 老泡儿原话：NPC 把尾巴打掉、剩一个头时，若场上无果 → 当场立刻刷一颗（不是等下一帧）。
     game.debugSetLength(game.player, 2);
+    game.fruits.length = 0;
     game.fruitTimer = 999;
-    game.fruits.length = 0;
-    game.shrink(game.player, 1);
+    game.shrink(game.player, 1); // 2节→1节，走正常减节分支
     assert(game.player.cells.length === 1, 'shrink 后应剩 1 节（只剩头）');
-    assert(game.fruitTimer === 0, '剩一个头时 fruitTimer 应归0（立刻刷果），不能是17.5秒倍率值');
-    // 端到端：剩一个头、场上果子被吃掉后，下一帧应立刻补一颗（fruits.length 回到 1）。
-    game.fruits.length = 0;
-    game.fruitTimer = 0;
-    game.updateFruits(0.016);
-    assert(game.fruits.length === 1, '剩一个头时下一帧应立刻刷出一颗果子（实测反馈修复）');
+    assert(game.fruitTimer === 0, '剩一个头时 fruitTimer 应归0');
+    assert(game.fruits.length === 1, '剩一个头且场上无果时，应当场刷出一颗（shrink 内直接 spawnFruit）');
+    // 场上有果时不应重复刷（spawnFruit 内部 fruits.length>=1 保护）。
+    const before = game.fruits.length;
+    game.debugSetLength(game.player, 2);
+    game.shrink(game.player, 1);
+    assert(game.fruits.length === before, '场上已有果时不应再刷第二颗');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
