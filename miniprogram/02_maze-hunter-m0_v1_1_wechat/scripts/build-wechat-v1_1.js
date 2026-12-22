@@ -2526,6 +2526,7 @@ function drawDemoScene(ctx, d) {
     if (g.drawDeadEndMarkers) g.drawDeadEndMarkers(ctx, g.elapsed);
     // 对撞三页只画地图/尸体/龙，不画星果/子弹/粒子/加分浮字（撞头演示干净，不混开火得分）
     const cleanCrash = d.page >= 3 && d.page <= 5;
+    if (cleanCrash) { g.bullets = []; g.particles = []; g.floatTexts = []; g.fruits = []; }
     if (!cleanCrash) for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     if (!cleanCrash) for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
