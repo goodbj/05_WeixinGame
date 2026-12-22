@@ -2496,35 +2496,27 @@ function drawDemoScene(ctx, d) {
     ctx.save();
     drawMaze(ctx, g.maze, g.elapsed, 1);
     if (d.page === 2) {
-        // 死端标志：x=11 是死端尽头格（x=12 实墙），画红色警戒区 + 警示牌，一眼看清 NPC 顶在死胡同
-        const my = HUD_TOP + 10 * CELL;
-        const pulse = 0.55 + 0.45 * Math.sin(g.elapsed * 4);
+        // 死端标志：红色三角警示图标（与游戏内死端提示同款：红三角 + 白边 + 感叹号）
+        const cx = 11.5 * CELL + 7, cy = HUD_TOP + 10.5 * CELL - 5; // 贴死端墙角，不压住顶墙的龙头
+        const pulse = 0.8 + 0.2 * Math.sin(g.elapsed * 4);
         ctx.save();
-        ctx.fillStyle = 'rgba(255,90,110,' + (0.14 + pulse * 0.12).toFixed(3) + ')';
-        ctx.fillRect(11 * CELL + 2, my + 2, CELL - 4, CELL - 4);
-        ctx.strokeStyle = 'rgba(255,110,130,' + (0.65 + pulse * 0.3).toFixed(3) + ')';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(11 * CELL + 2.5, my + 2.5, CELL - 5, CELL - 5);
-        ctx.setLineDash([]);
-        // 尽头墙上的红色斜纹警示
-        ctx.fillStyle = '#ff5d73';
-        for (let i = 0; i < 3; i++) {
-            ctx.beginPath();
-            ctx.moveTo(12 * CELL - 1, my + 4 + i * 7);
-            ctx.lineTo(12 * CELL + 1, my + 4 + i * 7);
-            ctx.lineTo(12 * CELL - 2, my + 9 + i * 7);
-            ctx.lineTo(12 * CELL - 4, my + 9 + i * 7);
-            ctx.closePath(); ctx.fill();
-        }
-        // 死端警示牌（贴在尽头格上方，不压住龙身）
-        const bx = 11 * CELL + CELL / 2, by = my - 12;
-        ctx.fillStyle = 'rgba(255,70,95,0.95)';
-        roundedRect(ctx, bx - 22, by - 9, 44, 18, 6); ctx.fill();
-        ctx.strokeStyle = '#ffd0d8'; ctx.lineWidth = 1;
-        roundedRect(ctx, bx - 21.5, by - 8.5, 43, 17, 6); ctx.stroke();
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = pulse;
+        ctx.shadowColor = 'rgba(255,80,100,0.55)'; ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(0, -CELL * 0.32);
+        ctx.lineTo(CELL * 0.30, CELL * 0.24);
+        ctx.lineTo(-CELL * 0.30, CELL * 0.24);
+        ctx.closePath();
+        ctx.fillStyle = '#ff4d5e'; ctx.fill();
+        clearShadow(ctx);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.lineJoin = 'round'; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, -CELL * 0.14);
+        ctx.lineTo(0, CELL * 0.03);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, CELL * 0.13, 1.2, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
         ctx.restore();
-        text(ctx, LANG === 'zh' ? '死端' : 'DEAD END', bx, by, 11, '#fff', 'center', '800');
     }
     for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
     for (const b of g.bullets) {
