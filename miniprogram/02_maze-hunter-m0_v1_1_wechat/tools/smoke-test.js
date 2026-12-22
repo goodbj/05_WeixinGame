@@ -627,7 +627,11 @@ ok('尾部虚拟碰撞点：擦边飞过不判中，贴中尾巴才判中', () =
 });
 
 ok('连发节流：两颗子弹至少隔 0.3 秒，点太快不叠一起', () => {
-    // 老泡儿 2026-12-22：点开火太快导致两颗子弹叠一起；0.1 仍重叠、0.5 太钝，定 0.3。
+    // 老泡儿 2026-12-22 定稿：0.1 仍重叠、0.5 太钝，0.3 敲死且「任何时候都不要变」。
+    // 锁死断言：谁改了常量这里立刻飘红（读构建脚本源码，定稿标记在那儿）
+    const BUILD_JS = path.join(__dirname, '..', 'scripts', 'build-wechat-v1_1.js');
+    const srcBuild = fs.readFileSync(BUILD_JS, 'utf8');
+    assert(/const SHOOT_GAP = 0\.3; \/\/ 【定稿常量·禁改】/.test(srcBuild), 'SHOOT_GAP 必须是定稿 0.3 且带禁改标记，不许改');
     assert(src.indexOf('this.shootCooldown = 0.3;') >= 0, '开火后应锁 0.3 秒冷却');
     assert(src.indexOf('(this.shootCooldown || 0) > 0') >= 0, '冷却未完应拒绝开火');
     const decs = (src.match(/this\.shootCooldown = Math\.max\(0, \(this\.shootCooldown \|\| 0\) - dt\);/g) || []).length;

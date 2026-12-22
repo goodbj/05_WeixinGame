@@ -776,9 +776,10 @@ function __respawnDir(maze,spot){
     if (!tailHitAnchor.test(js)) die('尾部碰撞点：bulletHitsTail 锚点未找到');
     js = js.replace(tailHitAnchor, tailHitBody + '\r\n');
 
-    // 4g-3. 连发节流：两颗子弹之间至少隔 0.1 秒（老泡儿 2026-12-22：点太快两颗叠一起，看不出第二颗发没发）。
-    //      用 shootCooldown 倒计时，发一颗锁 0.1s；update 两个分支都递减，死亡/结算也不影响。
-    const SHOOT_GAP = 0.3;
+    // 4g-3. 连发节流：两颗子弹之间至少隔 0.3 秒（老泡儿 2026-12-22 实测定稿：「0.3 合适了，这个是常量，任何时候都不要变了」）。
+    //      曾试 0.1（仍重叠）、0.5（太钝），0.3 敲死。后续任何人不得以任何理由改动 SHOOT_GAP。
+    //      用 shootCooldown 倒计时，发一颗锁 0.3s；update 两个分支都递减，死亡/结算也不影响。
+    const SHOOT_GAP = 0.3; // 【定稿常量·禁改】老泡儿 2026-12-22 拍板，任何时候都不要变
     const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
     const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.3 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};`;
     if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
