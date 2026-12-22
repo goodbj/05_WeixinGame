@@ -815,6 +815,10 @@ ok('帮助页：语言按钮旁 ? 按钮打开，6 页图形动画规则逐页�
     assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 6;') >= 0, '点右侧应翻页（6页循环）');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
     assert(src.indexOf('if (app.helpOpen) app.helpAnim += dt;') >= 0, '帮助页动画应逐帧推进');
+    assert(src.indexOf('const HELP_CLOSE = { x: 268, y: 88, r: 14 }') >= 0, '帮助页应有明确的 ✕ 关闭按钮常量');
+    assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
+    assert(src.indexOf('activeDragonSkin.head(ctx, size, color, accent, 1, true, flash || 0, isEnemy);') >= 0, '示例龙应复用游戏真实皮肤 head（玩家金角/NPC粉鳍）');
+    assert(src.indexOf('const demoDragon =') >= 0 && src.indexOf('snake(cx') < 0, '示例龙用真实皮肤绘制，不再用圆点串');
     assert(typeof t.drawHelpPage === 'function', '应暴露 drawHelpPage 供测试');
     // 动态：6 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作。
     const calls = [];
