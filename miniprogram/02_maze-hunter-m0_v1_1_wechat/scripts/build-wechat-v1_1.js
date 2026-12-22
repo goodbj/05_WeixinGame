@@ -2452,11 +2452,14 @@ function helpDemoStep(app, dt) {
                 g.debugSetLength(p, cfg.pLen);
                 const e = helpDemoNpc(g, f, { x: -1, y: 0 }, cfg.eLen, cfg.color, cfg.accent);
                 e.aiStates = 0; d.e = e; d.step = 1;
+                // 演示速度统一放慢约 35%，让对撞与撞后继续前进看得更清楚（不改游戏真规则）
+                d.spd = speedForLength(cfg.pLen) * TUNING.playerSpeedBonus * 0.65;
+                d.eSpd = speedForLength(cfg.eLen) * 0.65;
             }
         } else if (d.step === 1) {
             // 只推玩家与演示 NPC，走的是真 advance + 真 resolveHeadCollisions（长胜短死，同长玩家赢）
-            if (p.alive) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
-            if (d.e && d.e.alive) g.advance(d.e, dt, speedForLength(d.e.cells.length));
+            if (p.alive) g.advance(p, dt, d.spd);
+            if (d.e && d.e.alive) g.advance(d.e, dt, d.eSpd);
             g.resolveHeadCollisions(); g.updateCorpses(dt); g.updateParticles(dt);
             if (g.corpses.length) {
                 d.step = 2;
@@ -2465,6 +2468,24 @@ function helpDemoStep(app, dt) {
                 d.hud.bannerTimer = 3;
             }
         } else {
+            // 对撞结束后赢家继续往前走，不停住：撞红龙=红龙继续，撞黄/绿龙=玩家继续。
+            // 确定性 BFS 沿真道路推进：撞红龙后红龙持续朝长通道跑，撞黄/绿龙后玩家持续朝右跑，
+            // 绝不依赖 pickAiDirection 的随机撞墙换向，也不会原地卡住。
+            const drive = (c, route, key, spd) => {
+                if (!c.alive) return;
+                const h = c.cells[0];
+                if (!d[key] || (h.x === route[d[key]][0] && h.y === route[d[key]][1])) {
+                    d[key] = Math.min((d[key] || 0) + 1, route.length - 1);
+                }
+                const goal = route[d[key]];
+                const nd = helpDemoBfsDir(g.maze, [h.x, h.y], goal);
+                if (nd && g.maze.canStep(h.x, h.y, nd.x, nd.y)) { c.dir = nd; c.desiredDir = nd; }
+                g.advance(c, dt, spd);
+            };
+            // 撞黄/绿龙：玩家先沿 y=8 冲到 x=12，再沿真道路下拐继续跑，全程不停
+            if (p.alive) drive(p, [[12, 8], [12, 16]], 'pRoute', d.spd);
+            // 撞红龙：红龙先沿真道路下拐到 y=10 长通道，再一路向左跑到底
+            if (d.e && d.e.alive) drive(d.e, [[3, 10], [0, 10]], 'eRoute', d.eSpd);
             g.updateCorpses(dt);
         }
     } else if (p0 === 6) { // 生命：真 1 节头命（白龙）+ 真 HUD 命/头计数，真吃星翻盘
@@ -2488,8 +2509,10 @@ function helpDemoStep(app, dt) {
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
     d.hud.time = g.elapsed; d.hud.speed = speedForLength(p.cells.length);
-    // 打尾巴/对撞三页：尸体 2 秒渐隐完后自动重播，随时点开都能看见完整过程，不会只剩一条龙干跑。
-    if ((p0 === 2 || p0 === 3 || p0 === 4 || p0 === 5) && d.step >= 2 && !g.corpses.length && d.t > 3) {
+    // 打尾巴页：尸体 2 秒渐隐完自动重播；对撞三页：给赢家留足 4 秒继续前进再重播，
+    // 随时点开都能看见完整过程，不会只剩一条龙干跑。
+    const replayAt = p0 === 2 ? 3 : 8;
+    if ((p0 === 2 || p0 === 3 || p0 === 4 || p0 === 5) && d.step >= 2 && !g.corpses.length && d.t > replayAt) {
         const fresh = helpDemoCreate(p0); fresh.page = p0;
         app.helpDemo = fresh;
     }
