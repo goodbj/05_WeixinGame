@@ -16,16 +16,24 @@ if (REAL_DEVICE) {
   delete global.performance;
 }
 
-// 记录绘制出来的文字，用于断言 HUD 元素真的画上了
+// 记录绘制出来的文字及其对齐方式，用于断言 HUD 元素真的画上了、且没偏位
 const TEXTS = [];
-const ctx = new Proxy({}, {
+const DRAWN = []; // { text, align, x, y }
+const state = { textAlign: 'left' };
+const noop2 = () => {};
+const ctx = new Proxy(state, {
   get(t, k) {
     if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop: noop });
     if (k === 'measureText') return () => ({ width: 10 });
-    if (k === 'fillText') return (str) => { TEXTS.push(String(str)); };
+    if (k === 'fillText') return (str, x, y) => {
+      TEXTS.push(String(str));
+      DRAWN.push({ text: String(str), align: t.textAlign, x, y });
+    };
     if (k === 'strokeText') return (str) => { TEXTS.push('S:' + String(str)); };
-    if (typeof k === 'string' && /^(fill|stroke|begin|move|line|quadratic|close|arc|save|restore|translate|rotate|clear|rect|round)/i.test(k)) return noop;
-    return t[k] !== undefined ? t[k] : noop;
+    if (k === 'save') return () => { t._alignStack = t._alignStack || []; t._alignStack.push(t.textAlign); };
+    if (k === 'restore') return () => { if (t._alignStack && t._alignStack.length) t.textAlign = t._alignStack.pop(); };
+    if (typeof k === 'string' && /^(stroke|begin|move|line|quadratic|close|arc|translate|rotate|clear|rect|round)/i.test(k)) return noop2;
+    return t[k] !== undefined ? t[k] : noop2;
   },
   set(t, k, v) { t[k] = v; return true; }
 });
@@ -62,7 +70,6 @@ try {
     ['玩家血量数字', /^100$/],
     ['NPC血量数字', /^100$/],
     ['关卡徽章', /第.关/],
-    ['关卡副标题', /乘数/],
     ['得分', /得分/],
     ['击败', /击败/],
     ['底部操作提示', /点中正确的答案即可拔枪射击/],
@@ -72,9 +79,18 @@ try {
     ['开始按钮', /开始决斗/],
   ];
   const missing = HUD.filter(([, re]) => !TEXTS.some(x => re.test(x))).map(([n]) => n);
+
+  // ★ 题目必须真正居中（x=640 且 align='center'）。
+  //   曾因 drawScore() 在 restore() 后多设一次 textAlign='left'，把题目冲成左对齐，
+  //   截图表现为题目整体偏右；补这条断言防止再犯。
+  const qDraw = DRAWN.filter(d => /^\d+ × \d+ = \?$/.test(d.text)).pop();
+  const qCentered = !!qDraw && qDraw.align === 'center' && Math.abs(qDraw.x - 640) < 1;
+  // 关卡徽章只显示「第几关 · 时辰」，不得再带乘数/方块数的副标题小字
+  const noSubtitle = !TEXTS.some(x => /^乘数 \d+~\d+ · \d+ 个方块/.test(x));
+
   const renderErr = st.renderErr || '';
   const score = st2.score;
-  const ok = missing.length === 0 && !renderErr && st2.npcHP < 100 && st2.score > 0;
+  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && st2.npcHP < 100 && st2.score > 0;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -86,6 +102,9 @@ try {
     score,
     renderErr: renderErr || null,
     missingHud: missing,
+    questionCentered: qCentered,
+    questionDraw: qDraw || null,
+    noSubtitle,
     hitX, hitY
   }));
   if (!ok) process.exit(1);

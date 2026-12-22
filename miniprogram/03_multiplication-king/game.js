@@ -422,45 +422,44 @@
     g.save();
     g.shadowColor = 'rgba(255,190,60,.55)'; g.shadowBlur = 10;
     g.fillStyle = 'rgba(74,42,18,0.95)'; g.strokeStyle = '#d9a441'; g.lineWidth = 3;
-    roundRect(520, 20, 240, 74, 18); g.fill(); g.stroke();
+    roundRect(520, 22, 240, 50, 16); g.fill(); g.stroke();
     g.restore();
     g.textAlign = 'center'; g.fillStyle = '#ffd76a'; g.font = 'bold 24px sans-serif';
-    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 52);
-    // 关卡副标题（网页版 lvSub）：乘数范围 · 方块数 · 限时
-    g.fillStyle = 'rgba(255,225,170,.88)'; g.font = '15px sans-serif';
-    g.fillText('乘数 ' + L.range[0] + '~' + L.range[1] + ' · ' + L.blocks + ' 个方块 · ' + L.time.toFixed(1) + ' 秒', 640, 82);
+    g.fillText('第' + ['一','二','三','四','五','六','七'][state.level] + '关 · ' + L.name, 640, 56);
     // 计分板：得分 + 击败数（右上角，NPC 血条下方空白处）
     drawScore(1194, 100);
     // 题目：徽章下方单独一行，暖色柔光 + 深色描边 + 亮白字，任何背景下都清晰不糊
+    // ★ 必须显式设 center：drawScore/drawHP 会改 textAlign，别隐式依赖调用顺序（曾因此偏右）
     g.save();
+    g.textAlign = 'center';
     g.shadowColor = 'rgba(255,180,60,.6)'; g.shadowBlur = 10;
-    g.fillStyle = '#fffdf4'; g.font = 'bold 48px sans-serif';
+    g.fillStyle = '#fffdf4'; g.font = 'bold 46px sans-serif';
     g.lineWidth = 7; g.strokeStyle = 'rgba(34,16,6,0.96)';
     var q = state.q ? (state.q.a + ' × ' + state.q.b + ' = ?') : '准备好了吗？';
     if (state.phase === 'reveal' && state.msg) q = state.msg;
     // 描边：部分基础库没有 strokeText，没有就跳过，不能让它抛错打断渲染
-    if (typeof g.strokeText === 'function') { try { g.strokeText(q, 640, 128); } catch (e) {} }
-    g.fillText(q, 640, 128);
+    if (typeof g.strokeText === 'function') { try { g.strokeText(q, 640, 124); } catch (e) {} }
+    g.fillText(q, 640, 124);
     g.restore();
-    // 倒计时条
-    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(420, 146, 440, 15);
+    // 倒计时条（题目下方留出间距，不压字）
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(420, 150, 440, 15);
     var ratio = state.timeTotal ? clamp(state.timeLeft / state.timeTotal, 0, 1) : 0;
-    g.fillStyle = ratio <= 0.3 ? '#ff4d4d' : '#5ee08a'; g.fillRect(420, 146, 440 * ratio, 15);
-    // 连击
+    g.fillStyle = ratio <= 0.3 ? '#ff4d4d' : '#5ee08a'; g.fillRect(420, 150, 440 * ratio, 15);
+    // 连击（紧贴倒计时条下沿）
     if (state.comboTime > 0) {
-      g.fillStyle = '#ffd76a'; g.font = 'bold 32px sans-serif'; g.textAlign = 'center';
-      g.globalAlpha = clamp(state.comboTime, 0, 1); g.fillText(state.comboText, 640, 200); g.globalAlpha = 1;
+      g.fillStyle = '#ffd76a'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+      g.globalAlpha = clamp(state.comboTime, 0, 1); g.fillText(state.comboText, 640, 188); g.globalAlpha = 1;
     }
-    // 答错后的正确答案：紧贴倒计时条下方，字更大、带衬底和描边，加强记忆
+    // 答错后的正确答案：倒计时条下方，字更大、带衬底和描边，加强记忆
     if (state.msgTime > 0 && state.phase === 'reveal') {
       var alpha = clamp(state.msgTime / 0.6, 0, 1);
       ctx.globalAlpha = alpha;
-      g.fillStyle = 'rgba(10,30,18,0.82)'; roundRect(400, 175, 480, 62, 14); g.fill();
+      g.fillStyle = 'rgba(10,30,18,0.82)'; roundRect(400, 205, 480, 62, 14); g.fill();
       g.strokeStyle = '#3d9c6a'; g.lineWidth = 2; g.stroke();
       g.fillStyle = '#9dffc4'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center';
       g.lineWidth = 5; g.strokeStyle = 'rgba(8,30,16,0.9)';
-      if (typeof g.strokeText === 'function') { try { g.strokeText(state.msg, 640, 219); } catch (e) {} }
-      g.fillText(state.msg, 640, 219);
+      if (typeof g.strokeText === 'function') { try { g.strokeText(state.msg, 640, 249); } catch (e) {} }
+      g.fillText(state.msg, 640, 249);
       ctx.globalAlpha = 1;
     }
     // 底部操作提示
@@ -525,8 +524,9 @@
     g.fillText(String(state.score), cx, cy + 30);
     g.fillStyle = '#ff9a6a'; g.font = 'bold 30px sans-serif';
     g.fillText(String(state.kills), cx - 84, cy + 30);
+    // save() 包住了 textAlign 修改，restore() 已还原，别在 restore 后再手动设 left
+    // ——曾在这里多设一次，把后续题目的 center 冲掉，导致题目整体偏右
     g.restore();
-    g.textAlign = 'left';
   }
   function roundRect(x, y, w, h, r) {
     ctx.beginPath();
