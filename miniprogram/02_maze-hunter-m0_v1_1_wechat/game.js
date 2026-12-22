@@ -3773,10 +3773,13 @@ function mazeMeetsSpec(g, targets) {
       for(let i=order.length-1;i>0;i--){const j=rng.int(i+1);const t=order[i];order[i]=order[j];order[j]=t;}
       const deadKinds=[];
       for(let step=0;step<targetDead;step++){
-        // 盲巷固定 2 格（S + A，A 侧向堵墙）：最小可用开炮缓冲，墙少生成快；
-        // 3~4 格深死端靠补砖自然形成，不强求。关键：绝不出现一格死端。
-        const laneLen=2;
-        deadKinds.push('corridor2');
+        // 老泡儿 2026-12-22 定稿：死端按概率生成，不是清一色。
+        // 标准2格 = 龙头+标2（通道格1）；标准3格 = 龙头+标2+标3（通道格2）。
+        // 用独立 hash 抽，不消耗主 rng（保住补砖随机序列，双排/窄通道才稳）。
+        const h=(((seed>>>0)^Math.imul(step+1,0x9e3779b9))>>>0);
+        const roll=((h>>>8)%1000)/1000;
+        const laneLen=roll<0.5?1:2; // 50% 标准2格 / 50% 标准3格；都保证直线≥2格
+        deadKinds.push('dead'+(laneLen+1));
         let built=false;
         outer2: for(const[sx,sy]of order){
           if(corridor.has(sx+','+sy))continue;
@@ -3801,10 +3804,16 @@ function mazeMeetsSpec(g, targets) {
             }
             if(!ok)continue;
             const perp=dy===0?[[0,1],[0,-1]]:[[1,0],[-1,0]];
-            for(const[cx,cy]of lane)for(const[ex,ey]of perp){
-              const nx=cx+ex,ny=cy+ey;
-              if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2){ok=false;break;}
-              if(g[ny][nx]==='.')walls.add(nx+','+ny);
+            // 标2（第一通道格）必须堵侧向成通道格，保证开炮缓冲；
+            // 最后一格（标3）侧向不堵 → 成 T 型岔口变体（老泡儿图22 口径）。
+            for(let i=0;i<lane.length;i++){
+              if(i===lane.length-1&&lane.length>=2)continue; // 3格死端末格(标3)留岔口；2格死端标2必须堵墙封口
+              const[cx,cy]=lane[i];
+              for(const[ex,ey]of perp){
+                const nx=cx+ex,ny=cy+ey;
+                if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2){ok=false;break;}
+                if(g[ny][nx]==='.')walls.add(nx+','+ny);
+              }
             }
             if(!ok)continue;
             for(const k of walls){const[wx,wy]=k.split(',').map(Number);g[wy][wx]='#';}
@@ -3933,7 +3942,7 @@ function mazeMeetsSpec(g, targets) {
       // 老泡儿硬杠杠：先清孤空死端，再清挂岔口死端（两者都可能互相制造，兜底各跑一次）
       fixLoneOpen(g);
       fixDeadJunction(g);
-      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g)};
+      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g),lone:hasLoneDead(g)};
     }
 
       // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
@@ -3945,6 +3954,8 @@ function mazeMeetsSpec(g, targets) {
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 4 ? 0 : 1, targetDead);
         // 老泡儿硬杠杠：dj=0（有开炮进深）是铁律；双排比不在候选阶段卡（交给 post 补砖循环压），
         // 让第一个 dj=0 的候选立刻收工，把生成速度从 8 秒压回毫秒级。
+        // 老泡儿硬杠杠：尽头出来第一步必须是通道格（dj=0），保证开炮缓冲；
+        // T型变体岔口在标3（第二步），标2仍是通道格，也满足 dj=0。
         var ok = r.dj === 0 && r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob;
         if (ok) {
           // 全部 dj=0：挑双排比低的，其次 d2 多的（标准2格死端），窄通道达标优先
