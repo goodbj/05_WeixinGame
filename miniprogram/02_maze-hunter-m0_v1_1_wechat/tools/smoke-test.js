@@ -815,7 +815,7 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页实机演示逐页渲染�
     assert(src.indexOf('app.helpPage = (app.helpPage + 1) % 7;') >= 0, '点右侧应翻页（7页循环）');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
     assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }') >= 0, '帮助页动画应逐帧推进并驱动独立演示局');
-    assert(src.indexOf('const HELP_CLOSE = { x: 268, y: 88, r: 14 }') >= 0, '帮助页应有明确的 ✕ 关闭按钮常量');
+    assert(src.indexOf('const HELP_CLOSE = { x: 286, y: 384, r: 12 }') >= 0, '帮助页应有明确的 ✕ 关闭按钮常量（位于帮助提示卡最右侧）');
     assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
     assert(src.indexOf('drawMaze(ctx, g.maze, g.elapsed, 1);') >= 0 && src.indexOf('drawHud(ctx, d);') >= 0 && src.indexOf('drawTouchControls(ctx, d);') >= 0,
         '演示页应直接复刻游戏整屏场景：真迷宫 + 真 HUD + 真摇杆/开火控件');

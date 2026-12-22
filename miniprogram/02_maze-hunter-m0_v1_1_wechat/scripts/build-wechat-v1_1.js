@@ -1024,7 +1024,7 @@ function uiSkull(ctx, cx, cy, s, color) {
     const langNew = 'const LANG_BUTTON = { x: 198, y: 46, w: 32, h: 22 };';
     const musicNew = 'const MUSIC_BUTTON = { x: 160, y: 46, w: 28, h: 22 };';
     const helpNew = 'const HELP_BUTTON = { x: 233, y: 46, w: 26, h: 22 }; // 帮助按钮：语言按钮右侧、命数卡左侧';
-    const helpCloseNew = 'const HELP_CLOSE = { x: 268, y: 88, r: 14 }; // 帮助页关闭按钮：卡片右上角 ✕';
+    const helpCloseNew = 'const HELP_CLOSE = { x: 286, y: 384, r: 12 }; // 帮助页关闭按钮：『帮助提示』卡片最右侧 ✕';
     const pauseNewConst = 'const PAUSE_BUTTON = {\n    x: 122, // 顶栏下行：得分卡最左，开始/暂停紧随其后\n    y: 46,\n    r: 13,\n};';
     if (js.indexOf(langOld) < 0 || js.indexOf(musicOld) < 0) die('UI 改版：语言/音乐按钮常量锚点未找到');
     js = js.replace(langOld, langNew).replace(musicOld, musicNew);
@@ -2536,16 +2536,6 @@ function drawDemoScene(ctx, d) {
     text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + titles[p], 12, 16, 13, '#ffe27a', 'left', '800');
     text(ctx, (p + 1) + ' / 7', W - 42, 16, 11, '#7fe8dc', 'center', '700');
     ctx.restore();
-    // 右上角 ✕ 关闭按钮（在提示条右侧，绝不挡住顶栏按钮）
-    const hc = HELP_CLOSE;
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,90,110,0.92)';
-    ctx.beginPath(); ctx.arc(hc.x, hc.y, hc.r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(hc.x - 6, hc.y - 6); ctx.lineTo(hc.x + 6, hc.y + 6);
-    ctx.moveTo(hc.x + 6, hc.y - 6); ctx.lineTo(hc.x - 6, hc.y + 6);
-    ctx.stroke(); ctx.restore();
     // 底部规则说明（压在操作栏上沿，不挡地图）
     const lines = LANG === 'zh' ? [
         ['用方向键 / WASD / 左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
@@ -2572,7 +2562,17 @@ function drawDemoScene(ctx, d) {
     ctx.save();
     uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
     ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 26, cardW - 28, 1);
-    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', cardX + 16, cardY + 16, 14, '#ffe27a', 'left', '800');
+    // 关闭按钮 ✕：放在『帮助提示』卡片最右侧，与 HELP_CLOSE 命中区同一坐标
+    const hc = HELP_CLOSE;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,90,110,0.92)';
+    ctx.beginPath(); ctx.arc(hc.x, hc.y, hc.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hc.x - 5, hc.y - 5); ctx.lineTo(hc.x + 5, hc.y + 5);
+    ctx.moveTo(hc.x + 5, hc.y - 5); ctx.lineTo(hc.x - 5, hc.y + 5);
+    ctx.stroke(); ctx.restore();
     text(ctx, ls[0], W / 2, cardY + 39, big, '#dff2ff', 'center', '700');
     text(ctx, ls[1], W / 2, cardY + 60, sm, '#a8e8ff', 'center', '600');
     text(ctx, LANG === 'zh' ? '点右翻页 · 点 ✕ 关闭' : 'Tap right = next · Tap ✕ to close',
