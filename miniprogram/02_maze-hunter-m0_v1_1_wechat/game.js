@@ -3127,7 +3127,7 @@ const I18N = {
         level5Name: '棋盘死阵',
         tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',
         records: '本机战绩', myBest: '我的最高分', totalGames: '累计场次', clearCount: '通关次数',
-        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭',
+        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏',
         recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',
     },
     en: {
@@ -3153,7 +3153,7 @@ const I18N = {
         level5Name: 'Checker Trap',
         tip: 'Left stick to move / top bar pause / bottom-right FIRE',
         records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',
-        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE',
+        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game',
         recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',
     },
 };
@@ -6715,17 +6715,17 @@ function drawHud(ctx, app) {
     // 霓虹下沿（双层：外柔光 + 内亮线）
     ctx.fillStyle = 'rgba(49,226,200,0.18)'; ctx.fillRect(0, HUD_TOP - 4, VIEW_W, 4);
     ctx.fillStyle = 'rgba(94,200,255,0.85)'; ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
-    // 上行左：关卡徽章（只显示 1-1，中英文都不带文字提示）
+    // 上行左：关卡徽章（老泡儿 2026-12-22：关卡号只显示 1-1，无 "Level" 文字）
     uiGlass(ctx, 8, 5, 52, 20, 9, 0.6);
     ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, 8.5, 5.5, 51, 19, 9); ctx.stroke(); ctx.restore();
     uiFlag(ctx, 17, 15, UIK.gold);
     uiGlow(ctx, t('level', app.round, app.level), 27, 15, 12, UIK.gold, 'rgba(255,213,77,0.45)', 'left', '800');
-    // 上行正中：标题（中文“蛟龙大战”/英文“Dragon Duel”，字号按英文自动收一档防溢出）
+    // 上行正中：标题（中文“迷阵猎手”/英文“Maze Hunter”，字号按英文自动收一档防溢出）
     const st = t('shortTitle');
-    uiGlow(ctx, st, VIEW_W / 2, 15, st.length > 6 ? 15 : 18, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
+    uiGlow(ctx, st, 156, 15, st.length > 6 ? 16 : 19, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(VIEW_W / 2 - 34, 27); ctx.lineTo(VIEW_W / 2 + 34, 27); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(122, 27); ctx.lineTo(190, 27); ctx.stroke(); ctx.restore();
     // 下行 y33..59：一排全 26px 高、全 8px 圆角的等距卡槽，间距统一 6px
     // [得分 8..112][▶ 118..144][♪ 150..176][EN 182..208][? 214..240][命 246..272][头 278..304]，左右各留 8px、卡间统一 6px
     const cardY = 33, cardH = 26, cardR = 8, gap = 6;
@@ -6809,6 +6809,23 @@ function drawTouchControls(ctx, app) {
         ctx.fillRect(sx, sy, 2, 2);
     }
     ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
+    // 剩余敌龙计数徽章（老泡儿 2026-12-23：放底栏摇杆与开火之间，水晶玻璃卡 + 龙头徽记 + 大号数字）
+    {
+        const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));
+        const bx = 166, by = y + 64;
+        uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
+        roundedRect(ctx, bx - 47.5, by - 24.5, 95, 49, 14); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        roundedRect(ctx, bx - 36, by - 23, 72, 1.5, 1); ctx.fill(); ctx.restore();
+        // 小龙头徽记（矢量，真机 JSCore 无 emoji 字形）
+        ctx.save(); ctx.fillStyle = UIK.coral;
+        ctx.beginPath(); ctx.moveTo(bx - 34, by - 13); ctx.lineTo(bx - 28, by - 8); ctx.lineTo(bx - 34, by - 3); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(bx + 34, by - 13); ctx.lineTo(bx + 28, by - 8); ctx.lineTo(bx + 34, by - 3); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        text(ctx, t('foes'), bx, by - 8, 10, '#ffb7c4', 'center', '700');
+        uiGlow(ctx, String(remainFoes), bx, by + 12, 22, '#ffe27a', 'rgba(255,213,77,0.45)', 'center', '800');
+    }
     // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
     {
         const remainEnemies = Math.max(0, TUNING.killsToWin - app.game.kills);
@@ -6886,7 +6903,10 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 };
     // 战绩面板关闭按钮（面板底部，cy=268+168=436）
     const RECORDS_CLOSE = { x: 156, y: 436, w: 116, h: 30 };
     const nearRecordsEntry = (x, y) => Math.abs(x - RECORDS_ENTRY.x) <= RECORDS_ENTRY.w / 2 + 4 && Math.abs(y - RECORDS_ENTRY.y) <= RECORDS_ENTRY.h / 2 + 4;
-    const nearRecordsClose = (x, y) => Math.abs(x - RECORDS_CLOSE.x) <= RECORDS_CLOSE.w / 2 + 4 && Math.abs(y - RECORDS_CLOSE.y) <= RECORDS_CLOSE.h / 2 + 4; // 帮助页关闭按钮：帮助提示卡下方大按钮（中心坐标）
+    const nearRecordsClose = (x, y) => Math.abs(x - RECORDS_CLOSE.x) <= RECORDS_CLOSE.w / 2 + 4 && Math.abs(y - RECORDS_CLOSE.y) <= RECORDS_CLOSE.h / 2 + 4;
+    // 暂停卡「重玩游戏」按钮（暂停卡内 cy+30..60，cy=268 → 298..328，中心 313）
+    const RESTART_GAME = { x: 156, y: 313, w: 184, h: 30 };
+    const nearRestartGame = (x, y) => Math.abs(x - RESTART_GAME.x) <= RESTART_GAME.w / 2 + 4 && Math.abs(y - RESTART_GAME.y) <= RESTART_GAME.h / 2 + 4; // 帮助页关闭按钮：帮助提示卡下方大按钮（中心坐标）
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
@@ -7117,8 +7137,13 @@ function drawPauseOverlay(ctx, started, app) {
         const pt = t('paused');
         uiGlow(ctx, pt, cx, cy - 32, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
         const ph = t('pauseHint');
-        uiGlass(ctx, cx - 112, cy + 12, 224, 28, 12, 0.6);
-        text(ctx, ph, cx, cy + 26, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        uiGlass(ctx, cx - 112, cy - 4, 224, 26, 12, 0.6);
+        text(ctx, ph, cx, cy + 9, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        // 重玩游戏：与重新打开小程序同效，从 1-1 开始、所有数据初始化（老泡儿 2026-12-23）
+        uiGlass(ctx, cx - 92, cy + 30, 184, 30, 12, 0.72);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.65)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 91.5, cy + 30.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('restartGame') + '  ↻', cx, cy + 45, 13, '#ff9fb0', 'center', '700');
     }
 }
 /** 建局；供平台层和自测脚本共用。 */
@@ -7417,6 +7442,35 @@ function boot() {
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.recordsOpen = false; app.records = loadRecords();
     app.toggleRecords = (open) => { app.recordsOpen = typeof open === 'boolean' ? open : !app.recordsOpen; app.records = loadRecords(); };
+    app.restartGame = () => {
+        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到开始页
+        saveString('maze-hunter-best', '0');
+        saveString(RECORDS_KEY, '');
+        best = 0;
+        hud.best = 0;
+        app.records = loadRecords();
+        app.recordsOpen = false;
+        app.helpOpen = false; app.helpDemo = null;
+        paused = true; app.paused = true;
+        started = false; app.started = false;
+        bgm.stop();
+        app.level = 1; app.round = 1;
+        applyLevel(1);
+        resetRunCounters();
+        nextTemplateCache = null;
+        currentTemplate = generateMaze(Date.now() & 0x7fffffff);
+        currentTemplate.level = 1; currentTemplate.round = 1;
+        app.game = makeGame();
+        hud.score = 0; hud.kills = 0; hud.time = 0;
+        hud.length = TUNING.initialLength; hud.speed = speedForLength(TUNING.initialLength);
+        hud.mapName = currentTemplate.name;
+        hud.banner = t('startTip'); hud.bannerTimer = 4;
+        control.joyId = -1; control.joyX = 0; control.joyY = 0;
+        control.fire = false; control.restart = false;
+        shake = 0; app.shake = 0;
+        generating = false; app.generating = false;
+        resultSaved = false;
+    };
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };
     const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;
     // 结算页按钮命中区（与 drawOverlay 对齐）
@@ -7424,6 +7478,7 @@ function boot() {
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
     const handleTap = (x, y) => {
+        if (paused && started && nearRestartGame(x, y)) { app.restartGame(); return true; }
         if (app.recordsOpen) { // 战绩面板：点关闭或面板外任意处关闭，绝不穿透到开始/结算
             app.recordsOpen = false; app.records = loadRecords(); return true;
         }
@@ -7643,6 +7698,7 @@ globalThis.__mazeTest.appendRecord = appendRecord;
 globalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;
 globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;
 globalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;
+globalThis.__mazeTest.drawTouchControls = drawTouchControls;
 
 })();
 

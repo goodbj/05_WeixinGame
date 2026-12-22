@@ -336,12 +336,12 @@ js = js.replace(
 js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\r\n",
     "tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\r\n" +
     "        records: '本机战绩', myBest: '我的最高分', totalGames: '累计场次', clearCount: '通关次数',\r\n" +
-    "        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭',\r\n" +
+    "        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏',\r\n" +
     "        recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',\r\n");
 js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n",
     "tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n" +
     "        records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',\r\n" +
-    "        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE',\r\n" +
+    "        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game',\r\n" +
     "        recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',\r\n");
 
 // ============================================================
@@ -1172,17 +1172,17 @@ function uiSkull(ctx, cx, cy, s, color) {
     // 霓虹下沿（双层：外柔光 + 内亮线）
     ctx.fillStyle = 'rgba(49,226,200,0.18)'; ctx.fillRect(0, HUD_TOP - 4, VIEW_W, 4);
     ctx.fillStyle = 'rgba(94,200,255,0.85)'; ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
-    // 上行左：关卡徽章（只显示 1-1，中英文都不带文字提示）
+    // 上行左：关卡徽章（老泡儿 2026-12-22：关卡号只显示 1-1，无 "Level" 文字）
     uiGlass(ctx, 8, 5, 52, 20, 9, 0.6);
     ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, 8.5, 5.5, 51, 19, 9); ctx.stroke(); ctx.restore();
     uiFlag(ctx, 17, 15, UIK.gold);
     uiGlow(ctx, t('level', app.round, app.level), 27, 15, 12, UIK.gold, 'rgba(255,213,77,0.45)', 'left', '800');
-    // 上行正中：标题（中文“蛟龙大战”/英文“Dragon Duel”，字号按英文自动收一档防溢出）
+    // 上行正中：标题（中文“迷阵猎手”/英文“Maze Hunter”，字号按英文自动收一档防溢出）
     const st = t('shortTitle');
-    uiGlow(ctx, st, VIEW_W / 2, 15, st.length > 6 ? 15 : 18, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
+    uiGlow(ctx, st, 156, 15, st.length > 6 ? 16 : 19, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(VIEW_W / 2 - 34, 27); ctx.lineTo(VIEW_W / 2 + 34, 27); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(122, 27); ctx.lineTo(190, 27); ctx.stroke(); ctx.restore();
     // 下行 y33..59：一排全 26px 高、全 8px 圆角的等距卡槽，间距统一 6px
     // [得分 8..112][▶ 118..144][♪ 150..176][EN 182..208][? 214..240][命 246..272][头 278..304]，左右各留 8px、卡间统一 6px
     const cardY = 33, cardH = 26, cardR = 8, gap = 6;
@@ -1269,6 +1269,23 @@ function uiSkull(ctx, cx, cy, s, color) {
         ctx.fillRect(sx, sy, 2, 2);
     }
     ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
+    // 剩余敌龙计数徽章（老泡儿 2026-12-23：放底栏摇杆与开火之间，水晶玻璃卡 + 龙头徽记 + 大号数字）
+    {
+        const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));
+        const bx = 166, by = y + 64;
+        uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
+        roundedRect(ctx, bx - 47.5, by - 24.5, 95, 49, 14); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        roundedRect(ctx, bx - 36, by - 23, 72, 1.5, 1); ctx.fill(); ctx.restore();
+        // 小龙头徽记（矢量，真机 JSCore 无 emoji 字形）
+        ctx.save(); ctx.fillStyle = UIK.coral;
+        ctx.beginPath(); ctx.moveTo(bx - 34, by - 13); ctx.lineTo(bx - 28, by - 8); ctx.lineTo(bx - 34, by - 3); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(bx + 34, by - 13); ctx.lineTo(bx + 28, by - 8); ctx.lineTo(bx + 34, by - 3); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        text(ctx, t('foes'), bx, by - 8, 10, '#ffb7c4', 'center', '700');
+        uiGlow(ctx, String(remainFoes), bx, by + 12, 22, '#ffe27a', 'rgba(255,213,77,0.45)', 'center', '800');
+    }
     // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
     {
         const remainEnemies = Math.max(0, TUNING.killsToWin - app.game.kills);
@@ -1536,8 +1553,13 @@ function uiSkull(ctx, cx, cy, s, color) {
         const pt = t('paused');
         uiGlow(ctx, pt, cx, cy - 32, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
         const ph = t('pauseHint');
-        uiGlass(ctx, cx - 112, cy + 12, 224, 28, 12, 0.6);
-        text(ctx, ph, cx, cy + 26, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        uiGlass(ctx, cx - 112, cy - 4, 224, 26, 12, 0.6);
+        text(ctx, ph, cx, cy + 9, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        // 重玩游戏：与重新打开小程序同效，从 1-1 开始、所有数据初始化（老泡儿 2026-12-23）
+        uiGlass(ctx, cx - 92, cy + 30, 184, 30, 12, 0.72);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.65)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 91.5, cy + 30.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('restartGame') + '  ↻', cx, cy + 45, 13, '#ff9fb0', 'center', '700');
     }
 }`;
     js = replaceFunction(js, 'drawPauseOverlay', pauseNew);
@@ -3049,13 +3071,16 @@ function drawRecordsPanel(ctx, app) {
     // ② 常量与命中判定：插在 HELP_CLOSE 定义后
     const hcAnchor = 'const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 };';
     if (!js.includes(hcAnchor)) die('本机战绩：HELP_CLOSE 锚点未找到');
-    js = js.replace(hcAnchor, hcAnchor + `
-    // 开始页「本机战绩」入口热区（开始卡内 cy+60..86，cy=268 → 328..354，中心 341）
-    const RECORDS_ENTRY = { x: 156, y: 341, w: 184, h: 26 };
-    // 战绩面板关闭按钮（面板底部，cy=268+168=436）
-    const RECORDS_CLOSE = { x: 156, y: 436, w: 116, h: 30 };
-    const nearRecordsEntry = (x, y) => Math.abs(x - RECORDS_ENTRY.x) <= RECORDS_ENTRY.w / 2 + 4 && Math.abs(y - RECORDS_ENTRY.y) <= RECORDS_ENTRY.h / 2 + 4;
-    const nearRecordsClose = (x, y) => Math.abs(x - RECORDS_CLOSE.x) <= RECORDS_CLOSE.w / 2 + 4 && Math.abs(y - RECORDS_CLOSE.y) <= RECORDS_CLOSE.h / 2 + 4;`);
+    js = js.replace(hcAnchor, hcAnchor + '\r\n' +
+        '    // 开始页「本机战绩」入口热区（开始卡内 cy+60..86，cy=268 → 328..354，中心 341）\r\n' +
+        '    const RECORDS_ENTRY = { x: 156, y: 341, w: 184, h: 26 };\r\n' +
+        '    // 战绩面板关闭按钮（面板底部，cy=268+168=436）\r\n' +
+        '    const RECORDS_CLOSE = { x: 156, y: 436, w: 116, h: 30 };\r\n' +
+        '    const nearRecordsEntry = (x, y) => Math.abs(x - RECORDS_ENTRY.x) <= RECORDS_ENTRY.w / 2 + 4 && Math.abs(y - RECORDS_ENTRY.y) <= RECORDS_ENTRY.h / 2 + 4;\r\n' +
+        '    const nearRecordsClose = (x, y) => Math.abs(x - RECORDS_CLOSE.x) <= RECORDS_CLOSE.w / 2 + 4 && Math.abs(y - RECORDS_CLOSE.y) <= RECORDS_CLOSE.h / 2 + 4;\r\n' +
+        '    // 暂停卡「重玩游戏」按钮（暂停卡内 cy+30..60，cy=268 → 298..328，中心 313）\r\n' +
+        '    const RESTART_GAME = { x: 156, y: 313, w: 184, h: 30 };\r\n' +
+        '    const nearRestartGame = (x, y) => Math.abs(x - RESTART_GAME.x) <= RESTART_GAME.w / 2 + 4 && Math.abs(y - RESTART_GAME.y) <= RESTART_GAME.h / 2 + 4;');
 
     // ③ app 状态：插在 helpOpen 定义后，暴露 records 供绘制/自测
     const helpStateFull = '    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;';
@@ -3064,9 +3089,38 @@ function drawRecordsPanel(ctx, app) {
     js = js.replace(helpStateAnchor,
         '    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;\r\n' +
         '    app.recordsOpen = false; app.records = loadRecords();\r\n' +
-        '    app.toggleRecords = (open) => { app.recordsOpen = typeof open === \'boolean\' ? open : !app.recordsOpen; app.records = loadRecords(); };');
-
+        '    app.toggleRecords = (open) => { app.recordsOpen = typeof open === \'boolean\' ? open : !app.recordsOpen; app.records = loadRecords(); };\r\n' +
+        '    app.restartGame = () => {\r\n' +
+        '        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到开始页\r\n' +
+        '        saveString(\'maze-hunter-best\', \'0\');\r\n' +
+        '        saveString(RECORDS_KEY, \'\');\r\n' +
+        '        best = 0;\r\n' +
+        '        hud.best = 0;\r\n' +
+        '        app.records = loadRecords();\r\n' +
+        '        app.recordsOpen = false;\r\n' +
+        '        app.helpOpen = false; app.helpDemo = null;\r\n' +
+        '        paused = true; app.paused = true;\r\n' +
+        '        started = false; app.started = false;\r\n' +
+        '        bgm.stop();\r\n' +
+        '        app.level = 1; app.round = 1;\r\n' +
+        '        applyLevel(1);\r\n' +
+        '        resetRunCounters();\r\n' +
+        '        nextTemplateCache = null;\r\n' +
+        '        currentTemplate = generateMaze(Date.now() & 0x7fffffff);\r\n' +
+        '        currentTemplate.level = 1; currentTemplate.round = 1;\r\n' +
+        '        app.game = makeGame();\r\n' +
+        '        hud.score = 0; hud.kills = 0; hud.time = 0;\r\n' +
+        '        hud.length = TUNING.initialLength; hud.speed = speedForLength(TUNING.initialLength);\r\n' +
+        '        hud.mapName = currentTemplate.name;\r\n' +
+        '        hud.banner = t(\'startTip\'); hud.bannerTimer = 4;\r\n' +
+        '        control.joyId = -1; control.joyX = 0; control.joyY = 0;\r\n' +
+        '        control.fire = false; control.restart = false;\r\n' +
+        '        shake = 0; app.shake = 0;\r\n' +
+        '        generating = false; app.generating = false;\r\n' +
+        '        resultSaved = false;\r\n' +
+        '    };');
     // ④ 点击分发：战绩面板优先于帮助页/开始页/结算页任意处点击，避免误触开跑或下一关
+    //    暂停态「重玩游戏」优先于「点任意处继续」，避免误触恢复
     const tapHelpAnchor = '    const handleTap = (x, y) => {\r\n        if (app.helpOpen) {';
     if (!js.includes(tapHelpAnchor)) die('本机战绩：handleTap 锚点未找到');
     const tapRecords = '    const handleTap = (x, y) => {\r\n' +
@@ -3075,6 +3129,11 @@ function drawRecordsPanel(ctx, app) {
         '        }\r\n' +
         '        if (app.helpOpen) {';
     js = js.replace(tapHelpAnchor, tapRecords);
+    const tapRestartAnchor = '        if (app.recordsOpen) { // 战绩面板：点关闭或面板外任意处关闭，绝不穿透到开始/结算\r\n';
+    if (!js.includes(tapRestartAnchor)) die('本机战绩：handleTap 战绩锚点未找到');
+    js = js.replace(tapRestartAnchor,
+        '        if (paused && started && nearRestartGame(x, y)) { app.restartGame(); return true; }\r\n' +
+        tapRestartAnchor);
     const tapHelpBtnAnchor = '        if (nearHelpButton(x, y)) { app.helpOpen = true;';
     if (!js.includes(tapHelpBtnAnchor)) die('本机战绩：nearHelpButton 分支锚点未找到');
     js = js.replace(tapHelpBtnAnchor,
@@ -3107,7 +3166,7 @@ function drawRecordsPanel(ctx, app) {
         'globalThis.__mazeTest.appendRecord = appendRecord;\r\n' +
         'globalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' +
         'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\n' +
-        'globalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;');
+        'globalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;\r\nglobalThis.__mazeTest.drawTouchControls = drawTouchControls;');
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
@@ -3122,7 +3181,7 @@ function drawRecordsPanel(ctx, app) {
     js = js.replace('globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;', 'globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\r\n' + probe2);
     // BGM 探针：供冒烟测试动态验证 5 关曲目切换与排程
     js = js.replace('globalThis.__mazeTest.drawHelpPage = drawHelpPage;',
-        'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\r\nglobalThis.__mazeTest.createBgm = createBgm;\r\n' + 'globalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\r\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;\r\n' + 'globalThis.__mazeTest.loadRecords = loadRecords;\r\nglobalThis.__mazeTest.saveRecords = saveRecords;\r\n' + 'globalThis.__mazeTest.appendRecord = appendRecord;\r\nglobalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' + 'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\nglobalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;');
+        'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\r\nglobalThis.__mazeTest.createBgm = createBgm;\r\n' + 'globalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\r\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;\r\n' + 'globalThis.__mazeTest.loadRecords = loadRecords;\r\nglobalThis.__mazeTest.saveRecords = saveRecords;\r\n' + 'globalThis.__mazeTest.appendRecord = appendRecord;\r\nglobalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' + 'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\nglobalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;\r\nglobalThis.__mazeTest.drawTouchControls = drawTouchControls;');
 }
 
 // 5. 写产物

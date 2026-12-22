@@ -1051,5 +1051,91 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
     wxStub._store[t.RECORDS_KEY] = '';
 });
 
+ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击杀递减、顶栏不挤占', () => {
+    assert(src.includes('const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));'),
+        '底栏应有剩余敌龙计数计算');
+    assert(src.includes('const bx = 166, by = y + 64;') && src.includes('uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);'),
+        '敌龙计数徽章应位于底栏摇杆(62)与开火(256)之间');
+    assert(src.includes("text(ctx, t('foes'), bx, by - 8") && src.includes('uiGlow(ctx, String(remainFoes)'),
+        '徽章应显示敌龙词条与大号剩余数字');
+    assert(!src.includes('uiGlass(ctx, 66, 5, 62, 20'), '顶栏不应再挤占敌龙徽章');
+    const app = sandbox.__mazeHunter;
+    const drawn = [];
+    const rctx = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { drawn.push([k, args]); };
+        },
+        set(tg, k, v) { return true; },
+    });
+    app.game.kills = 3;
+    sandbox.__mazeTest.drawTouchControls(rctx, app);
+    assert(drawn.filter(d => d[0] === 'fillText' && d[1][0] === '7').length >= 1,
+        '击杀 3 / 需 10 时应绘出剩余 7 只敌龙');
+    app.game.kills = 0;
+});
+
+ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初始化', () => {
+    const app = sandbox.__mazeHunter;
+    assert(typeof app.restartGame === 'function', 'app.restartGame 应存在');
+    assert(src.includes("restartGame: '重玩游戏'") && src.includes("text(ctx, t('restartGame') + '  ↻'"),
+        '暂停卡应有「重玩游戏 ↻」按钮');
+    assert(src.includes('const RESTART_GAME = { x: 156, y: 313, w: 184, h: 30 };') &&
+           src.includes('const nearRestartGame = (x, y)'), '重玩按钮命中区应与绘制一致');
+    assert(src.includes('if (paused && started && nearRestartGame(x, y)) { app.restartGame(); return true; }'),
+        '暂停态点重玩应优先于「点任意处继续」');
+    app.level = 3; app.round = 2;
+    app.hud.score = 4560; app.hud.best = 4560; app.hud.kills = 7; app.hud.time = 99;
+    app.game.lives = 1; app.game.headLives = 3;
+    app.recordsOpen = true; app.helpOpen = true;
+    app.started = true; app.paused = true;
+    wxStub._store['maze-hunter-best'] = '4560';
+    sandbox.__mazeTest.appendRecord({ score: 4560, level: 3, round: 2, kills: 7, win: false, ts: Date.now() });
+    app.restartGame();
+    assert(app.started === false && app.paused === true, '重玩后应回到开始页等待态');
+    assert(app.level === 1 && app.round === 1, '重玩后应从 1-1 开始');
+    assert(app.hud.score === 0 && app.hud.kills === 0 && app.hud.time === 0 && app.hud.best === 0,
+        '重玩后分数/击杀/时间/最高分全归零');
+    assert(app.totalHeadShots === 0 && app.bankedHeadLives === 0 && app.lifeGranted === 0 && app.headLifeGranted === 0 && app.runScore === 0,
+        '重玩后爆头/头命/奖命/奖励分计数器全归零');
+    assert(app.recordsOpen === false && app.helpOpen === false, '重玩后战绩面板与帮助页应关闭');
+    assert(wxStub._store['maze-hunter-best'] === '0' && sandbox.__mazeTest.loadRecords().list.length === 0 &&
+           sandbox.__mazeTest.loadRecords().totalGames === 0, '重玩后本机最高分与本机战绩应清空');
+    assert(app.game.lives === sandbox.__mazeTest.TUNING.maxLives && app.game.headLives === 0 && app.game.kills === 0 && app.game.score === 0,
+        '重玩后命数/头命/击杀/局内分全回初始');
+
+    // 动态点击验证：走真实触摸链路 开始 → playing → 暂停 → 点重玩按钮 156,313
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => {
+        const e = { touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }] };
+        touchHandlers.start[0](e);
+    };
+    tapAt(131, 46); // ▶ 开跑
+    assert(app.started === true && app.paused === false, '点顶栏 ▶ 应进入游戏');
+    app.level = 5; app.round = 4;
+    sandbox.__mazeTest.appendRecord({ score: 999, level: 5, round: 4, kills: 9, win: false, ts: Date.now() });
+    tapAt(131, 46); // ▶ 暂停
+    assert(app.started === true && app.paused === true, '再点顶栏 ▶ 应暂停');
+    tapAt(156, 313); // 暂停卡「重玩游戏 ↻」
+    assert(app.started === false && app.paused === true && app.level === 1 && app.round === 1,
+        '暂停态点重玩按钮应直接回 1-1，不触发继续');
+    assert(sandbox.__mazeTest.loadRecords().totalGames === 0 && sandbox.__mazeTest.loadRecords().list.length === 0,
+        '真实点击重玩后本机战绩应清空');
+    tapAt(131, 46); // 重玩后点 ▶ 应能正常从 1-1 开跑
+    assert(app.started === true && app.paused === false && app.level === 1 && app.round === 1,
+        '重玩后点 ▶ 应正常从 1-1 开跑（闭包 started/paused 已同步）');
+    // 战绩面板打开时点任意处只关面板，不触发暂停态重玩
+    app.paused = true; app.recordsOpen = true;
+    tapAt(156, 313);
+    assert(app.recordsOpen === false && app.paused === true,
+        '战绩面板打开时点任意处只关面板，不触发暂停态重玩');
+    // 战绩面板打开时点开始页战绩入口热区(156,341)，也只关面板不穿透开跑
+    app.recordsOpen = true; app.started = false; app.paused = true;
+    tapAt(156, 341);
+    assert(app.recordsOpen === false && app.started === false && app.paused === true,
+        '开始页点战绩面板任意处只关面板，不误触开跑');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
