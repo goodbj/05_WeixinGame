@@ -2397,15 +2397,17 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             if (e.alive && e.warning === 0) { aliveCount++; last = e; }
         }
         if (aliveCount !== 1 || !last || last.rageTimer > 0) {
-            this.rageCheckTimer = 10;
+            this.rageCheckTimer = 10; // 狂暴中或不止 1 只时重置 10 秒检定倒计时
             return;
         }
         this.rageCheckTimer -= dt;
         if (this.rageCheckTimer <= 0) {
-            this.rageCheckTimer = 10;
             if (this.rng.next() < 0.30) {
-                last.rageTimer = 10; // 狂暴持续 10 秒
+                last.rageTimer = 10 + this.rng.next() * 10; // 狂暴持续 10~20 秒随机，不对外透露时长
                 if (this.events && this.events.onRage) this.events.onRage(last);
+                this.rageCheckTimer = 10; // 激活后先隔 10 秒再检下一次（届时若仍在狂暴则继续顺延）
+            } else {
+                this.rageCheckTimer = 10; // 未中标：每 10 秒再掷一次 30%
             }
         }
     }
@@ -2457,8 +2459,8 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const i18nZh = "        tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',";
         const i18nEn = "        tailChase: '{0} targets your tail — firing for {1}s!',";
         if (!js.includes(i18nZh) || !js.includes(i18nEn)) die('狂暴机制：I18N 锚点未找到');
-        js = js.replace(i18nZh, i18nZh + "\n        rageOn: '⚠ {0} 狂暴暴走 10 秒！',");
-        js = js.replace(i18nEn, i18nEn + "\n        rageOn: '⚠ {0} ENRAGED for 10s!',");
+        js = js.replace(i18nZh, i18nZh + "\n        rageOn: '⚠ {0} 狂暴暴走！',");
+        js = js.replace(i18nEn, i18nEn + "\n        rageOn: '⚠ {0} ENRAGED!',");
     }
 
     // 4c7. 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，

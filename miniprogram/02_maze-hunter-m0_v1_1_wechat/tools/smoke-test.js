@@ -952,19 +952,21 @@ ok('NPC 开火随机化：间隔抖动打乱固定节奏，总频率不变', () 
     assert(src.indexOf('Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale)') >= 0, '追尾目标频率设定不动');
 });
 
-ok('NPC狂暴机制：最后1只每10秒30%概率、持续10秒，只提速行走不提速子弹', () => {
+ok('NPC狂暴机制：最后1只每10秒30%概率、持续10~20秒随机，横幅不报时长，只提速行走不提速子弹', () => {
     const t = sandbox.__mazeTest;
     assert(src.indexOf('this.rageCheckTimer = 10;') >= 0, '应有 10 秒狂暴检定倒计时');
     assert(src.indexOf('this.rageCheckTimer -= dt;') >= 0 && src.indexOf('if (this.rng.next() < 0.30)') >= 0,
         '每 10 秒应按 30% 概率检定');
-    assert(src.indexOf('last.rageTimer = 10;') >= 0, '狂暴应持续 10 秒');
+    assert(src.indexOf('last.rageTimer = 10 + this.rng.next() * 10;') >= 0, '狂暴应持续 10~20 秒随机');
     assert(src.indexOf('speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1)') >= 0,
         '狂暴只把行走速度 ×5，子弹逻辑不动');
     assert(src.indexOf("this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走'") >= 0, 'AI 状态应标注狂暴暴走');
-    assert(src.indexOf("rageOn: '⚠ {0} 狂暴暴走 10 秒！'") >= 0, '应有中文狂暴横幅提示');
+    assert(src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '应有中文狂暴横幅提示');
+    assert(src.indexOf("rageOn: '⚠ {0} ENRAGED!',") >= 0, '英文横幅也不应报秒数');
+    assert(src.indexOf('秒！') < 0 || src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '狂暴横幅不写倒计时');
     assert((src.match(/this\.updateRage\(dt\);/g) || []).length === 1, 'updateRage 每帧只能调一次');
-    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必激活；再推进 10 秒 → 自动退出；
-    // 补第二只 NPC → 检定重置、不激活。
+    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必激活；时长落在 10~20 秒；
+    // 推进 20 秒后自动退出；补第二只 NPC → 检定重置、不激活。
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(42), 42);
     const e = g.enemies[0];
@@ -972,14 +974,14 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、持续10秒，只提速行�
     e.warning = 0; e.firstStepPending = false;
     g.rng.next = () => 0.1;
     for (let i = 0; i < 200; i++) g.updateRage(0.05);
-    assert(e.rageTimer === 10, '10 秒后应激活狂暴，实为 ' + e.rageTimer);
+    assert(e.rageTimer >= 10 && e.rageTimer <= 20, '10 秒后应激活狂暴且时长在 10~20 秒，实为 ' + e.rageTimer);
     const base = t.speedForLength(e.cells.length);
     assert(base * 5 > t.TUNING.playerBulletSpeed && base * 5 > t.TUNING.bulletSpeed,
         '狂暴行走速度应超过子弹速度（滑稽场面）');
     assert(Math.abs(t.TUNING.playerBulletSpeed - 5.4) < 1e-6 && Math.abs(t.TUNING.bulletSpeed - 5.4) < 1e-6,
         '子弹速度不应被狂暴改动');
-    for (let i = 0; i < 210; i++) g.updateRage(0.05);
-    assert(e.rageTimer === 0, '10 秒后狂暴应自动结束');
+    for (let i = 0; i < 410; i++) g.updateRage(0.05);
+    assert(e.rageTimer === 0, '最多 20 秒后狂暴应自动结束');
     const e2 = g.makeCreature('hunter', { x: 1, y: 1 }, { x: 1, y: 0 }, 3);
     e2.warning = 0; e2.rageTimer = 0; g.enemies.push(e2);
     g.rageCheckTimer = 0.01;

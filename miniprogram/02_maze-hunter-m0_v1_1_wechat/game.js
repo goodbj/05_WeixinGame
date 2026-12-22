@@ -3118,7 +3118,7 @@ const I18N = {
         loseLife: '损失一条命，还剩 {0} 条整命，{1} 颗头命！', hit: '命中 {0}，长度 -1',
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
-        rageOn: '⚠ {0} 狂暴暴走 10 秒！',
+        rageOn: '⚠ {0} 狂暴暴走！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
         victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', generatingFail: '地图生成失败',
         lifeBonus: '★ 得分奖励：+1 命！',
@@ -3141,7 +3141,7 @@ const I18N = {
         loseLife: 'Lost a life — {0} lives left, {1} head lives!', hit: 'Hit {0}, length -1',
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
-        rageOn: '⚠ {0} ENRAGED for 10s!',
+        rageOn: '⚠ {0} ENRAGED!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
         victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', generatingFail: 'Maze generation failed',
         lifeBonus: '★ Score bonus: +1 Life!',
@@ -4855,15 +4855,17 @@ class Game {
             if (e.alive && e.warning === 0) { aliveCount++; last = e; }
         }
         if (aliveCount !== 1 || !last || last.rageTimer > 0) {
-            this.rageCheckTimer = 10;
+            this.rageCheckTimer = 10; // 狂暴中或不止 1 只时重置 10 秒检定倒计时
             return;
         }
         this.rageCheckTimer -= dt;
         if (this.rageCheckTimer <= 0) {
-            this.rageCheckTimer = 10;
             if (this.rng.next() < 0.30) {
-                last.rageTimer = 10; // 狂暴持续 10 秒
+                last.rageTimer = 10 + this.rng.next() * 10; // 狂暴持续 10~20 秒随机，不对外透露时长
                 if (this.events && this.events.onRage) this.events.onRage(last);
+                this.rageCheckTimer = 10; // 激活后先隔 10 秒再检下一次（届时若仍在狂暴则继续顺延）
+            } else {
+                this.rageCheckTimer = 10; // 未中标：每 10 秒再掷一次 30%
             }
         }
     }
