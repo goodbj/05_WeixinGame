@@ -37,11 +37,24 @@ const ctx = new Proxy(state, {
   },
   set(t, k, v) { t[k] = v; return true; }
 });
+// 录下童声口诀用的 InnerAudioContext：src 设成什么、play() 真调没调
+const AUDIO = [];   // 所有被设置过的 src
+const PLAYED = [];  // 真正 play() 过的 src
+const makeAudio = () => {
+  const o = { _src: '', play() { PLAYED.push(o._src); }, stop() {}, pause() {}, destroy() {},
+    onError() {}, onCanplay() {}, onEnded() {}, onPlay() {} };
+  Object.defineProperty(o, 'src', {
+    get() { return o._src; },
+    set(v) { o._src = v; AUDIO.push(v); }
+  });
+  return o;
+};
 global.wx = {
   createCanvas: () => canvas,
   onTouchStart: (cb) => { global.__touchStart = cb; },
   onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop,
-  createWebAudioContext: undefined
+  createWebAudioContext: undefined,
+  createInnerAudioContext: makeAudio
 };
 global.GameGlobal = {};
 global.requestAnimationFrame = (cb) => { raf = cb; return 1; };
@@ -64,6 +77,16 @@ try {
   const hitX = b ? (b.x + b.size/2) * scx : 0, hitY = b ? (b.y + b.size/2) * scy : 0;
   if (b) global.__touchStart({ touches: [{ clientX: hitX, clientY: hitY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+
+  // ---- 答错：必须触发童声口诀，把本题正确答案按九九口诀喊出来 ----
+  // （上面答对后 nextQuestion 已换新题，这里挑一个错误方块点下去，走 revealAnswer 分支）
+  const qWrong = st2.q ? { a: st2.q.a, b: st2.q.b } : null; // 点错前先记下本题，点错后 q 会被 nextQuestion 换掉
+  const wb = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
+  if (wb) global.__touchStart({ touches: [{ clientX: (wb.x + wb.size / 2) * scx, clientY: (wb.y + wb.size / 2) * scy }] });
+  for (let i = 0; i < 6; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+  const expectKey = qWrong ? (Math.min(qWrong.a, qWrong.b) + 'x' + Math.max(qWrong.a, qWrong.b)) : null;
+  const expectVoice = expectKey ? ('audio/p' + expectKey + '.mp3') : null;
+  const voicePlayed = !!expectVoice && PLAYED.indexOf(expectVoice) >= 0;
 
   // ---- HUD 完整性断言：关键元素必须真的画出来 ----
   const HUD = [
@@ -90,7 +113,7 @@ try {
 
   const renderErr = st.renderErr || '';
   const score = st2.score;
-  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && st2.npcHP < 100 && st2.score > 0;
+  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && st2.npcHP < 100 && st2.score > 0 && voicePlayed;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -105,6 +128,10 @@ try {
     questionCentered: qCentered,
     questionDraw: qDraw || null,
     noSubtitle,
+    voicePlayed,
+    expectVoice,
+    played: PLAYED,
+    audioSrcs: AUDIO.length,
     hitX, hitY
   }));
   if (!ok) process.exit(1);

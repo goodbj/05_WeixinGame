@@ -79,6 +79,34 @@
   function sfxWin() { if (actx) { var t = actx.currentTime, n = [523, 659, 784, 1046]; for (var i = 0; i < n.length; i++) tone(n[i], t + i * 0.16, 0.9, 'triangle', 0.26); } }
   function sfxLose() { if (actx) { var t = actx.currentTime, n = [392, 349, 294, 220]; for (var i = 0; i < n.length; i++) tone(n[i], t + i * 0.2, 0.6, 'sawtooth', 0.22); } }
 
+  // ---- 童声口诀：答错/超时把正确答案按九九口诀喊出来（3×9 → 三九二十七）----
+  // 音频打包在 audio/p<小>x<大>.mp3，由 edge-tts 童声（云夏）离线生成，运行时零网络请求。
+  // 口诀标准「小在前」：3×9 与 9×3 共用一条「三九二十七」。
+  var rhymeCache = {};
+  function rhymeCtx(a, b) {
+    var lo = Math.min(a, b), hi = Math.max(a, b), key = lo + 'x' + hi;
+    var ac = rhymeCache[key];
+    if (ac) return ac;
+    if (typeof wx.createInnerAudioContext !== 'function') return null;
+    try {
+      ac = wx.createInnerAudioContext();
+      ac.src = 'audio/p' + key + '.mp3';
+      // iOS 静音键下也出声：口诀是教学关键反馈，别被静音键吞了
+      try { ac.obeyMuteSwitch = false; } catch (e) {}
+      ac.onError(function (err) { console.error('口诀音频加载失败', key, err && err.errMsg); });
+      rhymeCache[key] = ac;
+    } catch (e) { console.error('口诀音频创建失败', e && e.message); return null; }
+    return ac;
+  }
+  function preloadRhyme(a, b) { rhymeCtx(a, b); }   // 出题时顺手预建，答错时零延迟
+  function speakRhyme(a, b) {
+    if (!musicOn) return;                            // 跟右下角 ♪ 开关联动：静音就不喊
+    var ac = rhymeCtx(a, b);
+    if (!ac) return;
+    try { ac.stop(); } catch (e) {}
+    try { ac.play(); } catch (e) { console.error('口诀音频播放失败', e && e.message); }
+  }
+
   // 关卡配置（与原版一致）
   var LEVELS = [
     { name: '清晨', range: [1, 3], blocks: 3, speed: 0.75, time: 7.0 },
@@ -148,6 +176,7 @@
       var x = regionX + i * cellW + (cellW - size) / 2;
       state.blocks.push({ value: vals[i], isCorrect: vals[i] === state.q.ans, x: x, y: 200 + (i % 3) * 12, size: size, dead: false, shatter: 0, err: 0, fade: 1 });
     }
+    preloadRhyme(state.q.a, state.q.b); // 顺手把本题口诀音频预建好，答错时立刻能喊
   }
   function shake(mag, dur) { state.shakeMag = mag; state.shakeTime = dur; }
   function flash(color) { state.flashColor = color; state.flashTime = 0.15; } // 时长 0.45→0.15（减弱70%）
@@ -247,6 +276,9 @@
     if (cb) { cb.fade = 1; cb.shatter = 0; cb.hl = 4.8; }
     for (var j = 0; j < state.blocks.length; j++) if (state.blocks[j] !== cb) state.blocks[j].fade = 0.32;
     sfxDing();
+    // 先让「叮」提示音落，再让小朋友把正确口诀喊出来，加强记忆
+    var ra = state.q.a, rb = state.q.b;
+    setTimeout(function () { speakRhyme(ra, rb); }, 300);
     setTimeout(nextQuestion, 4800);
   }
   function nextQuestion() {
