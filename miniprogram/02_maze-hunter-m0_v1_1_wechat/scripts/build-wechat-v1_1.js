@@ -2280,8 +2280,8 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
     if (!js.includes(ovAnchor)) die('胜利音乐：onVictory 锚点未找到');
     js = js.replace(ovAnchor, "        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播");
 
-    // 4c6. NPC 边道绕圈降频（老泡儿 2026-12-23 第③条）：允许转圈，但别总绕边道打转。
-    //      给每条 NPC 加最近走过格短记忆（最近 10 格），游走选向时对刚走过的方向降权，
+    // 4c6. NPC 边道绕圈降频（老泡儿 2026-12-23 第③条新设定，先体验、不满意再回滚）：
+    //      给每条 NPC 加最近走过格短记忆，游走选向时对刚走过的方向降权，
     //      且到路口才决策（不每帧 0.36 次原地乱拧），追踪模式完全不受影响。
     {
         const wanderAnchor = `        } else {\r
@@ -2337,6 +2337,97 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
         if (!this.canContinue(e) || stuck || reroll)
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);`;
         js = js.replace(rerollAnchor, rerollNew).replace(rerollLf, rerollNew.replace(/\r\n/g, '\n'));
+    }
+
+    // 4c6b. NPC 狂暴机制（老泡儿 2026-12-23 第⑤条）：
+    //      场景里只剩最后 1 只已落地 NPC 时，每 10 秒有 30% 概率激活狂暴，持续 10 秒；
+    //      狂暴只把该 NPC 的行走速度 ×5（1~5 关都快过玩家子弹速度，出现子弹追不上龙的滑稽场面），
+    //      子弹速度、AI 决策、长度、颜色规则一律不变；红龙暴走自带压迫感并给横幅提示。
+    {
+        const ctorAnchor = '        this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）';
+        if (!js.includes(ctorAnchor)) die('狂暴机制：构造函数锚点未找到');
+        js = js.replace(ctorAnchor, ctorAnchor + '\n        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）');
+
+        const updAnchor = '        this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)\r\n            this.updateAi(e, i, dt); });';
+        const updLf = updAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(updAnchor) && !js.includes(updLf)) die('狂暴机制：update 调用锚点未找到');
+        const updNew = `        this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
+            this.updateAi(e, i, dt); });
+        this.updateRage(dt);`;
+        js = js.replace(updAnchor, updNew);
+
+        const aiDefAnchor = '    updateAi(e, index, dt) {';
+        if (!js.includes(aiDefAnchor)) die('狂暴机制：updateAi 定义锚点未找到');
+        const rageMethod = `    updateRage(dt) {
+        // 只统计已落地的存活 NPC；预警中的不算「最后一只」，避免刚刷出来就检定。
+        let last = null, aliveCount = 0;
+        for (const e of this.enemies) {
+            if (e.rageTimer > 0) e.rageTimer = Math.max(0, e.rageTimer - dt);
+            if (e.alive && e.warning === 0) { aliveCount++; last = e; }
+        }
+        if (aliveCount !== 1 || !last || last.rageTimer > 0) {
+            this.rageCheckTimer = 10;
+            return;
+        }
+        this.rageCheckTimer -= dt;
+        if (this.rageCheckTimer <= 0) {
+            this.rageCheckTimer = 10;
+            if (this.rng.next() < 0.30) {
+                last.rageTimer = 10; // 狂暴持续 10 秒
+                if (this.events && this.events.onRage) this.events.onRage(last);
+            }
+        }
+    }
+`;
+        js = js.replace(aiDefAnchor, rageMethod + aiDefAnchor);
+
+        const ucAnchor = `    updateCreature(c, dt) {\r
+        this.advance(c, dt, speedForLength(c.cells.length));\r
+    }`;
+        const ucLf = ucAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(ucAnchor) && !js.includes(ucLf)) die('狂暴机制：updateCreature 锚点未找到');
+        const ucNew = `    updateCreature(c, dt) {
+        // 狂暴只提速行走（×5 快过子弹），子弹速度、转向规则、长度一律不变。
+        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1));
+    }`;
+        js = js.replace(ucAnchor, ucNew).replace(ucLf, ucNew.replace(/\r\n/g, '\n'));
+
+        const stAnchor = "        this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';";
+        if (!js.includes(stAnchor)) die('狂暴机制：aiStates 锚点未找到');
+        js = js.replace(stAnchor, "        this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');");
+
+        // 狂暴视觉：龙头外一圈脉动红光 + 速度尾迹，红龙暴走一眼看出压迫感；无 emoji，真机稳。
+        const dcAnchor = 'function drawCreature(ctx, c, time, debug) {\r\n    if (!c.alive || c.cells.length === 0) return;';
+        const dcLf = dcAnchor.replace(/\r\n/g, '\n');
+        if (!js.includes(dcAnchor) && !js.includes(dcLf)) die('狂暴机制：drawCreature 锚点未找到');
+        const dcNew = `function drawCreature(ctx, c, time, debug) {
+    if (!c.alive || c.cells.length === 0) return;
+    if (c.rageTimer > 0) {
+        const h = c.cells[0];
+        const pulse = 0.5 + 0.5 * Math.sin(time * 18);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,70,90,' + (0.55 + 0.4 * pulse).toFixed(2) + ')';
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#ff3355'; ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc((h.x + 0.5) * CELL, HUD_TOP + (h.y + 0.5) * CELL, CELL * (0.72 + 0.16 * pulse), 0, Math.PI * 2);
+        ctx.stroke();
+        clearShadow(ctx);
+        ctx.restore();
+    }`;
+        js = js.replace(dcAnchor, dcNew).replace(dcLf, dcNew.replace(/\r\n/g, '\n'));
+
+        // 狂暴激活给横幅提示 + 警示音（仅这一处事件，未定义的演示局自动跳过）
+        const evAnchor = "        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播";
+        if (!js.includes(evAnchor)) die('狂暴机制：events 锚点未找到');
+        js = js.replace(evAnchor, evAnchor + `
+        onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },`);
+        // 中英文狂暴横幅词条
+        const i18nZh = "        tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',";
+        const i18nEn = "        tailChase: '{0} targets your tail — firing for {1}s!',";
+        if (!js.includes(i18nZh) || !js.includes(i18nEn)) die('狂暴机制：I18N 锚点未找到');
+        js = js.replace(i18nZh, i18nZh + "\n        rageOn: '⚠ {0} 狂暴暴走 10 秒！',");
+        js = js.replace(i18nEn, i18nEn + "\n        rageOn: '⚠ {0} ENRAGED for 10s!',");
     }
 
     // 4c7. 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，

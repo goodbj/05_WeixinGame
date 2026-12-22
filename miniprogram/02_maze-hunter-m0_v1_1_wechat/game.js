@@ -3118,6 +3118,7 @@ const I18N = {
         loseLife: '损失一条命，还剩 {0} 条整命，{1} 颗头命！', hit: '命中 {0}，长度 -1',
         warn: '⚠ 边框出现预警，NPC 即将落地！', enemyFruit: '{0} 吃到星果，长度 +1',
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
+        rageOn: '⚠ {0} 狂暴暴走 10 秒！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
         victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', generatingFail: '地图生成失败',
         lifeBonus: '★ 得分奖励：+1 命！',
@@ -3140,6 +3141,7 @@ const I18N = {
         loseLife: 'Lost a life — {0} lives left, {1} head lives!', hit: 'Hit {0}, length -1',
         warn: '⚠ Border warning — foes incoming!', enemyFruit: '{0} ate fruit, length +1',
         tailChase: '{0} targets your tail — firing for {1}s!',
+        rageOn: '⚠ {0} ENRAGED for 10s!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
         victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', generatingFail: 'Maze generation failed',
         lifeBonus: '★ Score bonus: +1 Life!',
@@ -4406,6 +4408,7 @@ class Game {
         this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失
         this.phase = 'playing';
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
+        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
@@ -4706,6 +4709,7 @@ class Game {
         this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
+        this.updateRage(dt);
         this.updateEnemyFire(dt);
         this.updateBullets(dt);
         this.updateFruits(dt);
@@ -4765,7 +4769,8 @@ class Game {
         }
     }
     updateCreature(c, dt) {
-        this.advance(c, dt, speedForLength(c.cells.length));
+        // 狂暴只提速行走（×5 快过子弹），子弹速度、转向规则、长度一律不变。
+        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1));
     }
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     retireEnemy(e, cause) {
@@ -4823,6 +4828,26 @@ class Game {
             }
         }
     }
+    updateRage(dt) {
+        // 只统计已落地的存活 NPC；预警中的不算「最后一只」，避免刚刷出来就检定。
+        let last = null, aliveCount = 0;
+        for (const e of this.enemies) {
+            if (e.rageTimer > 0) e.rageTimer = Math.max(0, e.rageTimer - dt);
+            if (e.alive && e.warning === 0) { aliveCount++; last = e; }
+        }
+        if (aliveCount !== 1 || !last || last.rageTimer > 0) {
+            this.rageCheckTimer = 10;
+            return;
+        }
+        this.rageCheckTimer -= dt;
+        if (this.rageCheckTimer <= 0) {
+            this.rageCheckTimer = 10;
+            if (this.rng.next() < 0.30) {
+                last.rageTimer = 10; // 狂暴持续 10 秒
+                if (this.events && this.events.onRage) this.events.onRage(last);
+            }
+        }
+    }
     updateAi(e, index, dt) {
         if (e.firstStepPending) {
             e.firstStepPending = false;
@@ -4875,7 +4900,7 @@ class Game {
             }
         }
         this.chaseTimers[index] = chase;
-        this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
+        this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');
         const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale); // 游走只在真路口低频重选，非每帧乱拧
@@ -5818,6 +5843,19 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {
     if (!c.alive || c.cells.length === 0) return;
+    if (c.rageTimer > 0) {
+        const h = c.cells[0];
+        const pulse = 0.5 + 0.5 * Math.sin(time * 18);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,70,90,' + (0.55 + 0.4 * pulse).toFixed(2) + ')';
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = '#ff3355'; ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc((h.x + 0.5) * CELL, HUD_TOP + (h.y + 0.5) * CELL, CELL * (0.72 + 0.16 * pulse), 0, Math.PI * 2);
+        ctx.stroke();
+        clearShadow(ctx);
+        ctx.restore();
+    }
     // 出生预警：闪烁真龙头（朝向落地首步方向），3 秒后落地
     if (c.warning > 0) {
         const hx = (c.cells[0].x + 0.5) * CELL;
@@ -7020,6 +7058,7 @@ function boot() {
         onPlayerDeath: () => { sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
+        onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
