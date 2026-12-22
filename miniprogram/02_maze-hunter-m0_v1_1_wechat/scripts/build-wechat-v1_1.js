@@ -376,7 +376,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true);
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
         ctx.restore();` + tail;
     if (!drawAnchor.test(js)) die('预警绘制分支锚点未找到');
     js = js.replace(drawAnchor, drawInject);
@@ -429,18 +429,58 @@ function clearShadow(ctx) {
 }
 const DRAGON_SKINS = {};
 const CLASSIC_DRAGON_SKIN = {
-    head(ctx, size, color, accent, alpha, showMouth) {
-        ctx.fillStyle = color; ctx.globalAlpha = alpha;
-        ctx.beginPath(); ctx.arc(0, 0, size, 0, Math.PI * 2); ctx.fill(); // 正圆龙头（老泡儿 2026-12-22 定：鸭蛋型太丑）
+    head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
+        // 忠实移植「头部设计01.html」原设计：渐变头 + 后脑金角/粉鳍 + 前方双眼 + 高光斑。
+        // 局部坐标：前端 -Y（调用前已 translate 到头中心并 rotate 使 -Y 指向前进方向），size=头半径。
+        const r = size;
+        const flash = Math.min(1, Math.max(0, shootFlash || 0)); // 0=闭嘴 1=张嘴最大
+        ctx.globalAlpha = alpha;
+        // 头：径向渐变（原设计玩家白龙渐变；主色走参数以保留敌人红/黄/绿动态变色）
+        const gg = ctx.createRadialGradient(-r * 0.30, -r * 0.34, r * 0.12, 0, 0, r);
+        gg.addColorStop(0, '#ffffff'); gg.addColorStop(0.42, color); gg.addColorStop(1, color);
+        ctx.fillStyle = gg;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
         clearShadow(ctx);
-        ctx.fillStyle = accent; ctx.globalAlpha *= 0.75;
-        ctx.beginPath(); ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = alpha; ctx.fillStyle = '#08131c';
-        for (const sign of [-1, 1]) { ctx.beginPath(); ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2); ctx.fill(); }
+        ctx.lineWidth = Math.max(1, r * 0.14);
+        ctx.strokeStyle = isEnemy ? 'rgba(255,180,190,0.55)' : 'rgba(120,190,255,0.55)';
+        ctx.stroke();
+        // 后脑装饰：玩家金角（两颗圆）/ 敌人粉鳍（两片三角）——原设计 drawHorns / drawFins
+        if (isEnemy) {
+            ctx.fillStyle = '#ff7a88';
+            for (const s of [-1, 1]) {
+                const ax = s * r * 0.52, ay = r * 0.62;
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + r * 0.62);
+                ctx.lineTo(ax + s * r * 0.26, ay); ctx.closePath(); ctx.fill();
+            }
+        } else {
+            ctx.fillStyle = '#ffd75e';
+            for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * r * 0.62, r * 0.72, r * 0.20, 0, Math.PI * 2); ctx.fill(); }
+        }
+        // 高光斑（原设计敌人有，玩家渐变自带；统一补淡斑更耐看）
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.beginPath(); ctx.arc(-r * 0.22, -r * 0.26, r * 0.30, 0, Math.PI * 2); ctx.fill();
+        // 眼睛：原设计前方两侧两颗深色圆点（局部 -Y 为前）
+        ctx.fillStyle = isEnemy ? '#3a0710' : '#12304d';
+        for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * r * 0.40, -r * 0.26, r * 0.17, 0, Math.PI * 2); ctx.fill(); }
+        // 嘴：原设计没有，游戏要求吐弹有变化——前端小 ω；吐弹张 O + 弹丸残影（0.18s 回弹）
         if (showMouth) {
-            ctx.fillStyle = '#08131c'; ctx.globalAlpha = alpha;
-            ctx.beginPath(); ctx.moveTo(-size * 0.26, -size * 0.92); ctx.lineTo(size * 0.26, -size * 0.92);
-            ctx.lineTo(0, -size * 0.62); ctx.closePath(); ctx.fill();
+            const my = -r * 0.86;
+            if (flash > 0.05) {
+                ctx.fillStyle = '#08131c';
+                ctx.beginPath(); ctx.ellipse(0, my, r * (0.10 + 0.10 * flash), r * (0.10 + 0.14 * flash), 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#ff8fa8';
+                ctx.beginPath(); ctx.ellipse(0, my, r * 0.06 * flash, r * 0.07 * flash, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = accent; ctx.globalAlpha = alpha * 0.9 * flash;
+                ctx.beginPath(); ctx.arc(0, my - r * (0.42 + 0.1 * flash), r * 0.10, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = alpha * 0.45 * flash;
+                ctx.beginPath(); ctx.arc(0, my - r * (0.62 + 0.1 * flash), r * 0.07, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = alpha;
+            } else {
+                ctx.strokeStyle = '#08131c'; ctx.lineWidth = Math.max(1.5, r * 0.06);
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.15, my); ctx.quadraticCurveTo(-r * 0.07, my - r * 0.1, 0, my);
+                ctx.quadraticCurveTo(r * 0.07, my - r * 0.1, r * 0.15, my); ctx.stroke();
+            }
         }
     },
     segment(ctx, size, color, accent, alpha) {
@@ -482,8 +522,8 @@ function setDragonSkin(name, skin) {
     return true;
 }
 /** 兼容旧调用：转发到当前皮肤。 */
-function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
-    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth);
+function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
+    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
 }`;
     // 注意：clearShadow 原定义在 1d3 已注入，这里 skinSystem 又定义一次会重复 → 用 KEEP 保护后删旧的
     // 先把 1d3 注入的 clearShadow 定义整段删掉，skinSystem 里带的那份成为唯一定义
@@ -507,7 +547,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true);
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
         ctx.restore();
         return;
     }
@@ -546,7 +586,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true); // 当前皮肤的头（含龙嘴）
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind === 'enemy'); // 当前皮肤的头（含吐弹嘴）
         } else {
             activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
@@ -572,6 +612,11 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
             '        }';
         if (js.indexOf(oldBody) < 0) die('撞头死回退：makeCorpse 回退块未找到');
         js = js.replace(oldBody, newBody);
+        // 尸体存 isEnemy：绘制头时决定画金角(玩家)还是粉鳍(敌人)
+        const corpseOld = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n        });";
+        const corpseNew2 = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n            isEnemy: c.kind === 'enemy',\r\n        });";
+        if (js.indexOf(corpseOld) < 0) die('尸体 isEnemy：corpse.push 锚点未找到');
+        js = js.replace(corpseOld, corpseNew2);
     }
 
     // f2-3. 死亡音效：短促 0.6s 锯齿 → 悲凉长音（三段下行 sine 哀鸣，~1.8s，老泡儿 2026-12-22 要"悲凉点的长音"）
@@ -618,7 +663,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
         ctx.rotate(angle + Math.PI / 2);
         const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
         if (i === 0) {
-            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true); // 尸体头也用当前皮肤
+            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy); // 尸体头也用当前皮肤（不张嘴）
         } else {
             activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
         }
@@ -781,14 +826,24 @@ function __respawnDir(maze,spot){
     //      用 shootCooldown 倒计时，发一颗锁 0.3s；update 两个分支都递减，死亡/结算也不影响。
     const SHOOT_GAP = 0.3; // 【定稿常量·禁改】老泡儿 2026-12-22 拍板，任何时候都不要变
     const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
-    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.3 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};`;
+    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.3 秒，杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};\r\n        this.player.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）`;
     if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
     js = js.replace(shootOld, shootNew);
     // update 两个分支递减：在每处 `this.elapsed += dt;` 后紧跟注入
     const updDecAnchor = /(this\.elapsed \+= dt;)/g;
     const updDecCount = (js.match(updDecAnchor) || []).length;
     if (updDecCount !== 2) die('连发节流：update 递减锚点应为 2，实为 ' + updDecCount);
-    js = js.replace(updDecAnchor, (m0, a) => a + `\r\n        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);`);
+    js = js.replace(updDecAnchor, (m0, a) => a + `\r\n        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);\r\n        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);`);
+
+    // 4g-4. 吐弹嘴部：NPC 开火置 shootFlash + 递减（玩家已在 4g-3 置位/递减）
+    // enemyShoot 里 push 之后置 e.shootFlash（在 onShoot 调用前插）
+    const enemyFlashAnchor = /(            dir, owner: 'enemy',[^\r\n]*\r?\n        \}\);\r?\n        \(_b = \(_a = this\.events\)\.onShoot\))/;
+    if (!enemyFlashAnchor.test(js)) die('吐弹嘴部：enemyShoot flash 锚点未找到');
+    js = js.replace(enemyFlashAnchor, (m0, a) => a.replace(/\r?\n        \(_b/, '\r\n        e.shootFlash = 0.18; // 敌人吐弹张嘴\r\n        (_b'));
+    // NPC 递减：updateEnemyFire 循环里每只敌蛇都减（在 enemyFireTimers[i] -= dt 后）
+    const enemyDecAnchor = /(            this\.enemyFireTimers\[i\] -= dt;)/;
+    if (!enemyDecAnchor.test(js)) die('吐弹嘴部：NPC 递减锚点未找到');
+    js = js.replace(enemyDecAnchor, (m0, a) => a + `\r\n            e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);`);
 
     // (f) 绘制：倒计时期间在出生点闪龙头（插在 drawCreature(player) 之后、restore 之前）
     const drawAnchor = /(    drawCreature\(ctx, game\.player, time, \(_b = options\.debug\) !== null && _b !== void 0 \? _b : false\);)/;
@@ -806,7 +861,7 @@ function __respawnDir(maze,spot){
         ctx.rotate(angle);
         ctx.shadowColor=game.player.color;
         ctx.shadowBlur=10;
-        drawHeadShape(ctx, CELL*0.42, game.player.color, game.player.accent, blink, true);
+        drawHeadShape(ctx, CELL*0.42, game.player.color, game.player.accent, blink, true, 0, false);
         ctx.restore();
         clearShadow(ctx);
     }`);

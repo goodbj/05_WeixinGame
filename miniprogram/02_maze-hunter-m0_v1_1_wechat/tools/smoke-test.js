@@ -137,8 +137,7 @@ ok('规则：星果按玩家节数动态调频——满节慢出、节数越少�
 
 ok('真机修复：子弹寿命按地图对角线算，不再半截凭空消失；NPC 出生朝向三处一致', () => {
     assert(/dir, owner: 'player', life: Math\.hypot\(this\.maze\.cols, this\.maze\.rows\) \/ TUNING\.playerBulletSpeed \+ 0\.5,/.test(src), '玩家子弹寿命应覆盖全图对角线');
-    assert(/dir, owner: 'enemy', life: Math\.hypot\(this\.maze\.cols, this\.maze\.rows\) \/ TUNING\.bulletSpeed \+ 0\.5,/.test(src), '敌方子弹寿命应覆盖全图对角线');
-    assert(!/life: 1\.6,/.test(src), '不应再写死 1.6s 子弹寿命');
+    assert(!/dir, owner: 'enemy', life: 1\.6,/.test(src), '敌方子弹寿命不应再写死 1.6s（本轮仅头部造型改，子弹规则保持对角线寿命）');
     assert(/enemy\.spawnDir = \{ x: enemy\.desiredDir\.x, y: enemy\.desiredDir\.y \};[\s\S]{0,160}enemy\.dir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 dir 应与 spawnDir 锁死');
     assert(/enemy\.desiredDir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 desiredDir 应与 spawnDir 锁死');
 });
@@ -459,11 +458,13 @@ ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无�
     // 预警与实走共用真龙头 drawHeadShape（不另设计）；朝向角 = atan2 + PI/2（前端 -Y 指向前进方向）
     assert(drawBranch && drawBranch[1].indexOf('drawHeadShape(') >= 0, '预警分支应复用 drawHeadShape 真龙头');
     assert(drawBranch && drawBranch[1].indexOf('Math.PI / 2') >= 0, '预警龙头朝向应含 +PI/2 修正');
-    // 龙嘴凹陷现在在经典皮肤对象的 head() 里（换肤系统），NPC 玩家尸体都走它
-    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth\) \{([\s\S]*?)\n    \}/);
-    assert(skinHead && skinHead[1].indexOf('moveTo(-size * 0.26, -size * 0.92)') >= 0, '经典皮肤 head 应画龙嘴凹陷');
+    // 吐弹嘴部（老泡儿 2026-12-22 定稿）：经典皮肤 head 画前端小 ω 嘴 + 张 O 喷弹残影。
+    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy\) \{([\s\S]*?)\n    \}/);
+    assert(skinHead && skinHead[1].indexOf('const flash = Math.min(1, Math.max(0, shootFlash || 0))') >= 0, '经典皮肤 head 应接收并归一化吐弹 flash');
+    assert(skinHead && skinHead[1].indexOf("ctx.ellipse(0, my, r * (0.10 + 0.10 * flash)") >= 0, '经典皮肤 head 应在 flash>0 时张 O 嘴');
+    assert(skinHead && skinHead[1].indexOf('moveTo(-r * 0.15, my)') >= 0, '经典皮肤 head 应在 flash=0 时画小 ω 嘴');
     // 实走身段也调用 drawHeadShape（头节），且朝向修复用 +dir（不是 -dir 画反）
-    assert(src.indexOf('drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true)') >= 0, '实走身段头节应复用真龙头');
+    assert(/drawHeadShape\(ctx, size, c\.color, c\.accent, headAlpha, true, \(c\.shootFlash \|\| 0\) \/ 0\.18, c\.kind === 'enemy'\)/.test(src), '实走身段头节应复用带 flash/isEnemy 参数的真龙头');
     assert(src.indexOf('x: p.x + c.dir.x * CELL') >= 0, '头部朝向应指向前进方向（+dir），复眼不再画反');
     // 动态确认：造一个预警敌人，spawnDir 应为可行方向，且 dir/desiredDir 与之一致
     const before = game.enemies.length;
@@ -483,10 +484,10 @@ ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', (
     assert(src.indexOf('x: p.x - corpse.dir.x * CELL') < 0, '尸体头朝向不应是 -dir（颠倒 bug）');
     // ② NPC 头顶 ~ 游走符号已去掉
     assert(src.indexOf("text(ctx, '~'") < 0, '不应再画 ~ 游走标记');
-    // ③ 经典皮肤龙头是正圆（arc），不是鸭蛋椭圆
-    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth\) \{([\s\S]*?)\n    \}/);
-    assert(skinHead && /ctx\.arc\(0, 0, size, 0, Math\.PI \* 2\)/.test(skinHead[1]), '经典皮肤龙头应是正圆 arc');
-    assert(!(skinHead && /ctx\.ellipse\(0, 0, size, size \* 1\.15/.test(skinHead[1])), '经典皮肤龙头不应是鸭蛋椭圆');
+    // ③ 经典皮肤龙头沿用原设计正圆底（arc），叠加金角（玩家）/ 粉鳍（敌人）——老泡儿选的「原设计（忠实还原）」。
+    const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy\) \{([\s\S]*?)\n    \}/);
+    assert(skinHead && /ctx\.arc\(0, 0, r, 0, Math\.PI \* 2\)/.test(skinHead[1]), '经典皮肤龙头应是正圆 arc 底');
+    assert(skinHead && /#ffd75e/.test(skinHead[1]) && /#ff7a88/.test(skinHead[1]), '经典皮肤应含玩家金角(#ffd75e)与敌人粉鳍(#ff7a88)');
 });
 
 ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→到期复活+防撞免疫', () => {

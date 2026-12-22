@@ -4507,6 +4507,7 @@ class Game {
         if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
             return;
         this.shootCooldown = 0.3;
+        this.player.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
         // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
@@ -4535,6 +4536,7 @@ class Game {
             this.victoryDelayTimer -= dt;
             this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
+        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);
             this.player.invincible = Math.max(0, this.player.invincible - dt);
             if(this.player.alive && !(this.respawnTimer>0))         this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
             this.updateFruits(dt);
@@ -4553,6 +4555,7 @@ class Game {
         }
         this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
+        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);
         this.player.invincible = Math.max(0, this.player.invincible - dt);
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
         if(this.respawnTimer>0){
@@ -5014,6 +5017,7 @@ class Game {
             if (!e.alive || e.warning > 0 || (e.deadEndTime || 0) > 0)
                 continue; // 预警中 / 困在死胡同即将自爆的 NPC 禁止开火
             this.enemyFireTimers[i] -= dt;
+            e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
             if (this.tailChaseTarget === e && this.player.cells.length >= TUNING.maxLength)
                 this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);
@@ -5035,6 +5039,7 @@ class Game {
             x: head.x, y: head.y,
             dir, owner: 'enemy', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,
         });
+        e.shootFlash = 0.18; // 敌人吐弹张嘴
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
     /** NPC 按尾巴长度对玩家的关系动态变色：比玩家长=红，一样长=黄，比玩家短=绿。 */
@@ -5256,6 +5261,7 @@ class Game {
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
             age: 0,
+            isEnemy: c.kind === 'enemy',
         });
     }
     /** 推进尸体动画：由主循环调用，游戏结算后也照常走完 2 秒。 */
@@ -5580,18 +5586,58 @@ function clearShadow(ctx) {
 }
 const DRAGON_SKINS = {};
 const CLASSIC_DRAGON_SKIN = {
-    head(ctx, size, color, accent, alpha, showMouth) {
-        ctx.fillStyle = color; ctx.globalAlpha = alpha;
-        ctx.beginPath(); ctx.arc(0, 0, size, 0, Math.PI * 2); ctx.fill(); // 正圆龙头（老泡儿 2026-12-22 定：鸭蛋型太丑）
+    head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
+        // 忠实移植「头部设计01.html」原设计：渐变头 + 后脑金角/粉鳍 + 前方双眼 + 高光斑。
+        // 局部坐标：前端 -Y（调用前已 translate 到头中心并 rotate 使 -Y 指向前进方向），size=头半径。
+        const r = size;
+        const flash = Math.min(1, Math.max(0, shootFlash || 0)); // 0=闭嘴 1=张嘴最大
+        ctx.globalAlpha = alpha;
+        // 头：径向渐变（原设计玩家白龙渐变；主色走参数以保留敌人红/黄/绿动态变色）
+        const gg = ctx.createRadialGradient(-r * 0.30, -r * 0.34, r * 0.12, 0, 0, r);
+        gg.addColorStop(0, '#ffffff'); gg.addColorStop(0.42, color); gg.addColorStop(1, color);
+        ctx.fillStyle = gg;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
         clearShadow(ctx);
-        ctx.fillStyle = accent; ctx.globalAlpha *= 0.75;
-        ctx.beginPath(); ctx.ellipse(0, -size * 0.25, size * 0.34, size * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = alpha; ctx.fillStyle = '#08131c';
-        for (const sign of [-1, 1]) { ctx.beginPath(); ctx.arc(sign * size * 0.36, -size * 0.38, size * 0.14, 0, Math.PI * 2); ctx.fill(); }
+        ctx.lineWidth = Math.max(1, r * 0.14);
+        ctx.strokeStyle = isEnemy ? 'rgba(255,180,190,0.55)' : 'rgba(120,190,255,0.55)';
+        ctx.stroke();
+        // 后脑装饰：玩家金角（两颗圆）/ 敌人粉鳍（两片三角）——原设计 drawHorns / drawFins
+        if (isEnemy) {
+            ctx.fillStyle = '#ff7a88';
+            for (const s of [-1, 1]) {
+                const ax = s * r * 0.52, ay = r * 0.62;
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax, ay + r * 0.62);
+                ctx.lineTo(ax + s * r * 0.26, ay); ctx.closePath(); ctx.fill();
+            }
+        } else {
+            ctx.fillStyle = '#ffd75e';
+            for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * r * 0.62, r * 0.72, r * 0.20, 0, Math.PI * 2); ctx.fill(); }
+        }
+        // 高光斑（原设计敌人有，玩家渐变自带；统一补淡斑更耐看）
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.beginPath(); ctx.arc(-r * 0.22, -r * 0.26, r * 0.30, 0, Math.PI * 2); ctx.fill();
+        // 眼睛：原设计前方两侧两颗深色圆点（局部 -Y 为前）
+        ctx.fillStyle = isEnemy ? '#3a0710' : '#12304d';
+        for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * r * 0.40, -r * 0.26, r * 0.17, 0, Math.PI * 2); ctx.fill(); }
+        // 嘴：原设计没有，游戏要求吐弹有变化——前端小 ω；吐弹张 O + 弹丸残影（0.18s 回弹）
         if (showMouth) {
-            ctx.fillStyle = '#08131c'; ctx.globalAlpha = alpha;
-            ctx.beginPath(); ctx.moveTo(-size * 0.26, -size * 0.92); ctx.lineTo(size * 0.26, -size * 0.92);
-            ctx.lineTo(0, -size * 0.62); ctx.closePath(); ctx.fill();
+            const my = -r * 0.86;
+            if (flash > 0.05) {
+                ctx.fillStyle = '#08131c';
+                ctx.beginPath(); ctx.ellipse(0, my, r * (0.10 + 0.10 * flash), r * (0.10 + 0.14 * flash), 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#ff8fa8';
+                ctx.beginPath(); ctx.ellipse(0, my, r * 0.06 * flash, r * 0.07 * flash, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = accent; ctx.globalAlpha = alpha * 0.9 * flash;
+                ctx.beginPath(); ctx.arc(0, my - r * (0.42 + 0.1 * flash), r * 0.10, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = alpha * 0.45 * flash;
+                ctx.beginPath(); ctx.arc(0, my - r * (0.62 + 0.1 * flash), r * 0.07, 0, Math.PI * 2); ctx.fill();
+                ctx.globalAlpha = alpha;
+            } else {
+                ctx.strokeStyle = '#08131c'; ctx.lineWidth = Math.max(1.5, r * 0.06);
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.15, my); ctx.quadraticCurveTo(-r * 0.07, my - r * 0.1, 0, my);
+                ctx.quadraticCurveTo(r * 0.07, my - r * 0.1, r * 0.15, my); ctx.stroke();
+            }
         }
     },
     segment(ctx, size, color, accent, alpha) {
@@ -5633,8 +5679,8 @@ function setDragonSkin(name, skin) {
     return true;
 }
 /** 兼容旧调用：转发到当前皮肤。 */
-function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
-    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth);
+function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
+    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
 }
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {
@@ -5651,7 +5697,7 @@ function drawCreature(ctx, c, time, debug) {
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true);
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
         ctx.restore();
         return;
     }
@@ -5690,7 +5736,7 @@ function drawCreature(ctx, c, time, debug) {
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true); // 当前皮肤的头（含龙嘴）
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind === 'enemy'); // 当前皮肤的头（含吐弹嘴）
         } else {
             activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
@@ -5759,7 +5805,7 @@ function drawCorpse(ctx, corpse) {
         ctx.rotate(angle + Math.PI / 2);
         const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
         if (i === 0) {
-            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true); // 尸体头也用当前皮肤
+            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy); // 尸体头也用当前皮肤（不张嘴）
         } else {
             activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
         }
@@ -6287,7 +6333,7 @@ function render(ctx, app, options = {}) {
         ctx.rotate(angle);
         ctx.shadowColor=game.player.color;
         ctx.shadowBlur=10;
-        drawHeadShape(ctx, CELL*0.42, game.player.color, game.player.accent, blink, true);
+        drawHeadShape(ctx, CELL*0.42, game.player.color, game.player.accent, blink, true, 0, false);
         ctx.restore();
         clearShadow(ctx);
     }
