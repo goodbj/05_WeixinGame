@@ -908,10 +908,12 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
         '游走选向应对刚走过的格降权');
     assert(src.indexOf('openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale') >= 0,
         '游走只在真路口低频重选，不再每帧 0.36 次乱拧');
-    // ③ 实测生成 120 张图：3x3 全空块恒为 0（V5 硬禁 big3===0），证实「全空地图」设定从未存在
-    let big3 = 0;
+    // ③ 正常 97% 的 V5 图仍硬禁 3x3 全空块（彩蛋图单独由 buildOpenMaze 返回，不走 V5）
+    let big3 = 0, egg = 0;
     for (let i = 0; i < 120; i++) {
-        const rows = t.generateMaze(i * 7919 + 13).rows;
+        const m = t.generateMaze(i * 7919 + 13);
+        if (m.id === 'maze-open') { egg++; continue; }
+        const rows = m.rows;
         for (let y = 0; y < 15; y++) for (let x = 0; x < 11; x++) {
             let ok = true;
             for (let dy = 0; dy < 3 && ok; dy++) for (let dx = 0; dx < 3; dx++)
@@ -919,7 +921,35 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
             if (ok) big3++;
         }
     }
-    assert(big3 === 0, 'V5 应硬性禁 3x3 全空块，实测发现 ' + big3 + ' 处');
+    assert(big3 === 0, '正常 V5 图应硬性禁 3x3 全空块，实测发现 ' + big3 + ' 处');
+    assert(egg === 3, '120 个 seed 应命中约 3% 彩蛋（实测 ' + egg + '）');
+});
+
+ok('全空彩蛋图：3% 概率直取预写全空模板，同第5关做法', () => {
+    const t = sandbox.__mazeTest;
+    assert(src.indexOf('function buildOpenMaze()') >= 0, '应有预写全空模板 buildOpenMaze');
+    assert(src.indexOf('if (((seed >>> 0) % 100) < 3) return buildOpenMaze();') >= 0, 'generateMaze 应 3% 概率直取全空模板');
+    let open = 0, normal = 0;
+    for (let i = 0; i < 100; i++) {
+        const m = t.generateMaze(i);
+        if (m.id === 'maze-open') {
+            open++;
+            assert(m.rows.length === 17 && m.rows[0].length === 13, '全空图应为 13×17');
+            assert(m.rows.join('').indexOf('#') < 0, '全空图应一块墙都没有');
+            assert(m.playerSpawn[0] === 6 && m.playerSpawn[1] === 8, '全空图出生点应居中 (6,8)');
+            assert(m.enemySpawns.length === 4, '全空图应保留四角 NPC 出生区');
+        } else normal++;
+    }
+    assert(open === 3 && normal === 97, '100 个 seed 应精确 3 张全空 + 97 张 V5，实为 ' + open + '/' + normal);
+});
+
+ok('NPC 开火随机化：间隔抖动打乱固定节奏，总频率不变', () => {
+    assert(src.indexOf('const baseGap = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);') >= 0,
+        '应保留原 min~max 基础间隔');
+    assert(src.indexOf('baseGap * (0.45 + this.rng.next() * 1.30)') >= 0, '应叠随机乘子打乱节奏');
+    assert(src.indexOf('TUNING.enemyFireMin * 0.45') >= 0 && src.indexOf('TUNING.enemyFireMax * 1.75') >= 0,
+        '应有上下限夹逼，防止极端连发或哑火');
+    assert(src.indexOf('Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale)') >= 0, '追尾目标频率设定不动');
 });
 
 ok('NPC狂暴机制：最后1只每10秒30%概率、持续10秒，只提速行走不提速子弹', () => {

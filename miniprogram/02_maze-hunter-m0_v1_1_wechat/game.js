@@ -3718,7 +3718,26 @@ function mazeMeetsSpec(g, targets) {
 }
 
 
+    function buildOpenMaze() {
+        const COLS = 13, ROWS = 17;
+        const rows = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.').join(''));
+        const player = [6, 8];
+        const enemySpawns = [];
+        const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
+        for (const [cx, cy] of corners) {
+            const band = []; // 沿两条边各取 5 格，与第5关模板同口径
+            for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+                const x = cx + dx, y = cy + dy;
+                if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
+                if (x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) band.push([x, y]);
+            }
+            enemySpawns.push(band);
+        }
+        return { id: 'maze-open', name: '全空彩蛋', rows, playerSpawn: player, enemySpawns };
+    }
     function generateMaze(seed) {
+    // 3% 彩蛋：全空无墙开阔图，直接取预写模板（同第5关做法）
+    if (((seed >>> 0) % 100) < 3) return buildOpenMaze();
     // V31 原型：禁 3xN 及以上空场（任意 3x3 全空块都不允许），边路禁放砖、纳入全图判定
     const COLS=13, ROWS=17;
     const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -5179,7 +5198,9 @@ class Game {
                 this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);
             if (this.enemyFireTimers[i] > 0)
                 continue;
-            this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
+            // 随机抖动间隔：总频率不变（均值仍是 enemyFireMin~Max 区间），但每次间隔波动更大、无规律
+            const baseGap = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
+            this.enemyFireTimers[i] = Math.max(TUNING.enemyFireMin * 0.45, Math.min(TUNING.enemyFireMax * 1.75, baseGap * (0.45 + this.rng.next() * 1.30)));
             this.enemyShoot(e);
         }
     }
