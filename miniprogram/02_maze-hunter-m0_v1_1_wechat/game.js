@@ -6109,6 +6109,26 @@ function helpDemoClear(game) {
     game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = [];
     game.phase = 'playing'; game.kills = 0;
 }
+/** 帮助页演示专用：迷宫 BFS 求下一步方向（沿真道路走，不穿墙、不折返）。 */
+function helpDemoBfsDir(maze, from, goal) {
+    const q = [[from[0], from[1]]], prev = new Map();
+    prev.set(from[0] + ',' + from[1], null);
+    while (q.length) {
+        const [x, y] = q.shift();
+        if (x === goal[0] && y === goal[1]) break;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+            if (!maze.isWall(nx, ny) && !prev.has(k)) { prev.set(k, [x, y]); q.push([nx, ny]); }
+        }
+    }
+    let cur = goal;
+    while (cur) {
+        const par = prev.get(cur[0] + ',' + cur[1]);
+        if (par && par[0] === from[0] && par[1] === from[1]) return { x: cur[0] - from[0], y: cur[1] - from[1] };
+        cur = par;
+    }
+    return null;
+}
 function helpDemoStep(app, dt) {
     const d = app.helpDemo;
     if (!d) return;
@@ -6138,32 +6158,49 @@ function helpDemoStep(app, dt) {
         g.update(dt);
         if (!d.ate) { const f = fruitAhead(3); if (f && !g.fruits.length) g.fruits.push(f); }
         d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
-    } else if (p0 === 2) { // 打尾巴：两条龙都在真直通道里走，玩家一路吐弹把 NPC 从尾巴逐节削到爆头击杀
+    } else if (p0 === 2) { // 打尾巴：玩家从真出生点出发，沿迷宫道路追打单向行进的 NPC，真子弹逐节削尾直到爆头击杀
         if (d.step === 0) {
-            // seed 6 的 y=10 是 x1..11 全通的 1-1 真走廊；玩家 2 节从 x=1 向右，红龙 6 节从 x=11 向左。
-            p.cells = [{ x: 1, y: 10 }, { x: 0, y: 10 }];
+            // 玩家就用真出生点 [6,8]（2 节），红龙从 y=10 长直通道右端单向出发，绝不来回折返。
+            const [sx, sy] = g.maze.playerSpawn || [6, 8];
+            p.cells = [{ x: sx, y: sy }, { x: sx, y: sy + 1 }];
             p.dir = { x: 1, y: 0 }; p.desiredDir = { x: 1, y: 0 };
             g.syncTrail(p);
             const e = helpDemoNpc(g, { x: 11, y: 10 }, { x: -1, y: 0 }, 6, '#ff5d73', '#ffd0d8');
             e.aiStates = 0; d.e = e; d.eStartLen = 6; d.step = 1;
+            // 红龙沿 1-1 真迷宫道路单向走（不折返）：y=10 右→左，再拐进 x=7 上行到 y=8，再沿 y=8 左行。
+            d.ePath = [[11, 10], [10, 10], [9, 10], [8, 10], [7, 10], [7, 9], [7, 8],
+                       [6, 8], [5, 8], [4, 8], [3, 8], [3, 9], [3, 10], [2, 10], [1, 10]];
+            d.eIdx = 0;
         } else if (d.step === 1) {
-            // 玩家真诚推进（慢速直行、始终朝右吐弹），但不调 g.update 的 AI/头头判定，
-            // 让红龙在右半段慢步巡逻、持续被真子弹逐节削尾，一路打到 1 节头再爆头击杀。
+            // 玩家真诚推进 + 真 shoot 节流；不调 g.update 的 AI/头头判定，
+            // 让红龙按迷宫道路单向行进、玩家沿 BFS 追打，真子弹逐节削尾到 1 节头再爆头击杀。
             g.elapsed += dt;
             g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
             g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
-            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
-            const eh = d.e && d.e.cells[0];
+            const ph = p.cells[0];
+            // 红龙沿真道路单向前进
             if (d.e && d.e.alive) {
-                // 红龙始终在动：x<=8 掉头往右，x>=11 掉头往左；只剩头时朝右给玩家子弹追尾爆头。
-                if (d.e.cells.length <= 1 && eh.x >= 9 && d.e.dir.x < 0) {
-                    d.e.dir = { x: 1, y: 0 }; d.e.desiredDir = { x: 1, y: 0 };
-                } else if (eh.x <= 8 && d.e.dir.x < 0) {
-                    d.e.dir = { x: 1, y: 0 }; d.e.desiredDir = { x: 1, y: 0 };
-                } else if (eh.x >= 11 && d.e.dir.x > 0) {
-                    d.e.dir = { x: -1, y: 0 }; d.e.desiredDir = { x: -1, y: 0 };
+                const eh = d.e.cells[0];
+                let target = d.ePath[Math.min(d.eIdx + 1, d.ePath.length - 1)];
+                if (eh.x === target[0] && eh.y === target[1]) {
+                    d.eIdx++; target = d.ePath[Math.min(d.eIdx + 1, d.ePath.length - 1)];
                 }
+                const edir = helpDemoBfsDir(g.maze, [eh.x, eh.y], target);
+                if (edir) { d.e.dir = edir; d.e.desiredDir = edir; }
                 g.advance(d.e, dt, speedForLength(d.e.cells.length) * 0.7);
+            }
+            // 玩家沿 BFS 追红龙尾巴，同排/同列时对准尾巴吐弹
+            const tail = d.e && d.e.alive ? d.e.cells[d.e.cells.length - 1] : { x: 11, y: 10 };
+            const cdir = helpDemoBfsDir(g.maze, [ph.x, ph.y], [tail.x, tail.y]);
+            if (cdir) { p.dir = cdir; p.desiredDir = cdir; }
+            g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.9);
+            const p2 = p.cells[0], eh2 = d.e && d.e.cells[0];
+            if (d.e && d.e.alive && eh2) {
+                let aim = null;
+                if (p2.y === eh2.y && p2.x < eh2.x) aim = { x: 1, y: 0 };
+                else if (p2.x === eh2.x && p2.y > eh2.y) aim = { x: 0, y: -1 };
+                else if (p2.x === eh2.x && p2.y < eh2.y) aim = { x: 0, y: 1 };
+                if (aim) { p.dir = aim; p.desiredDir = aim; }
             }
             if (!g.bullets.some((b) => b.owner === 'player')) g.shoot();
             if (d.e && d.e.alive && d.e.cells.length < d.eStartLen) {
@@ -6179,7 +6216,7 @@ function helpDemoStep(app, dt) {
             }
         } else {
             // 玩家继续走、尸体渐隐完自动重播
-            if (!g.maze.isWall(p.cells[0].x + 1, p.cells[0].y)) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
+            if (!g.maze.isWall(p.cells[0].x + 1, p.cells[0].y)) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.9);
             g.updateCorpses(dt);
         }
         g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
