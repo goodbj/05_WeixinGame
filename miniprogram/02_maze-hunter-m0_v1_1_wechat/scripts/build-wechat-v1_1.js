@@ -1397,6 +1397,28 @@ function uiSkull(ctx, cx, cy, s, color) {
       const e2=DIRS.filter(([ex,ey])=>at(g,nx+ex,ny+ey)==='.');
       if(e2.length===2)d2++;
     }return {dj,d2};}
+    // 老泡儿 2026-12-22 新规：死端纵深≥6 且带拐弯 → 禁止；直通道 6/7 格允许。
+    // 从死端尽头 S 沿唯一路走到岔口/尽头，steps = 走出的格数，len = steps+1（龙头算1格）。
+    // 统计拐弯次数，len>=6 且 turns>=1 判违规。
+    function deadLongBent(g){
+      for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+        if(g[y][x]!=='.')continue;
+        const e0=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
+        if(e0.length!==1)continue;
+        let cx=x,cy=y,prev=null,steps=0,turns=0;
+        while(steps<20){
+          const es=DIRS.filter(([dx,dy])=>at(g,cx+dx,cy+dy)==='.'&&!(prev&&cx+dx===cx-prev[0]&&cy+dy===cy-prev[1]));
+          if(es.length!==1)break;
+          const[dx,dy]=es[0];
+          if(prev&&!(prev[0]===dx&&prev[1]===dy))turns++;
+          prev=[dx,dy];cx+=dx;cy+=dy;steps++;
+          const en=DIRS.filter(([ex,ey])=>at(g,cx+ex,cy+ey)==='.');
+          if(en.length>=3)break;
+        }
+        if(steps+1>=6&&turns>=1)return true;
+      }
+      return false;
+    }
     function deadJunction(g){return deadStats(g).dj;}
     function deadLen2(g){return deadStats(g).d2;}
     function fixDeadJunction(g){
@@ -1669,7 +1691,7 @@ function uiSkull(ctx, cx, cy, s, color) {
       // 老泡儿硬杠杠：先清孤空死端，再清挂岔口死端（两者都可能互相制造，兜底各跑一次）
       fixLoneOpen(g);
       fixDeadJunction(g);
-      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g),lone:hasLoneDead(g)};
+      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g),lone:hasLoneDead(g),longBent:deadLongBent(g)};
     }
 
       // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
@@ -1683,7 +1705,7 @@ function uiSkull(ctx, cx, cy, s, color) {
         // 让第一个 dj=0 的候选立刻收工，把生成速度从 8 秒压回毫秒级。
         // 老泡儿硬杠杠：尽头出来第一步必须是通道格（dj=0），保证开炮缓冲；
         // T型变体岔口在标3（第二步），标2仍是通道格，也满足 dj=0。
-        var ok = r.dj === 0 && r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob;
+        var ok = r.dj === 0 && r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob && !r.longBent;
         if (ok) {
           // 全部 dj=0：挑双排比低的，其次 d2 多的（标准2格死端），窄通道达标优先
           if (!best_r || r.dbl < best_r.dbl || (r.dbl === best_r.dbl && r.d2 > best_r.d2)) best_r = r;
@@ -1711,7 +1733,7 @@ function uiSkull(ctx, cx, cy, s, color) {
           best_r.g[by][bx]='.';
           if(big3(best_r.g).n===0&&postDead(best_r.g)>=1&&postDead(best_r.g)<=2
              &&postConn(best_r.g)&&doubleRatio(best_r.g)<=dblTarget+0.06&&!postHasLoneDead(best_r.g)
-             &&maxCornerChain(best_r.g)<=2){changed=true;}
+             &&maxCornerChain(best_r.g)<=2&&!deadLongBent(best_r.g)){changed=true;}
           else best_r.g[by][bx]='#';
         }
         if(!changed)break;
@@ -1732,9 +1754,9 @@ function uiSkull(ctx, cx, cy, s, color) {
         return best;}
       // 补砖专用判定：双排比交给外层 postDblOk 管，窄通道放宽到 ≤4 给补砖留空间（生成端也是 ≤4）
       function postValidForDbl(g){return big3(g).n===0&&postDead(g)>=1&&postDead(g)<=2&&postConn(g)
-        &&!postMid(g)&&postNeck(g)<=4&&postRun(g)<=4&&maxCornerChain(g)<=2;}
+        &&!postMid(g)&&postNeck(g)<=4&&postRun(g)<=4&&maxCornerChain(g)<=2&&!deadLongBent(g);}
       function postValid(g){return big3(g).n===0&&postDead(g)>=1&&postDead(g)<=2&&postConn(g)
-        &&!postMid(g)&&postNeck(g)<=3&&postRun(g)<=4&&maxCornerChain(g)<=2;}
+        &&!postMid(g)&&postNeck(g)<=3&&postRun(g)<=4&&maxCornerChain(g)<=2&&!deadLongBent(g);}
       function postValidDbl(g){return postValid(g)&&doubleRatio(g)<=dblTarget+0.005;}
       for(var guard=0;guard<32;guard++){
         if(maxNarrowLine(best_r.g)<=7)break;
@@ -1776,7 +1798,7 @@ function uiSkull(ctx, cx, cy, s, color) {
           for(const[cx,cy]of [[x,y],[x+1,y],[x,y+1],[x+1,y+1]]){
             if(cx<1||cy<1||cx>COLS-2||cy>ROWS-2)continue;
             best_r.g[cy][cx]='#';
-            if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)){pick=[cx,cy];break;}
+            if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)&&!deadLongBent(best_r.g)){pick=[cx,cy];break;}
             best_r.g[cy][cx]='.';
             // 墙回退：拆一堵邻墙腾地方，再补两堵砖（净增 1 墙），找严格合规的位置
             if(pick)break;
@@ -1784,7 +1806,7 @@ function uiSkull(ctx, cx, cy, s, color) {
               const wx=cx+dx,wy=cy+dy;
               if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||best_r.g[wy][wx]!=='#')continue;
               best_r.g[wy][wx]='.';best_r.g[cy][cx]='#';
-              if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)){pick=[cx,cy];break;}
+              if(postValid(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g)&&!deadLongBent(best_r.g)){pick=[cx,cy];break;}
               best_r.g[wy][wx]='#';best_r.g[cy][cx]='.';
             }
           }
@@ -1804,6 +1826,44 @@ function uiSkull(ctx, cx, cy, s, color) {
         return false;
       }
       rows = best_r.g.map(function(r){return r.join('');});
+      // 最终兜底：只拆「≥6格且带拐弯」那条死端本身，不碰别处（直通道6/7格是允许的）。
+      // 找到违规死端 → 沿它的路径从尽头往外试墙格：补墙让通道变短/变直，或拆旁边墙让它变开阔。
+      // 只动内圈，守住连通/死端数/3x3空场/双排/窄通道/单线路/孤空死端/一格死端。
+      function findLongBent(g){
+        for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+          if(g[y][x]!=='.')continue;
+          const e0=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
+          if(e0.length!==1)continue;
+          let cx=x,cy=y,prev=null,steps=0,turns=0;const path=[[x,y]];
+          while(steps<20){
+            const es=DIRS.filter(([dx,dy])=>at(g,cx+dx,cy+dy)==='.'&&!(prev&&cx+dx===cx-prev[0]&&cy+dy===cy-prev[1]));
+            if(es.length!==1)break;
+            const[dx,dy]=es[0];
+            if(prev&&!(prev[0]===dx&&prev[1]===dy))turns++;
+            prev=[dx,dy];cx+=dx;cy+=dy;steps++;path.push([cx,cy]);
+            const en=DIRS.filter(([ex,ey])=>at(g,cx+ex,cy+ey)==='.');
+            if(en.length>=3)break;
+          }
+          if(steps+1>=6&&turns>=1)return path;
+        }
+        return null;
+      }
+      for(var lbg=0;lbg<40;lbg++){
+        var path=findLongBent(best_r.g);if(!path)break;
+        var fix=null;
+        // 从拐弯点往外试补墙：把拐弯后的通路掐断，让死端退回直通道或更短。
+        for(var pi=path.length-2;pi>=1&&!fix;pi--){
+          const[px,py]=path[pi];
+          for(const[dx,dy]of DIRS){
+            const wx=px+dx,wy=py+dy;
+            if(wx<1||wy<1||wx>COLS-2||wy>ROWS-2||best_r.g[wy][wx]!=='.')continue;
+            best_r.g[wy][wx]='#';
+            if(postValidDbl(best_r.g)&&postHasLoneDead_less(best_r.g)&&!postHasLoneOpenDead(best_r.g))fix=[wx,wy];
+            else best_r.g[wy][wx]='.';
+          }
+        }
+        if(!fix)break;
+      }
       var isOpenAt = function(x, y) { return y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.'; };
       var exits2 = function(p) { return DIRS.filter(function(d){return isOpenAt(p[0]+d[0], p[1]+d[1]);}).length; };
       var player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)];
