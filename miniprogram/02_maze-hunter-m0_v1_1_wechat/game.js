@@ -6078,7 +6078,7 @@ function helpDemoCreate(page) {
     TUNING.baseSpeed = 2.6; TUNING.speedStep = 0.12;
     TUNING.enemyFireMin = 999; TUNING.enemyFireMax = 999;
     TUNING.chaseChance = 0; TUNING.tailChaseInterval = 999;
-    const demoSeed = page === 2 ? 203 : HELP_DEMO_SEED; // 第3页「打尾巴」用自带 y=10 真死端通道（x=10 尽头）的 1-1 真地图
+    const demoSeed = page === 2 ? 203 : HELP_DEMO_SEED; // 第3页「打尾巴」用自带 y=10 真死端通道（x=11 尽头、x=12 实墙）的 1-1 真地图
     const template = generateMaze(demoSeed);
     const game = createGame(template, demoSeed);
     applyLevel(1, 1);
@@ -6295,8 +6295,10 @@ function drawDemoScene(ctx, d) {
     ctx.save();
     drawMaze(ctx, g.maze, g.elapsed, 1);
     if (g.drawDeadEndMarkers) g.drawDeadEndMarkers(ctx, g.elapsed);
-    for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
-    for (const b of g.bullets) {
+    // 对撞三页只画地图/尸体/龙，不画星果/子弹/粒子/加分浮字（撞头演示干净，不混开火得分）
+    const cleanCrash = d.page >= 3 && d.page <= 5;
+    if (!cleanCrash) for (const f of g.fruits) drawFruit(ctx, f, g.elapsed);
+    if (!cleanCrash) for (const b of g.bullets) {
         const enemyShot = b.owner === 'enemy';
         ctx.save();
         ctx.shadowColor = enemyShot ? '#ff8a5c' : '#9de8ff'; ctx.shadowBlur = 10;
@@ -6304,7 +6306,7 @@ function drawDemoScene(ctx, d) {
         ctx.beginPath(); ctx.arc((b.x + 0.5) * CELL, HUD_TOP + (b.y + 0.5) * CELL, 3.5, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
     }
-    for (const pt of g.particles) {
+    if (!cleanCrash) for (const pt of g.particles) {
         if (pt.delay > 0) continue;
         ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
         ctx.fillStyle = pt.color;
@@ -6312,7 +6314,7 @@ function drawDemoScene(ctx, d) {
         ctx.fillRect((pt.x + 0.5) * CELL - s / 2, HUD_TOP + (pt.y + 0.5) * CELL - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
-    for (const ft of g.floatTexts) {
+    if (!cleanCrash) for (const ft of g.floatTexts) {
         const ftAlpha = Math.max(0, ft.life / 1.0);
         ctx.globalAlpha = ftAlpha;
         text(ctx, ft.text, (ft.x + 0.5) * CELL, HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22, 15, ft.color || '#ffe27a', 'center', '800');
