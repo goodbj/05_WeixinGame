@@ -989,5 +989,67 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、持续10~20秒随机，横�
     assert(e.rageTimer === 0 && e2.rageTimer === 0, '场上不止 1 只 NPC 时不应激活狂暴');
 });
 
+ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展示、面板渲染、点击不误触、结算落盘', () => {
+    const t = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    // 静态：不叫排行榜，数据层收口，结算一次性落盘
+    assert(src.indexOf("const RECORDS_KEY = 'maze-hunter-records';") >= 0, '应有独立本地战绩 key');
+    assert(typeof t.loadRecords === 'function' && typeof t.saveRecords === 'function' && typeof t.appendRecord === 'function',
+        '数据读写应收口成 loadRecords/saveRecords/appendRecord（将来换云存储只换这一层）');
+    assert(t.RECORDS_MAX === 10, '本机战绩只保留前 10 条');
+    assert(src.indexOf("records: '本机战绩'") >= 0 && src.indexOf('排行榜') < 0,
+        '单机版只叫本机战绩，不叫排行榜（真榜留联机版）');
+    assert(src.indexOf("myBest: '我的最高分'") >= 0, '应有我的最高分词条');
+    assert(src.indexOf("if (!started && nearRecordsEntry(x, y))") >= 0,
+        '开始页应在本机战绩入口打开面板');
+    assert(src.indexOf('if (app.recordsOpen) { // 战绩面板') >= 0 && src.indexOf('if (app.recordsOpen) drawRecordsPanel(ctx, app);') >= 0,
+        '战绩面板应拦截点击并画在最上层');
+    assert(src.indexOf('app.records = appendRecord({') >= 0 && src.indexOf("saveString('maze-hunter-best', String(best));") >= 0,
+        '结算落定应与最高分同处一次性记一条战绩');
+    // 动态①：坏数据兜底为空
+    wxStub._store[t.RECORDS_KEY] = '{bad json';
+    const empty = t.loadRecords();
+    assert(empty.totalGames === 0 && empty.list.length === 0, '损坏的本地战绩应安全兜底为空');
+    // 动态②：写入 15 条，按分数降序、只留前 10 条、总场次与通关次数照实累计
+    for (let i = 1; i <= 15; i++) {
+        t.appendRecord({ score: i * 100, level: 1 + (i % 5), round: 1, kills: i, win: i === 15, ts: 1700000000000 + i });
+    }
+    const rec = t.loadRecords();
+    assert(rec.totalGames === 15 && rec.clearCount === 1, '总场次/通关次数应累计全部局，实为 ' + rec.totalGames + '/' + rec.clearCount);
+    assert(rec.list.length === 10 && rec.list[0].score === 1500 && rec.list[9].score === 600,
+        '只留前 10 条且按分数降序，实为 ' + rec.list.map(r => r.score).join(','));
+    // 动态③：面板渲染不崩且有绘制动作
+    app.hud.best = 1500; app.records = rec; app.recordsOpen = true;
+    const calls = [];
+    const rctx = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { calls.push(k); };
+        },
+        set(tg, k, v) { calls.push('set:' + k); return true; },
+    });
+    t.drawRecordsPanel(rctx, app);
+    assert(calls.filter(c => c === 'fill' || c === 'stroke' || c === 'fillText').length >= 15,
+        '战绩面板应有实打实的卡片/列表绘制');
+    app.recordsOpen = false;
+    // 动态④：跨「重开 boot」读回仍在（模拟关掉再开）
+    const sb3 = { wx: wxStub, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
+        performance: { now: () => Date.now() }, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
+        AudioContext: undefined, globalThis: null };
+    sb3.globalThis = sb3;
+    vm.createContext(sb3);
+    vm.runInContext(src, sb3, { filename: 'game.js-reopen' });
+    const reopened = sb3.__mazeTest.loadRecords();
+    assert(reopened.totalGames === 15 && reopened.list.length === 10 && reopened.list[0].score === 1500,
+        '关掉再开后本机战绩应仍在');
+    assert(sb3.__mazeHunter.hud.best === 1500 || sb3.__mazeHunter.hud.best === 0,
+        '重开 boot 不应崩');
+    // 还原冒烟环境，避免污染后续测试
+    wxStub._store[t.RECORDS_KEY] = '';
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);

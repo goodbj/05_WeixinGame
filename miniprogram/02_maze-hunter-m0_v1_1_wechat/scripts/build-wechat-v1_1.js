@@ -231,6 +231,80 @@ js = js.replace("localStorage.setItem('maze-hunter-lang', LANG);",
 js = js.replace("try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on' : 'off'); } catch {}",
     "saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');");
 
+// 2b. 本机战绩数据层（老泡儿 2026-12-23：单机版只做本机战绩/我的最高分，真排行榜留未来联机版上云数据库）。
+//     读写全部收口在这两个函数里，将来换云存储只换这一层，UI 与结算逻辑不用动。
+//     结构：{ v: 1, totalGames, clearCount, list: [{score, level, round, kills, date, ts}, ...最多10条] }
+const recordsLayer = `
+const RECORDS_KEY = 'maze-hunter-records';
+const RECORDS_MAX = 10;
+function loadRecords() {
+    const empty = { v: 1, totalGames: 0, clearCount: 0, list: [] };
+    try {
+        const raw = loadString(RECORDS_KEY);
+        if (!raw) return empty;
+        const d = JSON.parse(raw);
+        if (!d || typeof d !== 'object' || !Array.isArray(d.list)) return empty;
+        const list = d.list.filter(r => r && typeof r.score === 'number' && isFinite(r.score))
+            .slice(0, RECORDS_MAX)
+            .map(r => ({
+                score: Math.max(0, Math.floor(r.score)),
+                level: Math.max(1, Math.floor(r.level || 1)),
+                round: Math.max(1, Math.floor(r.round || 1)),
+                kills: Math.max(0, Math.floor(r.kills || 0)),
+                date: typeof r.date === 'string' ? r.date.slice(0, 16) : '',
+                ts: typeof r.ts === 'number' ? r.ts : 0,
+                win: !!r.win,
+            }));
+        list.sort((a, b) => b.score - a.score || b.ts - a.ts);
+        return {
+            v: 1,
+            totalGames: Math.max(list.length, Math.floor(d.totalGames) || 0),
+            clearCount: Math.max(0, Math.floor(d.clearCount) || 0),
+            list,
+        };
+    } catch { return empty; }
+}
+function saveRecords(records) {
+    try {
+        const clean = {
+            v: 1,
+            totalGames: Math.max(0, Math.floor(records.totalGames) || 0),
+            clearCount: Math.max(0, Math.floor(records.clearCount) || 0),
+            list: (records.list || []).slice(0, RECORDS_MAX),
+        };
+        saveString(RECORDS_KEY, JSON.stringify(clean));
+    } catch { /* 存储失败不影响玩法 */ }
+}
+function appendRecord(entry) {
+    const rec = loadRecords();
+    rec.totalGames += 1;
+    if (entry.win) rec.clearCount += 1;
+    rec.list.push({
+        score: Math.max(0, Math.floor(entry.score || 0)),
+        level: Math.max(1, Math.floor(entry.level || 1)),
+        round: Math.max(1, Math.floor(entry.round || 1)),
+        kills: Math.max(0, Math.floor(entry.kills || 0)),
+        date: entry.date || '',
+        ts: entry.ts || Date.now(),
+        win: !!entry.win,
+    });
+    rec.list.sort((a, b) => b.score - a.score || b.ts - a.ts);
+    rec.list = rec.list.slice(0, RECORDS_MAX);
+    saveRecords(rec);
+    return rec;
+}
+function formatRecordDate(ts) {
+    try {
+        const d = new Date(ts);
+        const p = (n) => (n < 10 ? '0' + n : '' + n);
+        return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch { return ''; }
+}
+`;
+const recordsAnchor = '/** 构造 Surface；wx 环境走全局 GameGlobal.canvas，浏览器走普通 DOM canvas。 */';
+if (!js.includes(recordsAnchor)) die('本机战绩数据层锚点未找到（2b）');
+js = js.replace(recordsAnchor, recordsLayer.trim() + '\n' + recordsAnchor);
+
 // ============================================================
 // 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
 // ============================================================
@@ -258,6 +332,18 @@ js = js.replace(
 //    → 4关=#4 赛博疾风(142) → 5关=#9 涡轮过载(150)。
 //    不用网页版 1.48MB 单行 base64 MP3（真机 JSCore 解析会卡启动），改由 tools/bgm-synth.js
 //    注入纯 WebAudio 程序化合成器，优先 wx.createWebAudioContext、零外链零大内存，秒开即播。
+// I18N：本机战绩 / 我的最高分（不叫排行榜，真榜留联机版）
+js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\r\n",
+    "tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\r\n" +
+    "        records: '本机战绩', myBest: '我的最高分', totalGames: '累计场次', clearCount: '通关次数',\r\n" +
+    "        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭',\r\n" +
+    "        recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',\r\n");
+js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n",
+    "tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n" +
+    "        records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',\r\n" +
+    "        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE',\r\n" +
+    "        recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',\r\n");
+
 // ============================================================
 const bgmRe = /const BGM_TRACKS = \/\*__BGM_DATA__\*\/ \{[^\n]*\};/;
 if (!bgmRe.test(js)) die('BGM_TRACKS 数据行未找到');
@@ -1394,7 +1480,7 @@ function uiSkull(ctx, cx, cy, s, color) {
     // 4h-6. 开始/暂停画面水晶框（老泡儿：别一条条说，自己把该改的全改了）。
     //       开始画面第一眼就看到，原来纯文字浮在迷宫上，跟水晶主题脱节。
     //       铁律：不碰按钮热区（开始键在底栏 176,536），只画框与文字。
-    const pauseNew = `function drawPauseOverlay(ctx, started) {
+    const pauseNew = `function drawPauseOverlay(ctx, started, app) {
     ctx.fillStyle = 'rgba(3,10,17,0.66)';
     ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     const cx = VIEW_W / 2;
@@ -1427,16 +1513,24 @@ function uiSkull(ctx, cx, cy, s, color) {
     ctx.restore();
     if (!started) {
         // 奖杯徽记居中于标题上方（老泡儿：英文 Dragon Duel 长标题不再和图标重叠）
-        uiTrophy(ctx, cx, cy - 66, 9, UIK.gold);
+        uiTrophy(ctx, cx, cy - 70, 9, UIK.gold);
         const st = t('startTitle');
-        uiGlow(ctx, st, cx, cy - 38, st.length > 6 ? 22 : 27, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
+        uiGlow(ctx, st, cx, cy - 46, st.length > 6 ? 22 : 27, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
         // 开始提示：发光胶囊
-        uiGlass(ctx, cx - 92, cy - 8, 184, 30, 14, 0.7);
-        text(ctx, t('startHint'), cx, cy + 7, 15, '#ffd9c4', 'center', '700');
+        uiGlass(ctx, cx - 92, cy - 24, 184, 26, 13, 0.7);
+        text(ctx, t('startHint'), cx, cy - 11, 14, '#ffd9c4', 'center', '700');
+        // 我的最高分：本机 storage 里读出来的历史最高分（老泡儿 2026-12-23）
+        uiGlass(ctx, cx - 92, cy + 6, 184, 22, 10, 0.55);
+        text(ctx, '★ ' + t('myBest') + '  ' + ((app && app.hud && app.hud.best) || 0), cx, cy + 17, 12, '#ffe27a', 'center', '700');
         // 玩法提示：玻璃小条（英文更长时自动缩字号，防溢出）
         const tip = t('startTip');
-        uiGlass(ctx, cx - 112, cy + 30, 224, 26, 12, 0.55);
+        uiGlass(ctx, cx - 112, cy + 32, 224, 22, 10, 0.55);
         text(ctx, tip, cx, cy + 43, tip.length > 24 ? 9 : 10, '#9fc3d1', 'center');
+        // 本机战绩入口（真榜留未来联机版）
+        uiGlass(ctx, cx - 92, cy + 60, 184, 26, 12, 0.7);
+        ctx.strokeStyle = 'rgba(255,213,77,0.55)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 91.5, cy + 60.5, 183, 25, 12); ctx.stroke();
+        text(ctx, t('records') + '  ›', cx, cy + 73, 13, '#ffe27a', 'center', '700');
     } else {
         uiTransport(ctx, cx, cy - 58, 'pause', UIK.teal);
         const pt = t('paused');
@@ -1508,7 +1602,7 @@ function uiSkull(ctx, cx, cy, s, color) {
 
     // 4h-10. 触摸分发：顶栏开始/暂停按钮判定提前到结算页分支和 paused 分支之前（按钮已挪顶栏）
     {
-        const tapAnchor = /(        if \(nearLangButton\(x, y\)\) \{\r?\n            app\.setLang\(LANG === 'zh' \? 'en' : 'zh'\);[^\n]*\r?\n            refreshTip\(\);\r?\n            return true;\r?\n        \}\r?\n)/;
+        const tapAnchor = /(        if \(nearLangButton\(x, y\)\) \{\r?\r\n            app\.setLang\(LANG === 'zh' \? 'en' : 'zh'\);[^\r\n]*\r?\r\n            refreshTip\(\);\r?\r\n            return true;\r?\r\n        \}\r?\r\n)/;
         if (!tapAnchor.test(js)) die('触摸分发：语言按钮分支锚点未找到');
         js = js.replace(tapAnchor, (m0, head) => head +
 `        if (nearPauseButton(x, y)) {
@@ -1517,7 +1611,7 @@ function uiSkull(ctx, cx, cy, s, color) {
         }
 `);
         // 删掉原位于 paused 分支前的旧暂停判定（避免重复）
-        const oldPause = /        if \(nearPauseButton\(x, y\)\) \{\r?\n            togglePause\(\);\r?\n            return true;\r?\n        \}\r?\n        if \(paused\)/;
+        const oldPause = /        if \(nearPauseButton\(x, y\)\) \{\r?\r\n            togglePause\(\);\r?\r\n            return true;\r?\r\n        \}\r?\r\n        if \(paused\)/;
         if (oldPause.test(js)) js = js.replace(oldPause, '        if (paused)');
     }
 
@@ -2886,24 +2980,154 @@ function drawDemoScene(ctx, d) {
     js = js.replace(drawHudAnchor, helpPage + drawHudAnchor);
 }
 
+// 4c8b. 本机战绩 / 我的最高分（老泡儿 2026-12-23）：单机只存本机，真排行榜留联机版上云数据库。
+//      数据层收口在 loadRecords/appendRecord/saveRecords（2b），UI 与结算逻辑只调这层。
+{
+    // ① 战绩面板绘制函数（插在 drawHelpPage 定义前）
+    const recordsPanel = `
+function drawRecordsPanel(ctx, app) {
+    const rec = app.records || loadRecords();
+    const cx = VIEW_W / 2;
+    const cy = HUD_TOP + MAP_ROWS * CELL / 2;
+    // 压暗底层，防止误触
+    ctx.save();
+    ctx.fillStyle = 'rgba(3,10,17,0.78)';
+    ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);
+    // 主卡：与开始页同套深空水晶框
+    ctx.shadowColor = 'rgba(49,226,200,0.4)'; ctx.shadowBlur = 24;
+    const card = ctx.createLinearGradient(cx - 136, cy - 156, cx + 136, cy + 186);
+    card.addColorStop(0, 'rgba(16,42,72,0.98)');
+    card.addColorStop(0.5, 'rgba(9,25,48,0.98)');
+    card.addColorStop(1, 'rgba(6,16,34,0.98)');
+    ctx.fillStyle = card;
+    roundedRect(ctx, cx - 136, cy - 156, 272, 342, 18); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(49,226,200,0.8)'; ctx.lineWidth = 2;
+    roundedRect(ctx, cx - 135, cy - 155, 270, 340, 17); ctx.stroke();
+    ctx.strokeStyle = 'rgba(49,226,200,0.25)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 131, cy - 151, 262, 332, 15); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    roundedRect(ctx, cx - 116, cy - 148, 232, 2, 1); ctx.fill();
+    ctx.restore();
+    // 标题
+    uiTrophy(ctx, cx, cy - 132, 8, UIK.gold);
+    uiGlow(ctx, t('records'), cx, cy - 108, 22, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
+    // 我的最高分 + 累计场次 / 通关次数
+    uiGlass(ctx, cx - 118, cy - 90, 236, 30, 12, 0.7);
+    text(ctx, '★ ' + t('myBest') + '  ' + (app.hud.best || 0), cx, cy - 75, 16, '#ffe27a', 'center', '700');
+    uiGlass(ctx, cx - 118, cy - 54, 236, 24, 10, 0.55);
+    text(ctx, t('totalGames') + ' ' + rec.totalGames + '   ·   ' + t('clearCount') + ' ' + rec.clearCount, cx, cy - 42, 11, '#9fc3d1', 'center');
+    // 前 10 局列表（按分数降序）
+    const list = rec.list || [];
+    if (!list.length) {
+        text(ctx, t('recordsEmpty'), cx, cy + 45, 12, '#9fc3d1', 'center');
+    } else {
+        text(ctx, t('score') + ' / ' + t('level') + ' / ' + t('kills'), cx - 112, cy - 18, 9, '#6e9ab5', 'left');
+        for (let i = 0; i < list.length; i++) {
+            const r = list[i];
+            const ry = cy + i * 17;
+            if (i % 2 === 0) {
+                ctx.fillStyle = 'rgba(120,190,230,0.08)';
+                roundedRect(ctx, cx - 118, ry - 8, 236, 16, 6); ctx.fill();
+            }
+            const row = t('recordRow', (i + 1), r.score, r.round, r.level, r.kills, formatRecordDate(r.ts));
+            text(ctx, row, cx - 110, ry, 9, i === 0 ? '#ffe27a' : '#d6ebf7', 'left', i === 0 ? '700' : '600');
+        }
+    }
+    // 关闭按钮（与 RECORDS_CLOSE 命中区一致）
+    const rc = RECORDS_CLOSE;
+    uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    roundedRect(ctx, rc.x - rc.w / 2 + 0.5, rc.y - rc.h / 2 + 0.5, rc.w - 1, rc.h - 1, 12); ctx.stroke();
+    text(ctx, t('recordsClose'), rc.x, rc.y, 14, '#fff', 'center', '800');
+}
+`;
+    const beforeHelp = 'function drawHud(ctx, app) {';
+    if (!js.includes(beforeHelp)) die('本机战绩：drawHud 锚点未找到');
+    js = js.replace(beforeHelp, recordsPanel.trim() + '\r\n' + beforeHelp);
+
+    // ② 常量与命中判定：插在 HELP_CLOSE 定义后
+    const hcAnchor = 'const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 };';
+    if (!js.includes(hcAnchor)) die('本机战绩：HELP_CLOSE 锚点未找到');
+    js = js.replace(hcAnchor, hcAnchor + `
+    // 开始页「本机战绩」入口热区（开始卡内 cy+60..86，cy=268 → 328..354，中心 341）
+    const RECORDS_ENTRY = { x: 156, y: 341, w: 184, h: 26 };
+    // 战绩面板关闭按钮（面板底部，cy=268+168=436）
+    const RECORDS_CLOSE = { x: 156, y: 436, w: 116, h: 30 };
+    const nearRecordsEntry = (x, y) => Math.abs(x - RECORDS_ENTRY.x) <= RECORDS_ENTRY.w / 2 + 4 && Math.abs(y - RECORDS_ENTRY.y) <= RECORDS_ENTRY.h / 2 + 4;
+    const nearRecordsClose = (x, y) => Math.abs(x - RECORDS_CLOSE.x) <= RECORDS_CLOSE.w / 2 + 4 && Math.abs(y - RECORDS_CLOSE.y) <= RECORDS_CLOSE.h / 2 + 4;`);
+
+    // ③ app 状态：插在 helpOpen 定义后，暴露 records 供绘制/自测
+    const helpStateFull = '    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;';
+    const helpStateAnchor = js.includes(helpStateFull) ? helpStateFull : helpStateFull.slice(4);
+    if (!js.includes(helpStateAnchor)) die('本机战绩：helpOpen 状态锚点未找到');
+    js = js.replace(helpStateAnchor,
+        '    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;\r\n' +
+        '    app.recordsOpen = false; app.records = loadRecords();\r\n' +
+        '    app.toggleRecords = (open) => { app.recordsOpen = typeof open === \'boolean\' ? open : !app.recordsOpen; app.records = loadRecords(); };');
+
+    // ④ 点击分发：战绩面板优先于帮助页/开始页/结算页任意处点击，避免误触开跑或下一关
+    const tapHelpAnchor = '    const handleTap = (x, y) => {\r\n        if (app.helpOpen) {';
+    if (!js.includes(tapHelpAnchor)) die('本机战绩：handleTap 锚点未找到');
+    const tapRecords = '    const handleTap = (x, y) => {\r\n' +
+        '        if (app.recordsOpen) { // 战绩面板：点关闭或面板外任意处关闭，绝不穿透到开始/结算\r\n' +
+        '            app.recordsOpen = false; app.records = loadRecords(); return true;\r\n' +
+        '        }\r\n' +
+        '        if (app.helpOpen) {';
+    js = js.replace(tapHelpAnchor, tapRecords);
+    const tapHelpBtnAnchor = '        if (nearHelpButton(x, y)) { app.helpOpen = true;';
+    if (!js.includes(tapHelpBtnAnchor)) die('本机战绩：nearHelpButton 分支锚点未找到');
+    js = js.replace(tapHelpBtnAnchor,
+        '        if (!started && nearRecordsEntry(x, y)) { app.toggleRecords(true); return true; }\r\n' +
+        '        if (nearHelpButton(x, y)) { app.helpOpen = true;');
+
+    // ⑤ render：战绩面板画在最上层（含帮助页之上）；drawPauseOverlay 补传 app
+    const renderHelpAnchor = '    if (app.helpOpen) drawHelpPage(ctx, app);\r\n';
+    if (!js.includes(renderHelpAnchor)) die('本机战绩：render 帮助页锚点未找到');
+    js = js.replace(renderHelpAnchor, renderHelpAnchor + '    if (app.recordsOpen) drawRecordsPanel(ctx, app);\r\n');
+    js = js.replace('drawPauseOverlay(ctx, app.started);', 'drawPauseOverlay(ctx, app.started, app);');
+
+    // ⑥ 结算落定：与 maze-hunter-best 同处一次性写一条战绩，避免重复记
+    const bestAnchor = "            if (finalScore > best) {\r\n                best = finalScore;\r\n                saveString('maze-hunter-best', String(best));\r\n            }\r\n            hud.best = best;";
+    if (!js.includes(bestAnchor)) die('本机战绩：结算最高分锚点未找到');
+    const bestNew = "            if (finalScore > best) {\r\n                best = finalScore;\r\n                saveString('maze-hunter-best', String(best));\r\n            }\r\n" +
+        "            const now = Date.now();\r\n" +
+        "            app.records = appendRecord({\r\n" +
+        "                score: finalScore, level: app.level, round: app.round, kills: app.game.kills,\r\n" +
+        "                win: app.game.phase === 'victory', date: formatRecordDate(now), ts: now,\r\n" +
+        "            });\r\n" +
+        "            hud.best = best;";
+    js = js.replace(bestAnchor, bestNew);
+
+    // ⑦ 探针：供冒烟测试动态验证数据层与面板
+    js = js.replace('globalThis.__mazeTest.BGM_SCORES = BGM_SCORES;',
+        'globalThis.__mazeTest.BGM_SCORES = BGM_SCORES;\r\n' +
+        'globalThis.__mazeTest.loadRecords = loadRecords;\r\n' +
+        'globalThis.__mazeTest.saveRecords = saveRecords;\r\n' +
+        'globalThis.__mazeTest.appendRecord = appendRecord;\r\n' +
+        'globalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' +
+        'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\n' +
+        'globalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;');
+}
+
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
 {
     const probeAnchor = 'globalThis.__mazeTest = {';
     const probeIdx = js.indexOf(probeAnchor);
     if (probeIdx < 0) die('__mazeTest 导出锚点未找到（4c2）');
-    const lineEnd = js.indexOf('\n', probeIdx);
-    js = js.slice(0, lineEnd) + '\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;' + js.slice(lineEnd);
+    const lineEnd = js.indexOf('\r\n', probeIdx);
+    js = js.slice(0, lineEnd) + '\r\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;' + js.slice(lineEnd);
     // 帮助页探针：供冒烟测试逐页渲染不崩
     const probe2 = 'globalThis.__mazeTest.drawHelpPage = drawHelpPage;';
-    js = js.replace('globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;', 'globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\n' + probe2);
+    js = js.replace('globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;', 'globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\r\n' + probe2);
     // BGM 探针：供冒烟测试动态验证 5 关曲目切换与排程
     js = js.replace('globalThis.__mazeTest.drawHelpPage = drawHelpPage;',
-        'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\nglobalThis.__mazeTest.createBgm = createBgm;\nglobalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;');
+        'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\r\nglobalThis.__mazeTest.createBgm = createBgm;\r\n' + 'globalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\r\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;\r\n' + 'globalThis.__mazeTest.loadRecords = loadRecords;\r\nglobalThis.__mazeTest.saveRecords = saveRecords;\r\n' + 'globalThis.__mazeTest.appendRecord = appendRecord;\r\nglobalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' + 'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\nglobalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;');
 }
 
-// ============================================================
 // 5. 写产物
 // ============================================================
+js = js.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
 const header = `/**
  * 迷阵猎手 V1.1 · 微信小游戏单文件入口
  * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽出并转换。
@@ -2911,6 +3135,6 @@ const header = `/**
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 `;
-fs.writeFileSync(OUT_JS, header + js, 'utf8');
+fs.writeFileSync(OUT_JS, (header + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');
 console.log(`构建完成: ${OUT_JS}`);
 console.log(`  HTML script ${beforeLen} → game.js ${(header + js).length} 字节`);
