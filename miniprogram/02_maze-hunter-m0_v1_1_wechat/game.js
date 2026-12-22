@@ -3659,8 +3659,16 @@ function mazeMeetsSpec(g, targets) {
     }return out;}
     function hasLoneDead(g){for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)return true;}return false;}
     // 死端入口岔口化：死端尽头 S 的唯一空邻 A 若有 >=3 出口，S 就是孤零零挂在岔口上，玩家拐不进去打不了头
-    function deadJunction(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
-      if(g[y][x]!=='.')continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
+    // 老泡儿定策（2026-12-22）：只有「孤零零一格」挂岔口才是病灶；2格通道挂岔口是完美死端，不消灭
+    const loneSet=g=>loneOpenCells(g);
+    function deadJunction(g){const lone=loneSet(g);let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+      if(g[y][x]!=='.'||!lone.has(x+','+y))continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
+      const ax=x+sn[0][0],ay=y+sn[0][1];const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
+      if(an.length>=3)n++;
+    }return n;}
+    // 完美2格死端：视觉2格通道（非孤空）尽头 S 挂在岔口 A（A 出口>=3），玩家拐得进去打头
+    function deadLen2(g){const lone=loneSet(g);let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
+      if(g[y][x]!=='.'||lone.has(x+','+y))continue;const sn=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');if(sn.length!==1)continue;
       const ax=x+sn[0][0],ay=y+sn[0][1];const an=DIRS.filter(([dx,dy])=>at(g,ax+dx,ay+dy)==='.');
       if(an.length>=3)n++;
     }return n;}
@@ -3749,13 +3757,14 @@ function mazeMeetsSpec(g, targets) {
 
       function genOnce(seed,relax,targetDead) {
       const rng=new MazeRng(((seed>>>0)||1)^0x5bf03635);
-      // 死端形态：老泡儿定策（2026-12-22）——只建 2 格通道死端 / 3 砖块死端，不建 1 格孤零零死端
-      // 60% 两砖通道（最完美）/ 40% 三砖块，从源头杜绝 1 格孤空死端，不用事后找补
-      const pickKind=()=>{const r=rng.next();return r<0.60?'corridor2':'block3';};
+      // —— 老泡儿定策：2格死端是主力，候选池优先挑 deadLen2 多的图 ——
+      // ① 只建 2 格通道死端 / 3 砖块死端，不建 1 格孤零零死端
+      // ② 候选池按「完美2格死端数」排序（dj=0 是孤空挂岔，必须清）
+      const pickKind=()=>{const r=rng.next();return r<0.75?'corridor2':'block3';};
       const dblTarget=0.10+((seed>>>0)%21)/100-0.015;
       const g=Array.from({length:ROWS},()=>Array(COLS).fill('.'));
       const corridor=makeCorridor(rng);
-      // ① 死端骨架（边路禁放砖）：按 60/35/10 权重抽形态，最多试 targetDead 个；落不进就留 1 个
+      // ① 死端骨架（边路禁放砖）：75% 两砖通道 / 25% 三砖块，从源头杜绝 1 格孤空死端
       let placedDead=0;
       const order=[];for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++)order.push([x,y]);
       for(let i=order.length-1;i>0;i--){const j=rng.int(i+1);const t=order[i];order[i]=order[j];order[j]=t;}
@@ -3884,7 +3893,7 @@ function mazeMeetsSpec(g, targets) {
       clearBig3();
       fixLoneOpen(g);
       fixDeadJunction(g);
-      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g)};
+      return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:doubleRatio(g),conn:openConnected(g),dead:deadEnds(g),mid:hasMiddleShape(g),neck:maxNarrowRun(g),run:maxCorridorRun(g),blob:blobOk(g),dj:deadJunction(g),d2:deadLen2(g)};
     }
 
       // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
@@ -3896,9 +3905,11 @@ function mazeMeetsSpec(g, targets) {
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 8 ? 0 : 1, targetDead);
         var ok = r.big3 === 0 && r.conn && r.dead >= 1 && r.dead <= targetDead && !r.mid && r.neck <= 3 && r.run <= 4 && r.blob && r.dbl <= dblTarget + 0.005;
         if (ok) {
-          if (!best_r || r.dj < best_r.dj || (r.dj === best_r.dj && r.dbl < best_r.dbl)) best_r = r;
-          if (r.dj === 0) break;
-        } else if (!fallback_r || r.dbl < fallback_r.dbl || (r.dbl === fallback_r.dbl && r.dj < fallback_r.dj)) fallback_r = r;
+          // 2格死端是主力：优先 d2 多的；dj=0 必须满足（孤空挂岔是病灶）
+          if (r.dj === 0 && (!best_r || best_r.dj !== 0 || r.d2 > best_r.d2 || (r.d2 === best_r.d2 && r.dbl < best_r.dbl))) best_r = r;
+          else if (r.dj > 0 && (!best_r || best_r.dj > 0) && (r.d2 > best_r.d2 || (r.d2 === best_r.d2 && r.dj < best_r.dj))) best_r = r;
+          if (r.dj === 0 && r.d2 >= 1) break;
+        } else if (!fallback_r || r.d2 > fallback_r.d2 || (r.d2 === fallback_r.d2 && (r.dj < fallback_r.dj || (r.dj === fallback_r.dj && r.dbl < fallback_r.dbl)))) fallback_r = r;
       }
       if (!best_r) best_r = fallback_r;
       var rows = best_r.g.map(function(r){return r.join('');});
