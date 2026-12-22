@@ -376,7 +376,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind !== 'player');
         ctx.restore();` + tail;
     if (!drawAnchor.test(js)) die('预警绘制分支锚点未找到');
     js = js.replace(drawAnchor, drawInject);
@@ -547,7 +547,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind !== 'player');
         ctx.restore();
         return;
     }
@@ -586,7 +586,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind === 'enemy'); // 当前皮肤的头（含吐弹嘴）
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 当前皮肤的头（含吐弹嘴）；NPC 的 kind 是 hunter/drifter/ambusher，不是 enemy
         } else {
             activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
@@ -614,7 +614,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
         js = js.replace(oldBody, newBody);
         // 尸体存 isEnemy：绘制头时决定画金角(玩家)还是粉鳍(敌人)
         const corpseOld = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n        });";
-        const corpseNew2 = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n            isEnemy: c.kind === 'enemy',\r\n        });";
+        const corpseNew2 = "            accent: c.accent || '#ffffff',\r\n            age: 0,\r\n            moveProgress: 0,\r\n            isEnemy: c.kind !== 'player',\r\n        });";
         if (js.indexOf(corpseOld) < 0) die('尸体 isEnemy：corpse.push 锚点未找到');
         js = js.replace(corpseOld, corpseNew2);
     }
@@ -638,10 +638,12 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     const ac = corpseColor(corpse.accent, corpse.age);
     const pts = [];
     const trail = corpse.trail || [];
+    // 尸体头按撞击瞬间的真实插值进度画：makeCorpse 回退后 moveProgress=0，头停在碰撞前一帧（旧头），不再往前突进。
+    const t = Math.min(1, Math.max(0, corpse.moveProgress || 0));
     for (let i = 0; i < n; i++) {
         const cur = trail[i] || cells[i];
         const prev = trail[i + 1] || cur;
-        pts.push({ x: (prev.x + (cur.x - prev.x) + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) + 0.5) * CELL });
+        pts.push({ x: (prev.x + (cur.x - prev.x) * t + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) * t + 0.5) * CELL });
     }
     const tailEnd = pts[n - 1];
     const tailPrev = pts[n - 2] || tailEnd;

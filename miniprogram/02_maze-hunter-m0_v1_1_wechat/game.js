@@ -5261,7 +5261,8 @@ class Game {
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
             age: 0,
-            isEnemy: c.kind === 'enemy',
+            moveProgress: 0,
+            isEnemy: c.kind !== 'player',
         });
     }
     /** 推进尸体动画：由主循环调用，游戏结算后也照常走完 2 秒。 */
@@ -5697,7 +5698,7 @@ function drawCreature(ctx, c, time, debug) {
         ctx.rotate(angle);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = 10;
-        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind === 'enemy');
+        drawHeadShape(ctx, CELL * 0.42, c.color, c.accent, blink, true, 0, c.kind !== 'player');
         ctx.restore();
         return;
     }
@@ -5736,7 +5737,7 @@ function drawCreature(ctx, c, time, debug) {
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind === 'enemy'); // 当前皮肤的头（含吐弹嘴）
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 当前皮肤的头（含吐弹嘴）；NPC 的 kind 是 hunter/drifter/ambusher，不是 enemy
         } else {
             activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
@@ -5780,10 +5781,12 @@ function drawCorpse(ctx, corpse) {
     const ac = corpseColor(corpse.accent, corpse.age);
     const pts = [];
     const trail = corpse.trail || [];
+    // 尸体头按撞击瞬间的真实插值进度画：makeCorpse 回退后 moveProgress=0，头停在碰撞前一帧（旧头），不再往前突进。
+    const t = Math.min(1, Math.max(0, corpse.moveProgress || 0));
     for (let i = 0; i < n; i++) {
         const cur = trail[i] || cells[i];
         const prev = trail[i + 1] || cur;
-        pts.push({ x: (prev.x + (cur.x - prev.x) + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) + 0.5) * CELL });
+        pts.push({ x: (prev.x + (cur.x - prev.x) * t + 0.5) * CELL, y: HUD_TOP + (prev.y + (cur.y - prev.y) * t + 0.5) * CELL });
     }
     const tailEnd = pts[n - 1];
     const tailPrev = pts[n - 2] || tailEnd;

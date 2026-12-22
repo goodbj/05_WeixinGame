@@ -464,7 +464,7 @@ ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无�
     assert(skinHead && skinHead[1].indexOf("ctx.ellipse(0, my, r * (0.10 + 0.10 * flash)") >= 0, '经典皮肤 head 应在 flash>0 时张 O 嘴');
     assert(skinHead && skinHead[1].indexOf('moveTo(-r * 0.15, my)') >= 0, '经典皮肤 head 应在 flash=0 时画小 ω 嘴');
     // 实走身段也调用 drawHeadShape（头节），且朝向修复用 +dir（不是 -dir 画反）
-    assert(/drawHeadShape\(ctx, size, c\.color, c\.accent, headAlpha, true, \(c\.shootFlash \|\| 0\) \/ 0\.18, c\.kind === 'enemy'\)/.test(src), '实走身段头节应复用带 flash/isEnemy 参数的真龙头');
+    assert(/drawHeadShape\(ctx, size, c\.color, c\.accent, headAlpha, true, \(c\.shootFlash \|\| 0\) \/ 0\.18, c\.kind !== 'player'\)/.test(src), '实走身段头节应复用带 flash/isEnemy 参数的真龙头（NPC 用 !== player 判敌）');
     assert(src.indexOf('x: p.x + c.dir.x * CELL') >= 0, '头部朝向应指向前进方向（+dir），复眼不再画反');
     // 动态确认：造一个预警敌人，spawnDir 应为可行方向，且 dir/desiredDir 与之一致
     const before = game.enemies.length;
@@ -488,6 +488,11 @@ ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', (
     const skinHead = src.match(/head\(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy\) \{([\s\S]*?)\n    \}/);
     assert(skinHead && /ctx\.arc\(0, 0, r, 0, Math\.PI \* 2\)/.test(skinHead[1]), '经典皮肤龙头应是正圆 arc 底');
     assert(skinHead && /#ffd75e/.test(skinHead[1]) && /#ff7a88/.test(skinHead[1]), '经典皮肤应含玩家金角(#ffd75e)与敌人粉鳍(#ff7a88)');
+    // ④ NPC 必须走恶龙（粉鳍）分支：NPC kind 是 hunter/drifter/ambusher，不是 'enemy'，
+    //    所以用 c.kind !== 'player' 判敌；尸体 isEnemy 同理。三处绘制都要这么判。
+    assert(src.indexOf("c.kind !== 'player')") >= 0, '绘制 isEnemy 应用 !== player 判敌（NPC 无 enemy kind）');
+    assert(src.indexOf("isEnemy: c.kind !== 'player'") >= 0, '尸体 isEnemy 应用 !== player 判敌');
+    assert(src.indexOf("c.kind === 'enemy'") < 0, '不应再用 === enemy 判敌（NPC 永远不满足，会画成玩家金角）');
 });
 
 ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→到期复活+防撞免疫', () => {
@@ -558,6 +563,27 @@ ok('撞头死回退：第二节身体不会弹到头前（丢掉碰撞格新头�
     assert(corpse.cells[1].x === 5 && corpse.cells[1].y === 3, '尸体第二节应为(5,3)，绝非碰撞格新头(5,5)');
     assert(corpse.trail[0].x === 5 && corpse.trail[0].y === 4, 'trail 头也应回退到旧头(5,4)');
     assert(corpse.trail[1].x === 5 && corpse.trail[1].y === 3, 'trail 第二节应=身体第二节(5,3)，渲染插值时头不会前探');
+    // 根因补刀：drawCorpse 旧写法 pts 插值写死 t=1（prev+(cur-prev)），尸体头永远画在碰撞格新头，
+    // 跟 cells 回退无关 → 又冒出来"往前突进"。修复：尸体存 moveProgress=0，绘制按它插值。
+    assert(corpse.moveProgress === 0, '尸体应存 moveProgress=0（撞击瞬间头回退到旧头）');
+    assert(src.indexOf('const t = Math.min(1, Math.max(0, corpse.moveProgress || 0));') >= 0, 'drawCorpse 应按尸体 moveProgress 插值，不再写死 t=1');
+    assert(src.indexOf('(prev.x + (cur.x - prev.x) + 0.5) * CELL') < 0, 'drawCorpse 不应残留无 t 的写死插值');
+});
+
+ok('NPC 恶龙头：kind 为 hunter/drifter/ambusher 时画粉鳍而非金角', () => {
+    // 老泡儿 2026-12-22 报：NPC 头不是恶龙样式。病根：判定写 c.kind==='enemy'，
+    // 但敌人 kind 是 hunter/drifter/ambusher → 恒 false → 全画成玩家金角。
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    game.beginSpawnWarning();
+    const e = game.enemies[game.enemies.length - 1];
+    assert(e && e.kind !== 'player' && e.kind !== 'enemy', 'NPC kind 应是 hunter/drifter/ambusher 之类的非 player 值，实为 ' + (e && e.kind));
+    // NPC 尸体 isEnemy 应为 true（用 !== player 判）
+    game.makeCorpse(e);
+    const corpse = game.corpses[game.corpses.length - 1];
+    assert(corpse.isEnemy === true, 'NPC 尸体 isEnemy 应为 true（用 !== player 判）');
+    const playerCorpse = (game.makeCorpse(game.player), game.corpses[game.corpses.length - 1]);
+    assert(playerCorpse.isEnemy === false, '玩家尸体 isEnemy 应为 false');
 });
 
 ok('头头虚拟碰撞点：迎面还差一格不判死，真靠上才判，并行擦身不判', () => {
