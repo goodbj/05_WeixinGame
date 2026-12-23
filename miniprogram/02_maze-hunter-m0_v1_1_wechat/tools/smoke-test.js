@@ -1204,6 +1204,15 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
         '开始页点战绩面板任意处只关面板，不误触开跑');
 });
 
+ok('首页上色龙头：内联 PNG 资源与 drawImage 绘制，未就绪走矢量兜底', () => {
+    assert(typeof sandbox.__mazeTest.getHomeDragonImage === 'function', '应导出龙头图片加载函数');
+    const b64 = sandbox.__mazeTest.HOME_DRAGON_B64;
+    assert(typeof b64 === 'string' && b64.length > 1000 && b64.startsWith('iVBORw0KGgo'),
+        '应内嵌合法 PNG base64（零外链）');
+    assert(src.includes('const img = getHomeDragonImage();') && src.includes('ctx.drawImage(img,'),
+        '首页徽章应绘制上色龙头图片');
+    assert(src.includes('if (img && img.width > 0)'), '应以 width>0 判断图片就绪，不依赖 img.complete');
+});
 ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一一对应', () => {
     const app = sandbox.__mazeHunter, T = sandbox.__mazeTest;
     assert(typeof T.drawHome === 'function' && typeof T.HOME_START === 'object',
