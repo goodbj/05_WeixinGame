@@ -855,17 +855,23 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
     // 动态：第 1 页点击操作动画应让真龙沿路径前进，到终点后循环重置
     app.helpPage = 0; app.helpOpen = true; app.tapHelpDemo = null;
     const startHead = { x: 6, y: 8 }; // HELP_DEMO_SEED 真 1-1 出生点
-    let prevT = 0, resets = 0, moved = false;
-    for (let i = 0; i < 600; i++) {
+    let prevT = 0, resets = 0, moved = false, reachedGoal = false;
+    for (let i = 0; i < 900; i++) {
         t.tapHelpStep(app, 1 / 60);
         const d = app.tapHelpDemo;
         if (d.t < prevT) resets++;
         prevT = d.t;
         const h = d.game.player.cells[0];
         if (h.x !== startHead.x || h.y !== startHead.y) moved = true;
+        if (h.x === d.tapGoal.x && h.y === d.tapGoal.y && d.arrivedAt) reachedGoal = true;
     }
     assert(moved, '第 1 页动画应让龙头沿路径实际移动');
-    assert(resets >= 2, '第 1 页动画走完应自动重置循环（10 秒至少 2 轮）');
+    assert(reachedGoal, '第 1 页龙头必须走到点击目标格才停住');
+    assert(resets >= 2, '第 1 页动画走完应自动重置循环（15 秒至少 2 轮）');
+    const demo = app.tapHelpDemo;
+    assert(demo.tapGoal.y < demo.from.y && demo.path.every(c => c.y <= demo.from.y),
+        '第 1 页点击位置与整条轨迹线都应在龙头上方，不被底部提示卡遮挡');
+    assert(demo.path.length - 1 === 7, '第 1 页点击位置应离龙头足够远（7 格）');
     app.helpOpen = false;
 });
 

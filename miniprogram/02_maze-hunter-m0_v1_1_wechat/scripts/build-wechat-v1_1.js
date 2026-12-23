@@ -3223,13 +3223,31 @@ function drawHelpButtons(ctx) {
     text(ctx, LANG === 'zh' ? '下一个 →' : 'NEXT →', hn.x, hn.y, 14, '#07202c', 'center', '800');
     ctx.restore();
 }
-/** 第 1 页「点击操作」专用演示局初始状态：真 1-1 迷宫 + 真龙 + 引导路径 + 时间线。 */
+/** 第 1 页「点击操作」专用演示局初始状态：真 1-1 迷宫 + 真龙 + 7 格导航路径 + 时间线。 */
 function tapHelpCreate() {
     const tpl = generateMaze(HELP_DEMO_SEED);
     const maze = new Maze(tpl);
     const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
-    const goal = { x: from.x - 2, y: from.y + 2 };
-    const path = navFindPath(maze, from, goal) || [from];
+    // 挑一条 7 格（上限）且多拐弯的路径：点击位置与整条轨迹都在龙头上方，远离底部提示卡，不被挡住
+    const candidates = [];
+    for (let y = 0; y < maze.rows; y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            const p = navFindPath(maze, from, { x, y });
+            if (!p || p.length - 1 !== NAV_MAX_STEPS) continue;
+            if (y >= from.y) continue; // 点击位置必须在龙头上方，不往下
+            if (p.some(c => c.y > from.y)) continue; // 整条轨迹不得下到龙头所在行以下
+            let turns = 0;
+            for (let i = 2; i < p.length; i++) {
+                const ax = p[i - 1].x - p[i - 2].x, ay = p[i - 1].y - p[i - 2].y;
+                const bx = p[i].x - p[i - 1].x, by = p[i].y - p[i - 1].y;
+                if (ax !== bx || ay !== by) turns++;
+            }
+            candidates.push({ goal: { x, y }, path: p, turns, dist: Math.hypot(x - from.x, y - from.y) });
+        }
+    }
+    candidates.sort((a, b) => (b.turns - a.turns) || (b.dist - a.dist));
+    const pick = candidates.length ? candidates[0] : { goal: { x: from.x - 2, y: from.y - 5 }, path: navFindPath(maze, from, { x: from.x - 2, y: from.y - 5 }) || [from] };
+    const goal = pick.goal, path = pick.path;
     const d = helpDemoCreate(0);
     d.page = 0;
     d.game.maze = maze;
@@ -3242,27 +3260,33 @@ function tapHelpCreate() {
     d.game.player.dir = { x: dir.x, y: dir.y };
     d.game.player.desiredDir = { x: dir.x, y: dir.y };
     d.game.player.moveProgress = 0;
-    // 动画节拍：0~0.6s 点按目标格（光圈放大）→ 0.6~3.4s 龙头沿路径走 → 3.4~4.8s 停顿 → 循环
-    d.t = 0; d.tapGoal = goal; d.path = path; d.from = from; d.tapPhase = 0;
+    // 动画节拍：0~0.65s 手图标移到目标格 → 0.9s 点下出现圆点 → 1.2s 出导航线并沿路走 → 走到目标后停 1.4s → 循环
+    d.t = 0; d.tapGoal = goal; d.path = path; d.from = from; d.tapPhase = 0; d.arrivedAt = 0;
     return d;
 }
-/** 每帧推进第 1 页「点击操作」演示：用真 advance() 按路径逐格转向，走到底后重置循环。 */
+/** 每帧推进第 1 页「点击操作」演示：手先点 → 出圆点/导航线 → 真 advance 逐格走到目标 → 停一下重置循环。 */
 function tapHelpStep(app, dt) {
     let d = app.tapHelpDemo;
     if (!d) { d = app.tapHelpDemo = tapHelpCreate(); }
     d.t += dt;
-    const cycle = 4.8;
+    const cycle = d.arrivedAt ? d.arrivedAt + 1.4 : 6.8; // 走到目标后停 1.4 秒再重播，绝不在半路掐断
     if (d.t >= cycle) {
         d = app.tapHelpDemo = tapHelpCreate();
         d.t = dt;
     }
     const g = d.game, p = g.player, H = p.cells[0];
-    const path = d.path;
-    const TAP_AT = 0.6, WALK_END = 3.4;
-    if (d.t >= TAP_AT && d.t < WALK_END) {
-        d.tapPhase = 1;
+    const path = d.path, goal = d.tapGoal;
+    const HAND_ARRIVE = 0.65, TAP_AT = 0.9, LINE_AT = 1.2, WALK_CAP = 6.2;
+    d.handArrive = HAND_ARRIVE; d.tapAt = TAP_AT; d.lineAt = LINE_AT;
+    const atGoal = H.x === goal.x && H.y === goal.y;
+    if (atGoal) {
+        p.moveProgress = 0; // 到点后把插值归零，龙头稳稳落在目标格心
+        d.arrivedAt = d.arrivedAt || d.t;
+        d.tapPhase = 3;
+    } else if (d.t >= LINE_AT && d.t < WALK_CAP) {
+        d.tapPhase = 2;
         // 逐格对齐路径：头在 path[i] 且下一步是 path[i+1]，就朝该方向走真 advance；
-        // 抵达终点格后停住，不回跳、不斜穿。
+        // 一直走到终点格才停，绝不中途按固定时间掐断。
         let idx = -1;
         for (let i = 0; i < path.length; i++) {
             if (H.x === path[i].x && H.y === path[i].y) idx = i;
@@ -3272,18 +3296,60 @@ function tapHelpStep(app, dt) {
             const dir = { x: next.x - H.x, y: next.y - H.y };
             if (dir.x && dir.y === 0 || dir.y && dir.x === 0) {
                 p.dir = dir; p.desiredDir = dir;
-                g.advance(p, dt, 2.1);
+                g.advance(p, dt, 2.6);
             }
         }
-    } else if (d.t >= WALK_END) {
-        d.tapPhase = 2;
+    } else if (d.t >= TAP_AT) {
+        d.tapPhase = 1;
     } else {
         d.tapPhase = 0;
     }
     d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
     return d;
 }
-/** 第 1 页：动画演示「点 7 格内道路格 → 青色细轨迹线 → 龙头自动沿路拐弯」。 */
+/** 画一只「食指点击」手势图标：指尖落在 (fx,fy)，其余手指收拢、带指节与指甲高光，零外链。 */
+function drawTapHandIcon(ctx, fx, fy, press) {
+    ctx.save();
+    ctx.translate(fx, fy + press * 2);
+    const s = 0.95 - press * 0.05;
+    ctx.scale(s, s);
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#ffe1c0'; ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // 伸直的食指（指尖在 0,0）+ 右侧收拢的三指 + 左侧拇指 + 掌心手腕，一整条轮廓
+    ctx.beginPath();
+    ctx.moveTo(-4.4, 5);
+    ctx.quadraticCurveTo(-4.4, -1.2, 0, -1.2);
+    ctx.quadraticCurveTo(4.4, -1.2, 4.4, 5);
+    ctx.lineTo(4.4, 12);
+    ctx.quadraticCurveTo(6.8, 10, 8.6, 13.2);
+    ctx.quadraticCurveTo(10.8, 11, 12.6, 14.4);
+    ctx.quadraticCurveTo(15.4, 13, 16.6, 17);
+    ctx.lineTo(16.6, 24.5);
+    ctx.quadraticCurveTo(16.6, 30, 10.5, 30);
+    ctx.lineTo(-4, 30);
+    ctx.quadraticCurveTo(-11.5, 30, -11.5, 23.5);
+    ctx.lineTo(-11.5, 19);
+    ctx.quadraticCurveTo(-11.5, 15, -7.5, 15);
+    ctx.quadraticCurveTo(-4.4, 15, -4.4, 19);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    clearShadow(ctx);
+    // 食指指甲高光 + 收拢手指的指节折线，让「食指点击」一眼可辨
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath();
+    ctx.moveTo(-2.4, 3.5); ctx.quadraticCurveTo(-2.4, 1, 0, 1);
+    ctx.quadraticCurveTo(2.4, 1, 2.4, 3.5); ctx.lineTo(2.4, 5.5); ctx.lineTo(-2.4, 5.5);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,60,45,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(4.4, 16); ctx.lineTo(9, 16.5);
+    ctx.moveTo(4.4, 20.5); ctx.lineTo(12.8, 21);
+    ctx.moveTo(-4.4, 22); ctx.lineTo(-9.5, 22.5);
+    ctx.stroke();
+    ctx.restore();
+}
+/** 第 1 页：动画演示「手图标点屏幕 → 出现圆点和导航线 → 龙头沿路走到点击处」。 */
 function drawTapSteerHelp(ctx, app) {
     const W = VIEW_W;
     const d = tapHelpStep(app, 0); // drawHelpPage 在步进后调用，这里只保底不推进时间
@@ -3298,39 +3364,61 @@ function drawTapSteerHelp(ctx, app) {
     halo.addColorStop(1, 'rgba(49,226,200,0)');
     ctx.fillStyle = halo;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2); ctx.fill();
-    // 青色细引导线：从龙头插值位置沿剩余路径连到点击原点（与真机 0.8px / 70% 口径一致）
-    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
-    const t = Math.min(1, Math.max(0, p.moveProgress || 0));
-    const prev = (p.trail && p.trail[1]) || H;
-    const hx = (prev.x + (H.x - prev.x) * t + 0.5) * CELL;
-    const hy = HUD_TOP + (prev.y + (H.y - prev.y) * t + 0.5) * CELL;
     const target = d.tapGoal;
     const tx = (target.x + 0.5) * CELL, ty = HUD_TOP + (target.y + 0.5) * CELL;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(120,255,232,0.7)';
-    ctx.lineWidth = 0.8;
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    for (let i = 1; i < d.path.length; i++) {
-        ctx.lineTo((d.path[i].x + 0.5) * CELL, HUD_TOP + (d.path[i].y + 0.5) * CELL);
+    // ① 手图标：从目标格右下方斜移到目标格，0.9s 点下（有短促下压），点完淡出退场
+    if (d.tapPhase <= 1) {
+        const u = Math.min(1, d.t / d.handArrive);
+        const ease = 1 - (1 - u) * (1 - u);
+        const sx = tx + 54, sy = ty + 54;
+        const hx = sx + (tx - sx) * ease, hy = sy + (ty - sy) * ease;
+        const press = d.tapPhase === 1 ? Math.min(1, (d.t - d.tapAt) / 0.18) : 0;
+        ctx.save();
+        ctx.globalAlpha = d.tapPhase === 1 ? Math.max(0, 1 - (d.t - d.tapAt) / 0.45) : 1;
+        drawTapHandIcon(ctx, hx, hy, press);
+        ctx.restore();
+        // 指尖点下瞬间的扩散圈（伴随圆点出现）
+        if (d.tapPhase === 1) {
+            const q = Math.min(1, (d.t - d.tapAt) / 0.3);
+            ctx.strokeStyle = 'rgba(120,255,232,' + (0.85 * (1 - q)).toFixed(3) + ')';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.25 + q * 0.9), 0, Math.PI * 2); ctx.stroke();
+        }
     }
-    ctx.stroke();
-    // 点击原点脉冲光圈 + 手指点按扩散圈（点下瞬间放大一圈，随后回到呼吸）
-    ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(49,226,200,0.16)';
-    ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
-    if (d.tapPhase === 0) {
-        const p0 = Math.min(1, d.t / 0.6);
-        ctx.strokeStyle = 'rgba(120,255,232,' + (0.8 * (1 - p0)).toFixed(3) + ')';
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.3 + p0 * 0.9), 0, Math.PI * 2); ctx.stroke();
+    // ② 点下之后才出现圆点 + 青色细导航线（与真机 0.8px / 70% 口径一致）
+    if (d.tapPhase >= 1) {
+        const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
+        ctx.save();
+        if (d.tapPhase >= 2 && H.x !== target.x || d.tapPhase >= 2 && H.y !== target.y) {
+            // 轨迹线只画「当前龙头 → 剩余路径」，绝不画龙头身后的初始位置线
+            const t = Math.min(1, Math.max(0, p.moveProgress || 0));
+            const prev = (p.trail && p.trail[1]) || H;
+            const hx = (prev.x + (H.x - prev.x) * t + 0.5) * CELL;
+            const hy = HUD_TOP + (prev.y + (H.y - prev.y) * t + 0.5) * CELL;
+            let idx = -1;
+            for (let i = 0; i < d.path.length; i++) {
+                if (H.x === d.path[i].x && H.y === d.path[i].y) idx = i;
+            }
+            ctx.strokeStyle = 'rgba(120,255,232,0.7)';
+            ctx.lineWidth = 0.8;
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(hx, hy);
+            for (let i = idx >= 0 ? idx + 1 : 1; i < d.path.length; i++) {
+                ctx.lineTo((d.path[i].x + 0.5) * CELL, HUD_TOP + (d.path[i].y + 0.5) * CELL);
+            }
+            ctx.stroke();
+        }
+        // 目标格圆点 + 脉冲光圈
+        ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(49,226,200,0.16)';
+        ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
+        ctx.fillStyle = 'rgba(120,255,232,0.9)';
+        ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
     }
-    ctx.fillStyle = 'rgba(120,255,232,0.9)';
-    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
     // 真龙（含真插值轨迹绘制）沿路径前进、逐格自动拐弯
     drawCreature(ctx, p, app.helpAnim || 0, false);
     clearShadow(ctx);
