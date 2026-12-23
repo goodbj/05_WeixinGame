@@ -1,6 +1,6 @@
-/**
- * 迷阵猎手 V1.1 网页版 → 微信小游戏 转换脚本
- * 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽 <script>，
+﻿/**
+ * 蛟龙大战 V1.1 网页版 → 微信小游戏 转换脚本
+ * 从 02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html 抽 <script>，
  * 修掉微信端 DOM/音频/触摸坐标/画布铺满坑，输出单文件 game.js。
  * 真源只读；本脚本与产物都落 02_maze-hunter-m0_v1_1_wechat/。
  */
@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const WEB_HTML = path.resolve(__dirname, '..', '..', '02_maze-hunter-m0_web', '迷阵猎手-网页版V1.1.html');
+const WEB_HTML = path.resolve(__dirname, '..', '..', '02_maze-hunter-m0_web', '蛟龙大战-网页版V1.1.html');
 const OUT_JS = path.join(__dirname, '..', 'game.js');
 
 let html = fs.readFileSync(WEB_HTML, 'utf8');
@@ -1277,7 +1277,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     roundedRect(ctx, 8.5, 5.5, 51, 19, 9); ctx.stroke(); ctx.restore();
     uiFlag(ctx, 17, 15, UIK.gold);
     uiGlow(ctx, t('level', app.round, app.level), 27, 15, 12, UIK.gold, 'rgba(255,213,77,0.45)', 'left', '800');
-    // 上行正中：标题（中文“迷阵猎手”/英文“Maze Hunter”，字号按英文自动收一档防溢出）
+    // 上行正中：标题（中文“蛟龙大战”/英文“Dragon Duel”，字号按英文自动收一档防溢出）
     const st = t('shortTitle');
     uiGlow(ctx, st, 156, 15, st.length > 6 ? 16 : 19, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
@@ -2526,9 +2526,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     if (!js.includes(ovAnchor)) die('胜利音乐：onVictory 锚点未找到');
     js = js.replace(ovAnchor, "        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播");
 
-    // 4c6. NPC 边道绕圈降频（老泡儿 2026-12-23 第③条新设定，先体验、不满意再回滚）：
-    //      给每条 NPC 加最近走过格短记忆，游走选向时对刚走过的方向降权，
-    //      且到路口才决策（不每帧 0.36 次原地乱拧），追踪模式完全不受影响。
+    // 4c6. NPC 边道绕圈降频（老泡儿实测后二次收紧）：
+    //      四周通路（x<=2 / x>=COLS-3 / y<=2 / y>=ROWS-3）只准沿环行进，
+    //      靠近内侧的第一道闸口才按概率切进内圈；游走选向强降权最近走过格，
+    //      且只有真路口低频重选，追踪模式完全不受影响。
     {
         const wanderAnchor = `        } else {\r
             e.desiredDir = this.rng.pick(options);\r
@@ -2537,14 +2538,53 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const wanderLf = wanderAnchor.replace(/\r\n/g, '\n');
         if (!js.includes(wanderAnchor) && !js.includes(wanderLf)) die('NPC 游走选向锚点未找到');
         const wanderNew = `        } else {
-            // 短记忆：刚走过/待过的格子降权，但仍保留小概率回头，避免把 NPC 逼死在死端。
+            // 短记忆：刚走过/待过的格子大幅降权，但仍留小概率回头，避免把 NPC 逼死在死端。
             if (!e.recentCells) e.recentCells = [];
             const recent = e.recentCells;
             const weights = options.map((d) => {
                 const k = keyOf(h.x + d.x, h.y + d.y);
                 const rank = recent.indexOf(k);
-                return rank < 0 ? 1.0 : 0.12 + 0.08 * (rank / Math.max(1, recent.length));
+                return rank < 0 ? 1.0 : 0.03 + 0.04 * (rank / Math.max(1, recent.length));
             });
+            // 四周通路降频（老泡儿实测二次收紧）：在边道里贴边走降权，够得着内圈就优先往里钻；
+            // 内圈也少往边道回流，转圈变成偶发而非常态。
+            const onRing = (x, y) => x <= 2 || x >= this.maze.cols - 3 || y <= 2 || y >= this.maze.rows - 3;
+            const hereOnRing = onRing(h.x, h.y);
+            // 边道滞留逃逸锁：贴边逛超过阈值就强制往内圈钻，直到真正跨进内圈才解锁。
+            // 概率闸门是每次决策独立掷骰子，没法保证「不赖着不走」；滞留时间驱动才有上界。
+            // 连最近的向内岔口都还隔着几格时，用「离内圈还有几步」给方向加权，主动奔入口去，不再沿环傻绕。
+            const escapingRing = !chasing && !tailMode && (e.ringStay || 0) > 2.5 * TUNING.timeScale;
+            const distToInner = (x, y) => {
+                if (!onRing(x, y)) return 0;
+                for (const d of DIRECTIONS) {
+                    const ax = x + d.x, ay = y + d.y;
+                    if (this.maze.canStep(x, y, d.x, d.y) && !onRing(ax, ay)) return 1;
+                }
+                let best = 9;
+                for (const d of DIRECTIONS) {
+                    if (!this.maze.canStep(x, y, d.x, d.y)) continue;
+                    const ax = x + d.x, ay = y + d.y;
+                    for (const d2 of DIRECTIONS) {
+                        if (this.maze.canStep(ax, ay, d2.x, d2.y) && !onRing(ax + d2.x, ay + d2.y))
+                            best = Math.min(best, 2);
+                    }
+                }
+                return best;
+            };
+            for (let i = 0; i < options.length; i++) {
+                const nx = h.x + options[i].x, ny = h.y + options[i].y;
+                const targetOnRing = onRing(nx, ny);
+                if (hereOnRing) {
+                    if (targetOnRing) {
+                        weights[i] *= escapingRing ? 0.04 : TUNING.ringStayWeight;
+                        if (escapingRing) weights[i] *= Math.max(0.15, 1 / (distToInner(nx, ny) - 1));
+                    } else if (escapingRing || this.rng.next() < TUNING.ringInnerExitChance) {
+                        weights[i] *= escapingRing ? 8 : 4;
+                    }
+                } else if (targetOnRing) {
+                    weights[i] *= 0.22; // 内圈少往边道回流
+                }
+            }
             let total = 0;
             for (const w of weights) total += w;
             let roll = this.rng.next() * total, chosen = options[options.length - 1];
@@ -2564,12 +2604,12 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const aiLf = aiAnchor.replace(/\r\n/g, '\n');
         if (!js.includes(aiAnchor) && !js.includes(aiLf)) die('NPC AI 头部锚点未找到');
         const aiNew = `        const head = e.cells[0];
-        // 最近走过格短记忆（防边道频繁绕圈）：进新格才记，最多留 12 格
+        // 最近走过格短记忆（防边道频繁绕圈）：进新格才记，最多留 16 格
         if (!e.recentCells) e.recentCells = [];
         const hk = keyOf(head.x, head.y);
         if (e.recentCells[e.recentCells.length - 1] !== hk) {
             e.recentCells.push(hk);
-            if (e.recentCells.length > 12) e.recentCells.shift();
+            if (e.recentCells.length > 16) e.recentCells.shift();
         }
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。`;
         js = js.replace(aiAnchor, aiNew).replace(aiLf, aiNew.replace(/\r\n/g, '\n'));
@@ -2577,12 +2617,29 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const rerollAnchor = '        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6 / TUNING.timeScale)\r\n            this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);';
         const rerollLf = rerollAnchor.replace(/\r\n/g, '\n');
         if (!js.includes(rerollAnchor) && !js.includes(rerollLf)) die('NPC 随机换向锚点未找到');
-        const rerollNew = `        const reroll = chase > 0 || tailChaser
+        const rerollNew = `        // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
+        // 光靠每次决策独立掷骰子压不住连续绕圈，用时间上界保证偶发而非常态。
+        const onRingNow = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
+        e.ringStay = (onRingNow && chase <= 0 && !tailChaser) ? (e.ringStay || 0) + dt : 0;
+        // 期望方向才是 advance 实际要走的；顶墙重选只看 e.dir 会每帧覆盖新方向，
+        // 造成边道拐角上下横跳（老泡儿实测「转圈太频繁」真凶），改判 desiredDir。
+        const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
-            : (openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale); // 游走只在真路口低频重选，非每帧乱拧
-        if (!this.canContinue(e) || stuck || reroll)
+            : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
+        if (!this.canDesire(e) || stuck || reroll)
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);`;
         js = js.replace(rerollAnchor, rerollNew).replace(rerollLf, rerollNew.replace(/\r\n/g, '\n'));
+
+        // 边道内切闸门概率（放 TUNING 便于自测/调参）
+        const tuningAnchor = '    killsToWin: 10,          // 每关击杀 10 个 NPC 才算赢';
+        if (!js.includes(tuningAnchor)) die('NPC 边道闸门：TUNING 锚点未找到');
+        js = js.replace(tuningAnchor, tuningAnchor + '\n    ringInnerExitChance: 0.45, // 四周通路游走时，每次决策向内侧切出的额外加权概率（老泡儿实测降频）\n' +
+            '    ringStayWeight: 0.12,    // 四周通路内继续贴边走的权重倍率，越小越不绕圈');
+
+        // 期望方向可行性判定：与 advance 实际走的 direction 一致，避免顶墙每帧重选。
+        const ccAnchor = '    canContinue(e) {';
+        if (!js.includes(ccAnchor)) die('NPC 期望方向判定：canContinue 锚点未找到');
+        js = js.replace(ccAnchor, '    canDesire(e) {\r\n        const h = e.cells[0];\r\n        const d = e.desiredDir;\r\n        return this.maze.canStep(h.x, h.y, d.x, d.y);\r\n    }\r\n    canContinue(e) {');
     }
 
     // 4c6b. NPC 狂暴机制（老泡儿 2026-12-23 第⑤条）：
@@ -3311,8 +3368,8 @@ function drawRecordsPanel(ctx, app) {
 // ============================================================
 js = js.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
 const header = `/**
- * 迷阵猎手 V1.1 · 微信小游戏单文件入口
- * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html 抽出并转换。
+ * 蛟龙大战 V1.1 · 微信小游戏单文件入口
+ * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html 抽出并转换。
  * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（画布铺满+等比居中、触摸逆变换、存储、音频降级）。
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */

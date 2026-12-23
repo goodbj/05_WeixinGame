@@ -904,10 +904,10 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
     // ② NPC 短记忆 + 仅真路口低频换向，边道不再频繁绕圈
     assert(src.indexOf('if (!e.recentCells) e.recentCells = [];') >= 0 && src.indexOf('e.recentCells.push(hk);') >= 0,
         'NPC 应记录最近走过格');
-    assert(src.indexOf('return rank < 0 ? 1.0 : 0.12 + 0.08 * (rank / Math.max(1, recent.length));') >= 0,
-        '游走选向应对刚走过的格降权');
-    assert(src.indexOf('openDirs.length >= 3 && this.rng.next() < dt * 0.10 / TUNING.timeScale') >= 0,
-        '游走只在真路口低频重选，不再每帧 0.36 次乱拧');
+    assert(src.indexOf('return rank < 0 ? 1.0 : 0.03 + 0.04 * (rank / Math.max(1, recent.length));') >= 0,
+        '游走选向应对刚走过的格大幅降权');
+    assert(src.indexOf('openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale') >= 0,
+        '游走只在真路口极低频重选，不再每帧 0.36 次乱拧');
     // ③ 正常 97% 的 V5 图仍硬禁 3x3 全空块（彩蛋图单独由 buildOpenMaze 返回，不走 V5）
     let big3 = 0, egg = 0;
     for (let i = 0; i < 120; i++) {
@@ -1051,6 +1051,73 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
     wxStub._store[t.RECORDS_KEY] = '';
 });
 
+ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实测转向次数大幅下降', () => {
+    const T = sandbox.__mazeTest;
+    assert(typeof T.TUNING.ringInnerExitChance === 'number' && T.TUNING.ringInnerExitChance > 0,
+        '边道内切闸门概率应存在且大于 0');
+    assert(src.includes('if (!this.canDesire(e) || stuck || reroll)') && src.includes('const escapingRing ='),
+        '应有期望方向判定与边道滞留逃逸锁');
+    // 同种子、全 NPC 真实 update 跑 8 张图，对比「新逻辑」与「旧逻辑（顶墙每帧重选）」的转向次数
+    function measure(source) {
+        const store = {};
+        const ctx = new Proxy({}, {
+            get(t, k) {
+                if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+                if (k === 'measureText') return () => ({ width: 10 });
+                return () => {};
+            },
+            set() { return true; },
+        });
+        const wxLocal = {
+            createCanvas: () => ({ width: 0, height: 0, getContext: () => ctx }),
+            getWindowInfo: () => ({ windowWidth: 375, windowHeight: 812, pixelRatio: 2 }),
+            getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, language: 'zh_CN' }),
+            getStorageSync: k => store[k] || '', setStorageSync: (k, v) => { store[k] = v; },
+            onTouchStart() {}, onTouchMove() {}, onTouchEnd() {}, onTouchCancel() {},
+            onShow() {}, onHide() {}, createInnerAudioContext: () => ({ stop() {}, play() {}, onError() {} }),
+        };
+        const sb = { wx: wxLocal, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+            Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+            setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
+            performance: { now: () => Date.now() }, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
+            AudioContext: undefined, globalThis: null };
+        sb.globalThis = sb;
+        vm.createContext(sb);
+        vm.runInContext(source, sb, { filename: 'ring-measure' });
+        const t = sb.__mazeTest;
+        t.TUNING.chaseChance = 0;
+        t.TUNING.enemyFireMin = 99999; t.TUNING.enemyFireMax = 99999;
+        let turns = 0, picks = 0;
+        for (let s = 0; s < 8; s++) {
+            const seed = 20261223 + s * 7919;
+            const g = t.createGame(t.generateMaze(seed), seed, {});
+            // 只还原「顶墙每帧重选」旧缺陷作对照，其余逻辑保持当前版本，确保变量唯一
+            const orig = g.pickAiDirection.bind(g);
+            g.pickAiDirection = function (c, i, ch, tm) {
+                picks++;
+                const before = c.desiredDir;
+                const r = orig(c, i, ch, tm);
+                if (before && c.desiredDir && (before.x !== c.desiredDir.x || before.y !== c.desiredDir.y)) turns++;
+                return r;
+            };
+            for (let k = 0; k < g.enemies.length; k++) {
+                const e = g.enemies[k];
+                e.warning = 0; e.invincible = 99999;
+                g.aiStalls[k] = { key: '', time: 0 }; g.chaseTimers[k] = 0;
+            }
+            for (let i = 0; i < 1800; i++) g.update(1 / 60);
+        }
+        return { turns, picks };
+    }
+    const cur = measure(src);
+    // 旧版对照：把 canDesire 判定改回 canContinue（顶墙每帧重选）
+    const oldSrc = src.replace('if (!this.canDesire(e) || stuck || reroll)', 'if (!this.canContinue(e) || stuck || reroll)');
+    assert(oldSrc !== src, '旧版基线应确实还原顶墙每帧重选');
+    const old = measure(oldSrc);
+    console.log('DBG ring turns new', cur.turns, 'old', old.turns);
+    assert(cur.turns < old.turns * 0.35,
+        '新逻辑转向次数应显著低于旧逻辑，实为新 ' + cur.turns + ' / 旧 ' + old.turns);
+});
 ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击杀递减、顶栏不挤占', () => {
     assert(src.includes('const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));'),
         '底栏应有剩余敌龙计数计算');
