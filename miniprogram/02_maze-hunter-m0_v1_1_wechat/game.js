@@ -3201,6 +3201,14 @@ const TUNING = {
     killsToWin: 10,          // 每关击杀 10 个 NPC 才算赢
     ringInnerExitChance: 0.45, // 四周通路游走时，每次决策向内侧切出的额外加权概率（老泡儿实测降频）
     ringStayWeight: 0.12,    // 四周通路内继续贴边走的权重倍率，越小越不绕圈
+    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
+    rageWarnSeconds: 3,
+    // 第2条：最后一只 NPC 超时自尽：倒计时范围（秒），超时寻路死端消失
+    lastNpcTimeoutMin: 60,
+    lastNpcTimeoutMax: 120,
+    // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
+    beaconRollInterval: 6,
+    beaconMax: 10,
     maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
@@ -4444,6 +4452,11 @@ class Game {
         this.phase = 'playing';
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
+        this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）
+        this.lastNpcTimer = 0; // 第2条：最后一只 NPC 超时自尽倒计时（秒）
+        this.lastNpcTimeout = 0; // 第2条：本次随机超时阈值（60~120 秒）
+        this.beacon = null; // 第3条：定位点 {x,y}，null 表示场上无定位点
+        this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
@@ -4745,6 +4758,8 @@ class Game {
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
+        this.updateLastNpcSelfDestruct(dt);
+        this.updateBeacon(dt);
         this.updateEnemyFire(dt);
         this.updateBullets(dt);
         this.updateFruits(dt);
@@ -4808,7 +4823,20 @@ class Game {
         this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1));
     }
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
+    /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     retireEnemy(e, cause) {
+        if (!e || !e.alive) return;
+        if (cause === 'deadend' && e.selfDestructArrived) {
+            this.explodeCreature(e);
+            e.alive = false;
+            e.cells = [];
+            this.syncTrail(e);
+            this.phase = 'dead';
+            this.cause = 'deadend';
+            if (this.events && this.events.onDefeat) this.events.onDefeat(e, this.player);
+            return;
+        }
+
         if (!e || !e.alive) return;
         this.explodeCreature(e);
         e.alive = false;
@@ -4868,20 +4896,162 @@ class Game {
         let last = null, aliveCount = 0;
         for (const e of this.enemies) {
             if (e.rageTimer > 0) e.rageTimer = Math.max(0, e.rageTimer - dt);
-            if (e.alive && e.warning === 0) { aliveCount++; last = e; }
+            // 第1条：暴走前红圈预警倒计时，3 秒后才真正暴走；预警期不计入 rageTimer，NPC 保持正常速度。
+            if (e.rageWarnTimer > 0) {
+                if (e.rageWarnTimer <= dt) {
+                    e.rageWarnTimer = 0;
+                    e.rageTimer = 10 + this.rng.next() * 10; // 预警结束，真正进入狂暴 10~20 秒
+                    if (this.events && this.events.onRage) this.events.onRage(e);
+                } else {
+                    e.rageWarnTimer -= dt;
+                }
+            }
+            if (e.alive && e.warning === 0 && (e.rageTimer || 0) === 0 && (e.rageWarnTimer || 0) === 0) { aliveCount++; last = e; }
         }
-        if (aliveCount !== 1 || !last || last.rageTimer > 0) {
-            this.rageCheckTimer = 10; // 狂暴中或不止 1 只时重置 10 秒检定倒计时
+        if (aliveCount !== 1 || !last) {
+            this.rageCheckTimer = 10; // 预警中、狂暴中或不止 1 只时重置 10 秒检定倒计时
             return;
         }
         this.rageCheckTimer -= dt;
         if (this.rageCheckTimer <= 0) {
             if (this.rng.next() < 0.30) {
-                last.rageTimer = 10 + this.rng.next() * 10; // 狂暴持续 10~20 秒随机，不对外透露时长
-                if (this.events && this.events.onRage) this.events.onRage(last);
-                this.rageCheckTimer = 10; // 激活后先隔 10 秒再检下一次（届时若仍在狂暴则继续顺延）
+                last.rageWarnTimer = TUNING.rageWarnSeconds; // 第1条：先闪 3 秒红圈预警，不要字幕
+                this.rageCheckTimer = 10;
             } else {
                 this.rageCheckTimer = 10; // 未中标：每 10 秒再掷一次 30%
+            }
+        }
+    }
+    /** 第2条：最后一只 NPC 超时自尽。只剩一只存活 NPC 时启动随机 60~120 秒倒计时，
+     *  超时未死则寻路到最近死端，到达即消失（不自爆动画、不计击杀、不补位）。
+     */
+    updateLastNpcSelfDestruct(dt) {
+        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0);
+        if (alive.length !== 1) {
+            this.lastNpcTimer = 0;
+            this.lastNpcTimeout = 0;
+            const e = alive[0];
+            if (e) e.selfDestructTarget = null;
+            return;
+        }
+        const e = alive[0];
+        if (!this.lastNpcTimer) {
+            this.lastNpcTimeout = TUNING.lastNpcTimeoutMin + this.rng.next() * (TUNING.lastNpcTimeoutMax - TUNING.lastNpcTimeoutMin);
+            this.lastNpcTimer = this.lastNpcTimeout;
+            e.selfDestructTarget = null;
+        }
+        this.lastNpcTimer = Math.max(0, this.lastNpcTimer - dt);
+        if (this.lastNpcTimer <= 0) {
+            if (!e.selfDestructTarget) {
+                const deadEnd = this.findNearestDeadEnd(e.cells[0]);
+                if (deadEnd) {
+                    e.selfDestructTarget = deadEnd;
+                    e.selfDestructPath = this.navFindPathUnlimited(e.cells[0], deadEnd);
+                }
+            }
+            if (e.selfDestructTarget && e.selfDestructPath && e.selfDestructPath.length > 0) {
+                this.stepAlongPath(e, e.selfDestructPath);
+                const head = e.cells[0];
+                const t = e.selfDestructTarget;
+                if (head.x === t.x && head.y === t.y) {
+                    // 到达死端：停在原地等玩家爆头，不自爆、不计分、不补位；
+                    // 若玩家不来，死端自爆机制（10秒）到期后本关结束。
+                    e.selfDestructArrived = true;
+                    e.selfDestructTarget = null;
+                    e.selfDestructPath = null;
+                    this.lastNpcTimer = 0;
+                    this.lastNpcTimeout = 0;
+                }
+            }
+        }
+    }
+    /** 无步数上限的 BFS 最短路，返回从 from 到 goal 的格数组（含终点）。 */
+    navFindPathUnlimited(from, goal) {
+        const key = (x, y) => x + ',' + y;
+        const q = [[from.x, from.y]];
+        const prev = new Map();
+        prev.set(key(from.x, from.y), null);
+        let head = 0;
+        while (head < q.length) {
+            const [x, y] = q[head++];
+            if (x === goal.x && y === goal.y) {
+                const path = [];
+                let cur = key(x, y);
+                while (cur) {
+                    const [cx, cy] = cur.split(',').map(Number);
+                    path.push({ x: cx, y: cy });
+                    cur = prev.get(cur);
+                }
+                path.reverse();
+                return path;
+            }
+            for (const dir of DIRECTIONS) {
+                const nx = x + dir.x, ny = y + dir.y, k = key(nx, ny);
+                if (!this.maze.isWall(nx, ny) && !prev.has(k)) {
+                    prev.set(k, key(x, y));
+                    q.push([nx, ny]);
+                }
+            }
+        }
+        return null;
+    }
+    /** 找最近死端（可走方向 ≤1 的开放格），返回 {x,y} 或 null。 */
+    findNearestDeadEnd(from) {
+        const key = (x, y) => x + ',' + y;
+        const q = [[from.x, from.y, 0]];
+        const seen = new Set([key(from.x, from.y)]);
+        let head = 0;
+        while (head < q.length) {
+            const [x, y, d] = q[head++];
+            let exits = 0;
+            for (const dir of DIRECTIONS) {
+                if (this.maze.canStep(x, y, dir.x, dir.y)) exits++;
+            }
+            if ((d > 0 || exits <= 1) && !(x === from.x && y === from.y && exits > 1)) {
+                if (exits <= 1) return { x, y };
+            }
+            for (const dir of DIRECTIONS) {
+                const nx = x + dir.x, ny = y + dir.y, k = key(nx, ny);
+                if (!this.maze.isWall(nx, ny) && !seen.has(k)) {
+                    seen.add(k);
+                    q.push([nx, ny, d + 1]);
+                }
+            }
+        }
+        return null;
+    }
+    /** 沿路径走一步：把 NPC 的 desiredDir 设为下一格方向。 */
+    stepAlongPath(e, path) {
+        if (!path || path.length < 2) return;
+        const head = e.cells[0];
+        const next = path[1]; // path[0] 是当前格
+        e.desiredDir = { x: next.x - head.x, y: next.y - head.y };
+    }
+    /** 寻路一步：从 from 出发朝 goal 的下一步方向；不可达返回 null。 */
+    navStepTowards(from, goal) {
+        const path = this.navFindPathUnlimited(from, goal);
+        if (!path || path.length < 2) return null;
+        return { x: path[1].x - from.x, y: path[1].y - from.y };
+    }
+    /** 第3条：定位点机制。滚动判定（每 beaconRollInterval 秒掷 0~beaconMax，掷0则在玩家头格立 beacon）；
+     *  beacon 存在时，场上所有 NPC（去死端途中者除外）强制奔 beacon；任意 NPC 到达 beacon 格则 beacon 清除，NPC 恢复自由 AI。
+     */
+    updateBeacon(dt) {
+        this.beaconRollTimer = Math.max(0, (this.beaconRollTimer || 0) - dt);
+        if (this.beaconRollTimer <= 0) {
+            this.beaconRollTimer = TUNING.beaconRollInterval;
+            if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
+                const ph = this.player.cells[0];
+                this.beacon = { x: ph.x, y: ph.y };
+            }
+        }
+        if (this.beacon) {
+            // 检查任意 NPC 是否到达 beacon 格
+            for (const e of this.enemies) {
+                if (e.alive && e.cells.length && e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
+                    this.beacon = null;
+                    break;
+                }
             }
         }
     }
@@ -4947,7 +5117,15 @@ class Game {
         const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        if (!this.canDesire(e) || stuck || reroll)
+        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget 除外，不掉头）。
+        const toBeacon = this.beacon && !e.selfDestructTarget;
+        if (toBeacon) {
+            const step = this.navStepTowards(head, this.beacon);
+            if (step) e.desiredDir = step;
+            else this.beacon = null; // 不可达则撤销定位点
+        }
+        // 去死端途中者按自毁路径走，不走普通 AI 选向（避免被 pickAiDirection 覆盖掉自毁方向）。
+        if ((!toBeacon && !e.selfDestructTarget) && (!this.canDesire(e) || stuck || reroll))
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);
         this.updateCreature(e, dt);
     }
@@ -5997,7 +6175,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {
     if (!c.alive || c.cells.length === 0) return;
-    if (c.rageTimer > 0) {
+    if (c.rageTimer > 0 || c.rageWarnTimer > 0) {
         const h = c.cells[0];
         const pulse = 0.5 + 0.5 * Math.sin(time * 18);
         ctx.save();

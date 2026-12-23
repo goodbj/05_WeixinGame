@@ -992,12 +992,15 @@ ok('NPC 开火随机化：间隔抖动打乱固定节奏，总频率不变', () 
     assert(src.indexOf('Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale)') >= 0, '追尾目标频率设定不动');
 });
 
-ok('NPC狂暴机制：最后1只每10秒30%概率、持续10~20秒随机，横幅不报时长，只提速行走不提速子弹', () => {
+ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（不要字幕）、再进入10~20秒随机狂暴，只提速行走不提速子弹', () => {
     const t = sandbox.__mazeTest;
     assert(src.indexOf('this.rageCheckTimer = 10;') >= 0, '应有 10 秒狂暴检定倒计时');
     assert(src.indexOf('this.rageCheckTimer -= dt;') >= 0 && src.indexOf('if (this.rng.next() < 0.30)') >= 0,
         '每 10 秒应按 30% 概率检定');
-    assert(src.indexOf('last.rageTimer = 10 + this.rng.next() * 10;') >= 0, '狂暴应持续 10~20 秒随机');
+    assert(src.indexOf('TUNING.rageWarnSeconds') >= 0, '应有暴走前红圈预警秒数常量');
+    assert(src.indexOf('rageWarnTimer') >= 0, '应有暴走前预警倒计时字段');
+    assert(src.indexOf('last.rageWarnTimer = TUNING.rageWarnSeconds') >= 0, '中标后应先闪 3 秒红圈预警');
+    assert(src.indexOf('e.rageTimer = 10 + this.rng.next() * 10') >= 0, '预警结束后狂暴应持续 10~20 秒随机');
     assert(src.indexOf('speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1)') >= 0,
         '狂暴只把行走速度 ×5，子弹逻辑不动');
     assert(src.indexOf("this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走'") >= 0, 'AI 状态应标注狂暴暴走');
@@ -1005,8 +1008,8 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、持续10~20秒随机，横�
     assert(src.indexOf("rageOn: '⚠ {0} ENRAGED!',") >= 0, '英文横幅也不应报秒数');
     assert(src.indexOf('秒！') < 0 || src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '狂暴横幅不写倒计时');
     assert((src.match(/this\.updateRage\(dt\);/g) || []).length === 1, 'updateRage 每帧只能调一次');
-    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必激活；时长落在 10~20 秒；
-    // 推进 20 秒后自动退出；补第二只 NPC → 检定重置、不激活。
+    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必中标先预警；推进 3 秒后 rageWarnTimer 归0、rageTimer 置 10~20；
+    // 再推进 20 秒后 rageTimer 归0；补第二只 NPC → 检定重置、不激活。
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(42), 42);
     const e = g.enemies[0];
@@ -1014,7 +1017,11 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、持续10~20秒随机，横�
     e.warning = 0; e.firstStepPending = false;
     g.rng.next = () => 0.1;
     for (let i = 0; i < 200; i++) g.updateRage(0.05);
-    assert(e.rageTimer >= 10 && e.rageTimer <= 20, '10 秒后应激活狂暴且时长在 10~20 秒，实为 ' + e.rageTimer);
+    assert(e.rageWarnTimer === t.TUNING.rageWarnSeconds,
+        '10 秒后应中标先预警 ' + t.TUNING.rageWarnSeconds + ' 秒，实为 rageWarnTimer=' + e.rageWarnTimer);
+    for (let i = 0; i < 61; i++) g.updateRage(0.05); // 再推 3 秒+1 帧，预警结束进入狂暴（兼容浮点余数）
+    assert(Math.abs(e.rageWarnTimer) < 1e-6 && e.rageTimer >= 10 && e.rageTimer <= 20,
+        '预警结束应进入狂暴 10~20 秒，实为 rageTimer=' + e.rageTimer + ' warnTimer=' + e.rageWarnTimer);
     const base = t.speedForLength(e.cells.length);
     assert(base * 5 > t.TUNING.playerBulletSpeed && base * 5 > t.TUNING.bulletSpeed,
         '狂暴行走速度应超过子弹速度（滑稽场面）');
@@ -1095,7 +1102,7 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
     const T = sandbox.__mazeTest;
     assert(typeof T.TUNING.ringInnerExitChance === 'number' && T.TUNING.ringInnerExitChance > 0,
         '边道内切闸门概率应存在且大于 0');
-    assert(src.includes('if (!this.canDesire(e) || stuck || reroll)') && src.includes('const escapingRing ='),
+    assert(src.includes('!this.canDesire(e) || stuck || reroll') && src.includes('const escapingRing ='),
         '应有期望方向判定与边道滞留逃逸锁');
     // 同种子、全 NPC 真实 update 跑 8 张图，对比「新逻辑」与「旧逻辑（顶墙每帧重选）」的转向次数
     function measure(source) {
@@ -1150,8 +1157,8 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
         return { turns, picks };
     }
     const cur = measure(src);
-    // 旧版对照：把 canDesire 判定改回 canContinue（顶墙每帧重选）
-    const oldSrc = src.replace('if (!this.canDesire(e) || stuck || reroll)', 'if (!this.canContinue(e) || stuck || reroll)');
+    // 旧版对照：把 canDesire 期望方向判定改回 canContinue（顶墙每帧重选）
+    const oldSrc = src.replace('!this.canDesire(e)', '!this.canContinue(e)');
     assert(oldSrc !== src, '旧版基线应确实还原顶墙每帧重选');
     const old = measure(oldSrc);
     console.log('DBG ring turns new', cur.turns, 'old', old.turns);
