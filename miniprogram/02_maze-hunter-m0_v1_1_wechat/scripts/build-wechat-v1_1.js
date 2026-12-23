@@ -1161,23 +1161,78 @@ function uiSkull(ctx, cx, cy, s, color) {
     // 以 base64 内嵌 PNG 直出，零外链、真机加载无跨域/无异步竞态。
     
     const homeUi = `function drawDragonEmblem(ctx, cx, cy, scale) {
+    const time = Date.now() / 1000;
+    // 呼吸节律：3.1 秒一吸一呼，微幅缩放 + 上下起伏，像活物在洞口喘气
+    const breath = Math.sin(time * 2.03);
+    const breatheScale = 1 + 0.022 * breath;
+    const floatY = -1.1 * breath;
+    // 微歪头：约 ±1.8°，慢周期，不晃眼
+    const tilt = 0.031 * Math.sin(time * 0.87 + 0.6);
+    // 眨眼：每 4.6 秒一次，闭合 0.17 秒（快速合上再睁开）
+    const blinkPhase = (time + 1.2) % 4.6;
+    const blink = blinkPhase < 0.17
+        ? Math.sin(blinkPhase / 0.17 * Math.PI)
+        : 0;
     ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale);
-    // 外环光晕 + 双环
+    // 洞口：深空径向渐变 + 内缘暗影，营造圆洞纵深
     ctx.shadowColor = 'rgba(49,226,200,0.55)'; ctx.shadowBlur = 24;
     const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 46);
-    g.addColorStop(0, '#163f72'); g.addColorStop(0.7, '#0a2244'); g.addColorStop(1, '#06152c');
+    g.addColorStop(0, '#1c4a80'); g.addColorStop(0.68, '#0a2244'); g.addColorStop(1, '#041029');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fill();
     clearShadow(ctx);
+    // 洞壁内阴影
+    const inner = ctx.createRadialGradient(0, -4, 26, 0, 0, 46);
+    inner.addColorStop(0, 'rgba(0,0,0,0)'); inner.addColorStop(1, 'rgba(1,8,22,0.55)');
+    ctx.fillStyle = inner; ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fill();
+    // 后环（完整外圈，龙头探出后会盖住上半段，形成穿插）
     ctx.strokeStyle = 'rgba(94,200,255,0.8)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(49,226,200,0.5)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(49,226,200,0.42)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(0, 0, 39, 0, Math.PI * 2); ctx.stroke();
+
     const img = getHomeDragonImage();
     if (img && img.width > 0) {
-        // 上色龙头：按原图长宽比居中放进圆内（96x88）
-        ctx.drawImage(img, -38, -35, 76, 69.7);
+        // 上色龙头：比圆洞略大（102x93.5 vs 直径 92），角尖探出圆顶、脸在洞内
+        ctx.save();
+        ctx.translate(0, floatY);
+        ctx.rotate(tilt);
+        ctx.scale(breatheScale, breatheScale);
+        const DW = 102, DH = 93.5, dx = -51, dy = -55;
+        ctx.drawImage(img, dx, dy, DW, DH);
+        // 微表情：眨眼时粉色眼皮合上 + 一条弯弯的闭眼线，像眯眼笑
+        if (blink > 0.02) {
+            const sx = DW / 96, sy = DH / 88;
+            // 眼睛在 96x88 原图上的中心：(25.5,54) 与 (55,54)，半径约 9
+            const eyes = [[25.5, 54], [55, 54]];
+            for (const [ex, ey] of eyes) {
+                const x = dx + ex * sx, y = dy + ey * sy;
+                const rx = 9.5 * sx, ry = 9.5 * sy;
+                // 眼皮从上方压下，盖住眼白与黑瞳
+                ctx.save();
+                ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
+                const lidTop = y - ry - 1;
+                const lidH = (ry * 2 + 2) * blink;
+                const lid = ctx.createLinearGradient(0, lidTop, 0, lidTop + lidH);
+                lid.addColorStop(0, '#f6b2b6'); lid.addColorStop(1, '#e9969b');
+                ctx.fillStyle = lid;
+                ctx.fillRect(x - rx - 1, lidTop, rx * 2 + 2, lidH);
+                ctx.restore();
+                // 闭眼时的弯弧眼缝
+                if (blink > 0.5) {
+                    ctx.strokeStyle = 'rgba(24,38,62,' + (blink * 0.85).toFixed(2) + ')';
+                    ctx.lineWidth = 1.3;
+                    ctx.beginPath();
+                    ctx.moveTo(x - rx * 0.72, y + ry * 0.15);
+                    ctx.quadraticCurveTo(x, y + ry * 0.52, x + rx * 0.72, y + ry * 0.15);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.restore();
     } else {
         // 图片未就绪时的矢量兜底（首帧或真机 createImage 暂不可用）
+        ctx.save();
+        ctx.translate(0, floatY); ctx.rotate(tilt); ctx.scale(breatheScale, breatheScale);
         ctx.fillStyle = UIK.coral;
         ctx.beginPath();
         ctx.moveTo(-18, -12); ctx.lineTo(6, -16); ctx.lineTo(20, -6); ctx.lineTo(28, 2);
@@ -1189,7 +1244,13 @@ function uiSkull(ctx, cx, cy, s, color) {
         ctx.beginPath(); ctx.moveTo(4, -15); ctx.lineTo(0, -26); ctx.lineTo(12, -13); ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#eaf6ff'; ctx.beginPath(); ctx.arc(11, -3, 3, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#08182f'; ctx.beginPath(); ctx.arc(12, -3, 1.4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
     }
+    // 洞口前缘：下半弧压在龙下巴上，形成「从圆洞里探出头」的前后遮挡
+    ctx.shadowColor = 'rgba(49,226,200,0.35)'; ctx.shadowBlur = 10;
+    ctx.strokeStyle = 'rgba(94,200,255,0.9)'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(0, 0, 46, 0.16 * Math.PI, 0.84 * Math.PI); ctx.stroke();
+    clearShadow(ctx);
     ctx.restore();
 }
 function drawHome(ctx, app) {
