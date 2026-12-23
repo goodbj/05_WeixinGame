@@ -812,8 +812,8 @@ ok('帮助页：首页「玩法帮助」打开，6 页（点击操作+摇杆移�
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
-    assert(src.indexOf('const HOME_HELP = { x: 212, y: 399, w: 100, h: 38 };') >= 0, '首页应有玩法帮助按钮常量');
-    assert(src.indexOf("if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }") >= 0, '点首页「玩法帮助」应打开帮助页');
+    assert(src.indexOf('const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };') >= 0, '首页应有玩法帮助问号图标热区');
+    assert(src.indexOf("if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }") >= 0, '点首页问号应打开帮助页');
     assert(src.indexOf('const HELP_COUNT = 6;') >= 0 && src.indexOf('if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2)') >= 0, '点「下一提示」/上方右半应翻页（6页循环）');
     assert(src.indexOf('const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方左键）');
     assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0 && src.indexOf('下一提示 →') >= 0, '关闭按钮旁应有「下一提示」按钮');
@@ -1040,8 +1040,8 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
     assert(src.indexOf("records: '本机战绩'") >= 0 && src.indexOf('排行榜') < 0,
         '单机版只叫本机战绩，不叫排行榜（真榜留联机版）');
     assert(src.indexOf("myBest: '我的最高分'") >= 0, '应有我的最高分词条');
-    assert(src.indexOf("if (nearHome(HOME_RECORDS, x, y)) { openHomePanel('records'); return true; }") >= 0,
-        '首页应在本机战绩入口打开面板');
+    assert(src.indexOf("if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }") >= 0,
+        '首页应点「我的最高分」卡片进入本机战绩');
     assert(src.indexOf("if (app.homePanel === 'records' || app.homePanel === 'settings')") >= 0 && src.indexOf("else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);") >= 0,
         '战绩面板应拦截点击并画在首页最上层');
     assert(src.indexOf('app.records = appendRecord({') >= 0 && src.indexOf("saveString('maze-hunter-best', String(best));") >= 0,
@@ -1228,7 +1228,7 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
         '暂停态点重玩按钮应直接回首页 1-1，不触发继续');
     assert(sandbox.__mazeTest.loadRecords().totalGames === 0 && sandbox.__mazeTest.loadRecords().list.length === 0,
         '真实点击重玩后本机战绩应清空');
-    tapAt(156, 343); // 重玩后点主界面「开始游戏」应能正常从 1-1 开跑
+    tapAt(T.HOME_START.x, T.HOME_START.y); // 重玩后点主界面「开始游戏」应能正常从 1-1 开跑
     assert(app.started === true && app.paused === false && app.level === 1 && app.round === 1,
         '重玩后点主界面「开始游戏」应正常从 1-1 开跑（闭包 started/paused 已同步）');
     // 战绩面板打开时点面板内任意处只关面板，不误触首页按钮
@@ -1238,9 +1238,9 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
         '战绩面板打开时点任意处只关面板，不穿透首页');
     // 战绩面板打开时点开始页战绩入口热区，也只关面板不穿透开跑
     app.openHomePanel('records');
-    tapAt(T.HOME_RECORDS.x, T.HOME_RECORDS.y);
+    tapAt(T.HOME_BEST.x, T.HOME_BEST.y);
     assert(app.homePanel === null && app.screen === 'home',
-        '开始页点战绩面板任意处只关面板，不误触开跑');
+        '开始页点最高分卡片只关面板，不误触开跑');
 });
 
 ok('首页上色龙头：包内 PNG 资源 + drawImage 绘制，未就绪走矢量兜底', () => {
@@ -1274,9 +1274,9 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     T.drawHome(hctx, app);
     assert(calls.filter(c => c[0] === 'fillText' && c[1][0] === '蛟龙大战').length >= 1,
         '主界面应绘出大标题');
-    assert(calls.filter(c => c[0] === 'fillText' && c[1][0] === '玩法帮助').length >= 1,
-        '主界面应绘出「玩法帮助」次按钮');
-    // 动态点击：主界面按「开始游戏」→ 进局；主界面按「玩法帮助」→ 开帮助页；音/语/战绩各管各的
+    assert(calls.filter(c => c[0] === 'fillText' && String(c[1][0]).includes('我的最高分')).length >= 1,
+        '主界面应绘出可点击的「我的最高分」卡片');
+    // 动态点击：主界面按「开始游戏」→ 进局；问号开帮助、最高分开战绩、齿轮开设置
     const L = sandbox.__wxLayout;
     const tapAt = (lx, ly) => touchHandlers.start[0]({
         touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }],
@@ -1284,13 +1284,13 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     app.restartGame();
     assert(app.started === false && app.paused === true, '重玩后应停在主界面');
     tapAt(T.HOME_HELP.x, T.HOME_HELP.y);
-    assert(app.helpOpen === true && app.homePanel === 'help' && app.started === false, '主界面点「玩法帮助」应开帮助页且不误开跑');
+    assert(app.helpOpen === true && app.homePanel === 'help' && app.started === false, '主界面点问号应开帮助页且不误开跑');
     app.closeHomePanel();
-    tapAt(T.HOME_RECORDS.x, T.HOME_RECORDS.y);
-    assert(app.recordsOpen === true && app.homePanel === 'records' && app.started === false, '主界面点「本机战绩」应开战绩面板且不误开跑');
+    tapAt(T.HOME_BEST.x, T.HOME_BEST.y);
+    assert(app.recordsOpen === true && app.homePanel === 'records' && app.started === false, '主界面点「我的最高分」应开战绩面板且不误开跑');
     app.closeHomePanel();
     tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
-    assert(app.settingsOpen === true && app.homePanel === 'settings' && app.started === false, '主界面点「设置」应开设置页且不误开跑');
+    assert(app.settingsOpen === true && app.homePanel === 'settings' && app.started === false, '主界面点齿轮应开设置页且不误开跑');
     const music0 = wxStub._store['maze-hunter-music'];
     tapAt(T.SET_MUSIC.x, T.SET_MUSIC.y);
     assert(wxStub._store['maze-hunter-music'] !== music0 && app.started === false, '设置页点「背景音乐」应切换且不误开跑');
