@@ -3524,11 +3524,11 @@ function drawNavGuide(ctx, app) {
             c.stroke();
         };
         // 极细静实线：从龙头插值位置沿剩余路径格心连到点击原点，不闪不跑虚线；
-        // 老泡儿 2026-12-23 定：0.8px 极细、100% 不透明，只留路线提示不闹腾。
+        // 老泡儿 2026-12-23 定：0.8px 极细、70% 不透明，只留路线提示不闹腾。
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.lineWidth = 0.8;
-        ctx.strokeStyle = 'rgba(120,255,232,1)';
+        ctx.strokeStyle = 'rgba(120,255,232,0.7)';
         trace(ctx);
         ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
         ctx.lineWidth = 1.6;
