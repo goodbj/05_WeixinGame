@@ -3161,24 +3161,24 @@ let LANG = 'zh';
 let MUSIC_ON = false; // 音乐开关，默认关；localStorage 持久化（只有玩家主动存 'on' 才开）
 /** 取当前语言字典（自动跟随系统语言，localStorage 手动覆盖）。 */
 function initLang() {
-    try { MUSIC_ON = loadString('maze-hunter-music') === 'on'; } catch {}
+    try { MUSIC_ON = loadString('maze-hunter-music') === 'on'; } catch (e) {}
     let saved = '';
-    try { saved = loadString('maze-hunter-lang') || ''; } catch {}
+    try { saved = loadString('maze-hunter-lang') || ''; } catch (e) {}
     if (saved === 'zh' || saved === 'en') { LANG = saved; return; }
     let sys = '';
-    try { const sysInfo = (typeof wx !== 'undefined' && wx.getSystemInfoSync) ? wx.getSystemInfoSync() : null; sys = ((sysInfo && sysInfo.language) || (typeof navigator !== 'undefined' && navigator.language) || '').toLowerCase(); } catch {}
+    try { const sysInfo = (typeof wx !== 'undefined' && wx.getSystemInfoSync) ? wx.getSystemInfoSync() : null; sys = ((sysInfo && sysInfo.language) || (typeof navigator !== 'undefined' && navigator.language) || '').toLowerCase(); } catch (e) {}
     LANG = sys.indexOf('zh') === 0 ? 'zh' : 'en';
 }
 function setLang(lang) {
     LANG = lang === 'zh' ? 'zh' : 'en';
-    try { saveString('maze-hunter-lang', LANG); } catch {}
+    try { saveString('maze-hunter-lang', LANG); } catch (e) {}
     refreshTip();
 }
 function refreshTip() {
     try {
         const el = document.getElementById('tip');
         if (el) el.innerHTML = '<b>' + t('startTitle') + '</b> · ' + t('tip');
-    } catch {}
+    } catch (e) {}
 }
 /** 翻译 + 模板参数：t('kill', '幽影游蛇') → '击败 幽影游蛇！' */
 function t(key, a, b) {
@@ -3484,7 +3484,7 @@ function createSfx() {
                 void ctx.resume();
             return ctx;
         }
-        catch {
+        catch (e) {
             failed = true;
             return null;
         }
@@ -3508,7 +3508,7 @@ function createSfx() {
             osc.start(t0);
             osc.stop(t0 + dur + 0.02);
         }
-        catch { /* 音频失败不影响玩法 */ }
+        catch (e) { /* 音频失败不影响玩法 */ }
     };
     return {
         unlock() { ensure(); },
@@ -5588,7 +5588,7 @@ function loadString(key) {
             return String((_a = wx.getStorageSync(key)) !== null && _a !== void 0 ? _a : '');
         return (_b = localStorage.getItem(key)) !== null && _b !== void 0 ? _b : '';
     }
-    catch {
+    catch (e) {
         return '';
     }
 }
@@ -5601,7 +5601,7 @@ function saveString(key, value) {
         }
         localStorage.setItem(key, value);
     }
-    catch { /* 存储失败不影响玩法 */ }
+    catch (e) { /* 存储失败不影响玩法 */ }
 }
 const RECORDS_KEY = 'maze-hunter-records';
 const RECORDS_MAX = 10;
@@ -5630,7 +5630,7 @@ function loadRecords() {
             clearCount: Math.max(0, Math.floor(d.clearCount) || 0),
             list,
         };
-    } catch { return empty; }
+    } catch (e) { return empty; }
 }
 function saveRecords(records) {
     try {
@@ -5641,7 +5641,7 @@ function saveRecords(records) {
             list: (records.list || []).slice(0, RECORDS_MAX),
         };
         saveString(RECORDS_KEY, JSON.stringify(clean));
-    } catch { /* 存储失败不影响玩法 */ }
+    } catch (e) { /* 存储失败不影响玩法 */ }
 }
 function appendRecord(entry) {
     const rec = loadRecords();
@@ -5666,7 +5666,7 @@ function formatRecordDate(ts) {
         const d = new Date(ts);
         const p = (n) => (n < 10 ? '0' + n : '' + n);
         return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-    } catch { return ''; }
+    } catch (e) { return ''; }
 }
 /** 构造 Surface；wx 环境走全局 GameGlobal.canvas，浏览器走普通 DOM canvas。 */
 function createSurface() {

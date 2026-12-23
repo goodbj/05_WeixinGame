@@ -262,7 +262,7 @@ function loadRecords() {
             clearCount: Math.max(0, Math.floor(d.clearCount) || 0),
             list,
         };
-    } catch { return empty; }
+    } catch (e) { return empty; }
 }
 function saveRecords(records) {
     try {
@@ -273,7 +273,7 @@ function saveRecords(records) {
             list: (records.list || []).slice(0, RECORDS_MAX),
         };
         saveString(RECORDS_KEY, JSON.stringify(clean));
-    } catch { /* 存储失败不影响玩法 */ }
+    } catch (e) { /* 存储失败不影响玩法 */ }
 }
 function appendRecord(entry) {
     const rec = loadRecords();
@@ -298,7 +298,7 @@ function formatRecordDate(ts) {
         const d = new Date(ts);
         const p = (n) => (n < 10 ? '0' + n : '' + n);
         return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-    } catch { return ''; }
+    } catch (e) { return ''; }
 }
 `;
 const recordsAnchor = '/** 构造 Surface；wx 环境走全局 GameGlobal.canvas，浏览器走普通 DOM canvas。 */';
@@ -3608,6 +3608,9 @@ function drawNavGuide(ctx, app) {
 
 // 5. 写产物
 // ============================================================
+// 4z. 真机基础库兼容：ES2019 optional catch binding（catch {}）在部分旧 JSCore 上解析即崩，
+//     全部注入/替换完成后统一降级为 catch (e) {}；放最末尾避免碰前面替换锚点。
+js = js.replace(/catch \s*\{/g, 'catch (e) {');
 js = js.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
 const header = `/**
  * 蛟龙大战 V1.1 · 微信小游戏单文件入口
