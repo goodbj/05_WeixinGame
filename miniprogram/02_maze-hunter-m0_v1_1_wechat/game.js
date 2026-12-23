@@ -7017,6 +7017,74 @@ function drawHud(ctx, app) {
         drawRow();
     }
 }
+// ===== 局部点击引导：可点范围光晕 + 目标格光圈 + BFS 最短路 =====
+const NAV_MAX_STEPS = 7;
+/** 从玩家头格出发 BFS 最短路，返回路径数组；超过 NAV_MAX_STEPS 或不可达返回 null。 */
+function navFindPath(maze, from, goal) {
+    if (!maze || maze.isWall(goal.x, goal.y)) return null;
+    if (goal.x === from.x && goal.y === from.y) return null;
+    const key = (x, y) => x + ',' + y;
+    const q = [[from.x, from.y, 0]];
+    const prev = new Map();
+    prev.set(key(from.x, from.y), null);
+    let head = 0;
+    while (head < q.length) {
+        const [x, y, d] = q[head++];
+        if (x === goal.x && y === goal.y) {
+            if (d > NAV_MAX_STEPS) return null;
+            const path = [];
+            let cur = key(x, y);
+            while (cur) {
+                const [cx, cy] = cur.split(',').map(Number);
+                path.push({ x: cx, y: cy });
+                cur = prev.get(cur);
+            }
+            path.reverse();
+            return path;
+        }
+        if (d >= NAV_MAX_STEPS) continue;
+        for (const dir of DIRECTIONS) {
+            const nx = x + dir.x, ny = y + dir.y, k = key(nx, ny);
+            if (!maze.isWall(nx, ny) && !prev.has(k)) {
+                prev.set(k, key(x, y));
+                q.push([nx, ny, d + 1]);
+            }
+        }
+    }
+    return null;
+}
+/** 绘制可点范围光晕（淡淡的，不抢迷宫对比度）与目标格脉冲光圈。 */
+function drawNavGuide(ctx, app) {
+    const nav = app.navGuide;
+    if (!nav || nav.stepsLeft <= 0 || !app.started || app.paused) return;
+    const g = app.game;
+    const head = g.player.cells[0];
+    const cx = (head.x + 0.5) * CELL;
+    const cy = HUD_TOP + (head.y + 0.5) * CELL;
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
+    ctx.save();
+    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
+    halo.addColorStop(0, 'rgba(49,226,200,0.075)');
+    halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
+    halo.addColorStop(1, 'rgba(49,226,200,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2);
+    ctx.fill();
+    const target = nav.path[nav.path.length - 1];
+    if (target) {
+        const tx = (target.x + 0.5) * CELL;
+        const ty = HUD_TOP + (target.y + 0.5) * CELL;
+        ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(49,226,200,0.16)';
+        ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
+    }
+    ctx.restore();
+}
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
     const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);
@@ -7229,6 +7297,7 @@ function render(ctx, app, options = {}) {
         ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
     }
     drawMaze(ctx, game.maze, time, app.level);
+    drawNavGuide(ctx, app);
     if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
     for (const f of game.fruits)
         drawFruit(ctx, f, time);
@@ -7524,6 +7593,7 @@ function boot() {
                 : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
         }
         app.game = makeGame();
+        app.navGuide = null;
         // 头命库存跨局持久：过关新局从全局 bankedHeadLives 恢复，不清零（旧 bug：后台发2颗，重开显示头x0）
         // 注意：命没了走 restart() 时 bankedHeadLives 已被清零，这里读到的就是 0
         app.game.headLives = bankedHeadLives;
@@ -7595,6 +7665,7 @@ function boot() {
         hud.bannerTimer = 3;
     };
     const togglePause = () => {
+        app.navGuide = null;
         if (app.game.phase === 'victory_delay') return; // 全清倒计时期间不响应重开/暂停，让玩家安心吃果子
         // 三态循环：开始 → 暂停 → 继续 →（结算后）开始
         if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') {
@@ -7696,6 +7767,7 @@ function boot() {
         hud.banner = t('startTip'); hud.bannerTimer = 4;
         control.joyId = -1; control.joyX = 0; control.joyY = 0;
         control.fire = false; control.restart = false;
+        app.navGuide = null;
         shake = 0; app.shake = 0;
         generating = false; app.generating = false;
         resultSaved = false;
@@ -7770,6 +7842,16 @@ function boot() {
             setTimeout(() => { control.fire = false; }, 100);
             return true;
         }
+        // 局部 7 格点击引导：只认迷宫道路格，墙/底栏/超范围不响应；开火与引导互不干扰
+        if (y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < MAP_COLS * CELL) {
+            const gx = Math.floor(x / CELL), gy = Math.floor((y - HUD_TOP) / CELL);
+            const path = navFindPath(app.game.maze, app.game.player.cells[0], { x: gx, y: gy });
+            if (path) {
+                app.navGuide = { path, stepsLeft: path.length - 1 };
+                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
+            }
+            return true;
+        }
         return false;
     };
     // touchstart 当下就分发按钮/结算页点击（surface 内部持有该回调），不等被屏蔽的合成 mousedown
@@ -7809,6 +7891,7 @@ function boot() {
             control.joyX = nx;
             control.joyY = ny;
             if (len > 10) {
+                app.navGuide = null;
                 if (Math.abs(dx) > Math.abs(dy))
                     app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
                 else
@@ -7822,6 +7905,7 @@ function boot() {
         const dy = y - touchOrigin.y;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 14)
             return;
+        app.navGuide = null;
         if (Math.abs(dx) > Math.abs(dy))
             app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
         else
@@ -7843,6 +7927,7 @@ function boot() {
         last = nowMs();
         // 切后台自动暂停，回到前台不偷跑
         if (hidden && app.game.phase === 'playing' && !paused) {
+            app.navGuide = null;
             paused = true;
             app.paused = true;
             bgm.pause();
@@ -7855,6 +7940,15 @@ function boot() {
         last = now;
         if (!paused && !generating && !app.helpOpen)
             app.game.update(dt);
+        if (app.navGuide && !paused && !app.helpOpen) {
+            const nh = app.game.player.cells[0], np = app.navGuide.path;
+            while (np.length > 1 && nh.x === np[1].x && nh.y === np[1].y) np.shift();
+            if (np.length > 1 && Math.abs(nh.x - np[1].x) + Math.abs(nh.y - np[1].y) === 1 && app.game.maze.canStep(nh.x, nh.y, np[1].x - nh.x, np[1].y - nh.y)) {
+                app.game.setDirection({ x: np[1].x - nh.x, y: np[1].y - nh.y });
+            } else if (np.length <= 1 || (nh.x === np[0].x && nh.y === np[0].y) || Math.abs(nh.x - np[1].x) + Math.abs(nh.y - np[1].y) !== 1) {
+                app.navGuide = null;
+            }
+        }
         // 尸体动画独立推进：玩家对撞死亡后 phase=dead，仍要把 2 秒灰化渐隐走完
         app.game.updateCorpses(dt);
         if (generating) {
@@ -7895,6 +7989,7 @@ function boot() {
         hud.bannerTimer = Math.max(0, hud.bannerTimer - dt);
         // 结算落定：一次性写入最高分（浏览器 localStorage / 微信 storage 双端通用）。自由活动结束进入 victory 后再落定。
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
+            app.navGuide = null;
             resultSaved = true;
             const finalScore = runScore + app.game.score; // 本轮最终累计分
             totalScore = finalScore; // 历史字段同步（不再逐关累加，避免重复）
@@ -7950,6 +8045,9 @@ globalThis.__mazeTest.HOME_HELP = HOME_HELP;
 globalThis.__mazeTest.HOME_MUSIC = HOME_MUSIC;
 globalThis.__mazeTest.HOME_LANG = HOME_LANG;
 globalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;
+globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;
+globalThis.__mazeTest.navFindPath = navFindPath;
+globalThis.__mazeTest.drawNavGuide = drawNavGuide;
 
 })();
 

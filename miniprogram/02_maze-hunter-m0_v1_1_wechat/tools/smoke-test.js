@@ -13,7 +13,7 @@ const src = fs.readFileSync(GAME_JS, 'utf8');
 let pass = 0, fail = 0;
 function ok(name, fn) {
     try { fn(); console.log('PASS ' + name); pass++; }
-    catch (e) { console.log('FAIL ' + name + ' :: ' + e.message); fail++; }
+    catch (e) { console.log('FAIL ' + name + ' :: ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 4).join('\n')); fail++; }
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg || 'assert failed'); }
 
@@ -1261,6 +1261,106 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
         '主界面点音符应切音乐且不误开跑');
     tapAt(T.HOME_START.x, T.HOME_START.y);
     assert(app.started === true && app.paused === false, '主界面点「开始游戏」应正常进局');
+});
+
+ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影响、手动一碰即取消', () => {
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    assert(T.NAV_MAX_STEPS === 7, '局部导航上限应为 7 格');
+    assert(typeof T.navFindPath === 'function' && typeof T.drawNavGuide === 'function', '应导出寻路与光圈绘制探针');
+    assert(src.includes('if (app.navGuide && !paused && !app.helpOpen)'), '主循环应逐格推进引导');
+    assert(src.includes('app.navGuide = null;'), '手动/换关/暂停等应能取消引导');
+
+    // 动态①：BFS 限距 + 只走道路 + 相邻格逐格可走
+    const tpl = T.generateMaze(20261223);
+    const maze = new T.Maze(tpl);
+    const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
+    let near = null;
+    for (let y = 0; y < maze.rows; y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            if (maze.isWall(x, y)) continue;
+            const p = T.navFindPath(maze, from, { x, y });
+            if (!p) continue;
+            assert(p.length - 1 <= 7, 'BFS 路径不得超过 7 格');
+            assert(p[0].x === from.x && p[0].y === from.y, '路径应从玩家头格出发');
+            assert(p[p.length - 1].x === x && p[p.length - 1].y === y, '路径终点应为目标格');
+            for (let i = 1; i < p.length; i++) {
+                assert(Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y) === 1, '相邻路径格应正交相邻');
+                assert(!maze.isWall(p[i].x, p[i].y), '路径不得穿墙');
+            }
+            if (p.length - 1 >= 2) near = p[p.length - 1];
+        }
+    }
+    assert(near, '应至少找到一个 2 格以上的可导航道路格');
+    assert(T.navFindPath(maze, from, { x: -1, y: 0 }) === null, '越界/墙格应不返回路径');
+    // 找一个距离 >7 的可走格，确认被拒
+    let beyond = null;
+    for (let y = 0; y < maze.rows && !beyond; y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            if (maze.isWall(x, y)) continue;
+            const q = [[from.x, from.y, 0]], seen = new Set([from.x + ',' + from.y]);
+            let h = 0, d = -1;
+            while (h < q.length) {
+                const [cx, cy, cd] = q[h++];
+                if (cx === x && cy === y) { d = cd; break; }
+                for (const dir of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                    const nx = cx + dir[0], ny = cy + dir[1], k = nx + ',' + ny;
+                    if (!maze.isWall(nx, ny) && !seen.has(k)) { seen.add(k); q.push([nx, ny, cd + 1]); }
+                }
+            }
+            if (d > 7) { beyond = { x, y }; break; }
+        }
+    }
+    assert(beyond && T.navFindPath(maze, from, beyond) === null, '超过 7 格的目标应不响应');
+
+    // 动态②：真实从主界面点「开始游戏」进局，再点道路格 → 设引导 + 首步方向；期间开火子弹数照增
+    app.restartGame();
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 7 }],
+    });
+    tapAt(T.HOME_START.x, T.HOME_START.y);
+    assert(app.started === true && app.paused === false, '应从主界面正常进局');
+    // 用当前局玩家头格附近的一个真实可达格，避免与 restartGame 随机新地图不一致
+    const head = app.game.player.cells[0];
+    let target = null;
+    for (let y = 0; y < app.game.maze.rows && !target; y++) {
+        for (let x = 0; x < app.game.maze.cols; x++) {
+            const p = T.navFindPath(app.game.maze, head, { x, y });
+            if (p && p.length >= 3) { target = { x, y }; break; }
+        }
+    }
+    const path = T.navFindPath(app.game.maze, head, target);
+    assert(target && path && path.length > 1, '应能找到近处目标路径');
+    tapAt((target.x + 0.5) * 24, 64 + (target.y + 0.5) * 24);
+    assert(app.navGuide && app.navGuide.path.length === path.length, '点击道路格应建立引导');
+    assert(app.game.player.desiredDir.x === path[1].x - path[0].x &&
+           app.game.player.desiredDir.y === path[1].y - path[0].y, '应立即朝路径第一步转向');
+    const beforeShots = app.game.bullets.filter(b => b.owner === 'player').length;
+    tapAt(312 - 56, 472 + 64);
+    assert(app.game.bullets.filter(b => b.owner === 'player').length === beforeShots + 1,
+        '引导期间点开火仍应正常发射子弹');
+    assert(app.navGuide && app.navGuide.path.length === path.length, '开火不应取消引导');
+
+    // 动态③：手动摇杆拖动立刻取消引导（摇杆在底栏，touchstart 不会被 handleTap 拦截）
+    touchHandlers.start[0]({ touches: [{ identifier: 9, clientX: (L.ox + 62 * L.scale) / L.dpr, clientY: (L.oy + (472 + 64) * L.scale) / L.dpr }] });
+    touchHandlers.move[0]({ touches: [{ identifier: 9, clientX: (L.ox + 92 * L.scale) / L.dpr, clientY: (L.oy + (472 + 64) * L.scale) / L.dpr }] });
+    assert(app.navGuide === null, '手动摇杆拖动应立刻取消引导');
+    touchHandlers.end[0]({ changedTouches: [{ identifier: 9 }] });
+
+    // 动态④：导航光圈绘制不崩且有实打实绘制动作
+    const calls = [];
+    const nctx = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            return (...a) => { calls.push(k); };
+        },
+        set() { return true; },
+    });
+    app.navGuide = { path, stepsLeft: path.length - 1 };
+    T.drawNavGuide(nctx, app);
+    assert(calls.includes('arc') && calls.includes('fill'), '导航光圈应有实打实的绘制');
+    app.navGuide = null;
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

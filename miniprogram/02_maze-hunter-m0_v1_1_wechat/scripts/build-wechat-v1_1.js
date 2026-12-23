@@ -3440,6 +3440,150 @@ function drawRecordsPanel(ctx, app) {
         'globalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;');
 }
 
+// 4c9. 局部 7 格点击自动引导（老泡儿 2026-12-23 定稿：全图 BFS 算最短路、只采用头起 ≤7 格路径；
+//      引导期间不影响开火，摇杆/滑动/重开一碰即取消手动优先）。
+{
+    // ① 绘制引导光圈 + BFS 寻路：插在 drawTouchControls 定义前
+    const navAnchor = 'function drawTouchControls(ctx, app) {';
+    if (!js.includes(navAnchor)) die('点击导航：drawTouchControls 锚点未找到');
+    const navFns = `// ===== 局部点击引导：可点范围光晕 + 目标格光圈 + BFS 最短路 =====
+const NAV_MAX_STEPS = 7;
+/** 从玩家头格出发 BFS 最短路，返回路径数组；超过 NAV_MAX_STEPS 或不可达返回 null。 */
+function navFindPath(maze, from, goal) {
+    if (!maze || maze.isWall(goal.x, goal.y)) return null;
+    if (goal.x === from.x && goal.y === from.y) return null;
+    const key = (x, y) => x + ',' + y;
+    const q = [[from.x, from.y, 0]];
+    const prev = new Map();
+    prev.set(key(from.x, from.y), null);
+    let head = 0;
+    while (head < q.length) {
+        const [x, y, d] = q[head++];
+        if (x === goal.x && y === goal.y) {
+            if (d > NAV_MAX_STEPS) return null;
+            const path = [];
+            let cur = key(x, y);
+            while (cur) {
+                const [cx, cy] = cur.split(',').map(Number);
+                path.push({ x: cx, y: cy });
+                cur = prev.get(cur);
+            }
+            path.reverse();
+            return path;
+        }
+        if (d >= NAV_MAX_STEPS) continue;
+        for (const dir of DIRECTIONS) {
+            const nx = x + dir.x, ny = y + dir.y, k = key(nx, ny);
+            if (!maze.isWall(nx, ny) && !prev.has(k)) {
+                prev.set(k, key(x, y));
+                q.push([nx, ny, d + 1]);
+            }
+        }
+    }
+    return null;
+}
+/** 绘制可点范围光晕（淡淡的，不抢迷宫对比度）与目标格脉冲光圈。 */
+function drawNavGuide(ctx, app) {
+    const nav = app.navGuide;
+    if (!nav || nav.stepsLeft <= 0 || !app.started || app.paused) return;
+    const g = app.game;
+    const head = g.player.cells[0];
+    const cx = (head.x + 0.5) * CELL;
+    const cy = HUD_TOP + (head.y + 0.5) * CELL;
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
+    ctx.save();
+    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
+    halo.addColorStop(0, 'rgba(49,226,200,0.075)');
+    halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
+    halo.addColorStop(1, 'rgba(49,226,200,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2);
+    ctx.fill();
+    const target = nav.path[nav.path.length - 1];
+    if (target) {
+        const tx = (target.x + 0.5) * CELL;
+        const ty = HUD_TOP + (target.y + 0.5) * CELL;
+        ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(49,226,200,0.16)';
+        ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
+    }
+    ctx.restore();
+}
+`;
+    js = js.replace(navAnchor, navFns + navAnchor);
+
+    // ② 主循环每帧推进引导：插在 app.game.update(dt) 之后
+    const updAnchor = '        if (!paused && !generating && !app.helpOpen)\r\n            app.game.update(dt);';
+    if (!js.includes(updAnchor)) die('点击导航：主循环 update 锚点未找到');
+    js = js.replace(updAnchor, updAnchor + '\r\n' +
+        '        if (app.navGuide && !paused && !app.helpOpen) {\r\n' +
+        '            const nh = app.game.player.cells[0], np = app.navGuide.path;\r\n' +
+        '            while (np.length > 1 && nh.x === np[1].x && nh.y === np[1].y) np.shift();\r\n' +
+        '            if (np.length > 1 && Math.abs(nh.x - np[1].x) + Math.abs(nh.y - np[1].y) === 1 && app.game.maze.canStep(nh.x, nh.y, np[1].x - nh.x, np[1].y - nh.y)) {\r\n' +
+        '                app.game.setDirection({ x: np[1].x - nh.x, y: np[1].y - nh.y });\r\n' +
+        '            } else if (np.length <= 1 || (nh.x === np[0].x && nh.y === np[0].y) || Math.abs(nh.x - np[1].x) + Math.abs(nh.y - np[1].y) !== 1) {\r\n' +
+        '                app.navGuide = null;\r\n' +
+        '            }\r\n' +
+        '        }');
+
+    // ③ 绘制：迷宫之后、果实之前画导航光圈（世界层，跟随震动）
+    const renderAnchor = '    drawMaze(ctx, game.maze, time, app.level);\r\n';
+    if (!js.includes(renderAnchor)) die('点击导航：render 迷宫锚点未找到');
+    js = js.replace(renderAnchor, renderAnchor + '    drawNavGuide(ctx, app);\r\n');
+
+    // ④ handleTap 末尾：地图道路格点击 → 设引导；先前的按钮/开火分支已全部 return true
+    const tapEndAnchor = '        if (y > VIEW_H - 128 && x > VIEW_W - 100) {\r\n            app.game.shoot();\r\n            control.fire = true;\r\n            setTimeout(() => { control.fire = false; }, 100);\r\n            return true;\r\n        }\r\n        return false;';
+    if (!js.includes(tapEndAnchor)) die('点击导航：handleTap 末尾锚点未找到');
+    js = js.replace(tapEndAnchor,
+        '        if (y > VIEW_H - 128 && x > VIEW_W - 100) {\r\n' +
+        '            app.game.shoot();\r\n' +
+        '            control.fire = true;\r\n' +
+        '            setTimeout(() => { control.fire = false; }, 100);\r\n' +
+        '            return true;\r\n' +
+        '        }\r\n' +
+        '        // 局部 7 格点击引导：只认迷宫道路格，墙/底栏/超范围不响应；开火与引导互不干扰\r\n' +
+        '        if (y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < MAP_COLS * CELL) {\r\n' +
+        '            const gx = Math.floor(x / CELL), gy = Math.floor((y - HUD_TOP) / CELL);\r\n' +
+        '            const path = navFindPath(app.game.maze, app.game.player.cells[0], { x: gx, y: gy });\r\n' +
+        '            if (path) {\r\n' +
+        '                app.navGuide = { path, stepsLeft: path.length - 1 };\r\n' +
+        '                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });\r\n' +
+        '            }\r\n' +
+        '            return true;\r\n' +
+        '        }\r\n' +
+        '        return false;');
+
+    // ⑤ 手动操作立即取消引导：摇杆/滑动、重开、换关/新局、暂停/切后台、结算
+    const joyAnchor = '            if (len > 10) {\r\n';
+    if (!js.includes(joyAnchor)) die('点击导航：摇杆转向锚点未找到');
+    js = js.replace(joyAnchor, '            if (len > 10) {\r\n                app.navGuide = null;\r\n');
+    const swipeAnchor = '        if (Math.max(Math.abs(dx), Math.abs(dy)) < 14)\r\n            return;\r\n';
+    if (!js.includes(swipeAnchor)) die('点击导航：滑动转向锚点未找到');
+    js = js.replace(swipeAnchor, swipeAnchor + '        app.navGuide = null;\r\n');
+    const restartAnchor = '        control.fire = false; control.restart = false;\r\n';
+    if (!js.includes(restartAnchor)) die('点击导航：重开清理锚点未找到');
+    js = js.replace(restartAnchor, restartAnchor + '        app.navGuide = null;\r\n');
+    const newGameAnchor = '        app.game = makeGame();\r\n';
+    if (!js.includes(newGameAnchor)) die('点击导航：新局锚点未找到');
+    js = js.replace(newGameAnchor, newGameAnchor + '        app.navGuide = null;\r\n');
+    const settleAnchor = "        if (app.game.phase === 'victory' || app.game.phase === 'dead') {\r\n";
+    if (!js.includes(settleAnchor)) die('点击导航：结算锚点未找到');
+    js = js.replace(settleAnchor, settleAnchor + '            app.navGuide = null;\r\n');
+    const pauseFnAnchor = '    const togglePause = () => {\r\n';
+    if (!js.includes(pauseFnAnchor)) die('点击导航：暂停锚点未找到');
+    js = js.replace(pauseFnAnchor, pauseFnAnchor + '        app.navGuide = null;\r\n');
+    const hideAnchor = '        if (hidden && app.game.phase === \'playing\' && !paused) {\r\n';
+    if (!js.includes(hideAnchor)) die('点击导航：切后台锚点未找到');
+    js = js.replace(hideAnchor, hideAnchor + '            app.navGuide = null;\r\n');
+
+    // ⑥ 探针统一挂在下一条 4c2 导出链末尾
+}
+
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
 {
     const probeAnchor = 'globalThis.__mazeTest = {';
@@ -3455,7 +3599,10 @@ function drawRecordsPanel(ctx, app) {
         'globalThis.__mazeTest.drawHelpPage = drawHelpPage;\r\nglobalThis.__mazeTest.createBgm = createBgm;\r\n' + 'globalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;\r\nglobalThis.__mazeTest.BGM_SCORES = BGM_SCORES;\r\n' + 'globalThis.__mazeTest.loadRecords = loadRecords;\r\nglobalThis.__mazeTest.saveRecords = saveRecords;\r\n' + 'globalThis.__mazeTest.appendRecord = appendRecord;\r\nglobalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;\r\n' + 'globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;\r\nglobalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;\r\nglobalThis.__mazeTest.drawTouchControls = drawTouchControls;\r\n' +
         'globalThis.__mazeTest.getHomeDragonImage = getHomeDragonImage;\r\n' +
         'globalThis.__mazeTest.HOME_DRAGON_B64 = HOME_DRAGON_B64;\r\n' +
-        'globalThis.__mazeTest.drawHome = drawHome;\r\nglobalThis.__mazeTest.HOME_START = HOME_START;\r\nglobalThis.__mazeTest.HOME_RECORDS = HOME_RECORDS;\r\nglobalThis.__mazeTest.HOME_HELP = HOME_HELP;\r\nglobalThis.__mazeTest.HOME_MUSIC = HOME_MUSIC;\r\nglobalThis.__mazeTest.HOME_LANG = HOME_LANG;\r\nglobalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;');
+        'globalThis.__mazeTest.drawHome = drawHome;\r\nglobalThis.__mazeTest.HOME_START = HOME_START;\r\nglobalThis.__mazeTest.HOME_RECORDS = HOME_RECORDS;\r\nglobalThis.__mazeTest.HOME_HELP = HOME_HELP;\r\nglobalThis.__mazeTest.HOME_MUSIC = HOME_MUSIC;\r\nglobalThis.__mazeTest.HOME_LANG = HOME_LANG;\r\nglobalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;\r\n' +
+        'globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;\r\n' +
+        'globalThis.__mazeTest.navFindPath = navFindPath;\r\n' +
+        'globalThis.__mazeTest.drawNavGuide = drawNavGuide;');
 }
 
 // 5. 写产物
