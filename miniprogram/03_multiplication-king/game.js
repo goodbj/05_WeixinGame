@@ -695,6 +695,18 @@
   }
   requestAnimationFrame(frame);
 
+  // 分享入口：右上角菜单带出分享图，零成本拉新（share_600x480.jpg 已在 promo_assets）
+  if (typeof wx.showShareMenu === 'function') wx.showShareMenu({ withShareTicket: true });
+  if (typeof wx.onShareAppMessage === 'function') {
+    wx.onShareAppMessage(function () {
+      return {
+        title: '乘法格斗王 · 西部枪战',
+        imageUrl: 'promo_assets/share_600x480.jpg',
+        query: ''
+      };
+    });
+  }
+
   // 调试句柄
   if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, canvas: canvas, SW: SW, SH: SH };
 })();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>乘法格斗王 · 西部枪战</title>
+<title id="appTitle">乘法格斗王 · 西部枪战</title>
 <style>
 /* ============ 基础 ============ */
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
@@ -291,7 +291,7 @@ body{
     <!-- HUD -->
     <div id="hud">
       <div class="hpwrap left">
-        <div class="hplabel">你</div>
+        <div class="hplabel" id="pLabel">你</div>
         <div class="hpbar">
           <div class="hpfill player" id="pHpFill"></div>
           <div class="hpticks"></div>
@@ -306,7 +306,7 @@ body{
       </div>
 
       <div class="hpwrap right">
-        <div class="hplabel">赏金猎人</div>
+        <div class="hplabel" id="nLabel">赏金猎人</div>
         <div class="hpbar">
           <div class="hpfill npc" id="nHpFill"></div>
           <div class="hpticks"></div>
@@ -373,6 +373,91 @@ const LEVELS = [
   { name:'午夜',     range:[3,9], blocks:8, speed:1.55, time:4.8 },
   { name:'黎明决战', range:[4,9], blocks:9, speed:1.75, time:4.4 },
 ];
+
+/* ---------------- 多语言（i18n） ----------------
+   25 处硬编码中文已拆出到 LANG。默认中文，URL ?lang=en 切英语；
+   其余语种（西语/葡语/德语/法语/日/韩）只需在 LANG 里加条目。
+   speechSynthesis 按当前语言朗读乘法口诀（浏览器原生，零外部资源）。 */
+const LANG = {
+  zh: {
+    appTitle: '乘法格斗王 · 西部枪战',
+    playerLabel: '你',
+    npcLabel: '赏金猎人',
+    ready: '准备好了吗？',
+    hint: '点中正确的答案即可拔枪射击 · 连击越高伤害越猛',
+    musicTitle: '音乐开关',
+    gameTitle: '乘法格斗王',
+    subTitle: '西部枪战 · 九九乘法大决斗<br>七关递进，从清晨打到黎明决战',
+    startBtn: '开始决斗',
+    combo: (n) => `${n} 连击！`,
+    failTitle: '决斗失败',
+    failSub: (name) => `你倒在了「${name}」的枪口下……<br>再来一次，把乘法表练得更熟！`,
+    failBtn: '重新挑战本关',
+    clearTitle: '全部通关',
+    clearSub: '从清晨打到黎明决战，你已经成为真正的乘法格斗王！',
+    clearBtn: '重新开始',
+    winTitle: '决斗胜利',
+    winBtn: '进入下一关',
+    winSub: (name, lo, hi, blocks, time) => `下一关：${name}<br>乘数 {0}~{1} · {2} 个方块 · {3} 秒`,
+    lvSub: '乘数 {0}~{1} · {2} 个方块 · {3} 秒',
+    levels: {
+      清晨: '清晨', 正午: '正午', 午后: '午后', 傍晚: '傍晚',
+      夜晚: '夜晚', 午夜: '午夜', '黎明决战': '黎明决战'
+    },
+  },
+  en: {
+    appTitle: 'Multiplication Duel King · Western Showdown',
+    playerLabel: 'You',
+    npcLabel: 'Bounty Hunter',
+    ready: 'Ready?',
+    hint: 'Hit the correct answer to draw and shoot · Higher combo, harder hit',
+    musicTitle: 'Music',
+    gameTitle: 'Multiplication Duel King',
+    subTitle: 'Western Showdown · Times Tables Duel<br>Seven levels, from dawn to the final showdown',
+    startBtn: 'Start Duel',
+    combo: (n) => `${n} Combo!`,
+    failTitle: 'Duel Lost',
+    failSub: (name) => `You fell to ${name}'s draw at the「${name}」showdown...<br>Try again and master the times tables!`,
+    failBtn: 'Retry This Level',
+    clearTitle: 'All Levels Cleared',
+    clearSub: 'From dawn to the final showdown, you are now a true Multiplication Duel King!',
+    clearBtn: 'Start Over',
+    winTitle: 'Duel Won',
+    winBtn: 'Next Level',
+    lvSub: 'Multipliers {0}~{1} · {2} blocks · {3}s',
+    levels: {
+      清晨: 'Morning', 正午: 'Noon', 午后: 'Afternoon', 傍晚: 'Dusk',
+      夜晚: 'Night', 午夜: 'Midnight', '黎明决战': 'Dawn Showdown'
+    },
+  },
+};
+let currentLang = (function(){
+  const m = location.search.match(/[?&]lang=([a-z]{2})/);
+  return m ? m[1] : 'zh';
+})();
+function t(key, ...args){
+  const d = LANG[currentLang] || LANG.zh;
+  let v = d[key];
+  if (typeof v === 'function') v = v(...args);
+  if (typeof v === 'string') v = v.replace(/{(\d)}/g, (_, i) => args[i]);
+  return v == null ? (LANG.zh[key] || key) : v;
+}
+function speak(text, lang){
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang || currentLang;
+  u.rate = 1;
+  window.speechSynthesis.speak(u);
+}
+function speakRhyme(a, b){
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const text = currentLang === 'en'
+    ? `${a} times ${b} equals ${a * b}`
+    : `${a} 乘 ${b} 等于 ${a * b}`;
+  speak(text);
+}
 
 /* 七套时段背景主题 */
 const THEMES = [
@@ -498,6 +583,10 @@ const ovTitleEl  = document.getElementById('ovTitle');
 const ovSubEl    = document.getElementById('ovSub');
 const ovBtnEl    = document.getElementById('ovBtn');
 const musicBtn   = document.getElementById('musicBtn');
+const pLabelEl   = document.getElementById('pLabel');
+const nLabelEl   = document.getElementById('nLabel');
+const hintEl     = document.getElementById('hint');
+const appTitleEl = document.getElementById('appTitle');
 
 /* ---------------- 游戏状态 ---------------- */
 const state = {
@@ -1066,13 +1155,19 @@ function updateHUD(){
   nHpFill.style.width = state.npcHP + '%';
   pHpNum.textContent = Math.round(state.playerHP);
   nHpNum.textContent = Math.round(state.npcHP);
+  if (pLabelEl) pLabelEl.textContent = t('playerLabel');
+  if (nLabelEl) nLabelEl.textContent = t('npcLabel');
+  if (hintEl) hintEl.textContent = t('hint');
+  if (appTitleEl) appTitleEl.textContent = t('appTitle');
+  if (musicBtn) musicBtn.title = t('musicTitle');
 }
 
 function updateLevelBadge(){
   const L = LEVELS[state.level];
   const cn = ['一','二','三','四','五','六','七'][state.level];
-  lvNameEl.textContent = `第${cn}关 · ${L.name}`;
-  lvSubEl.textContent  = `乘数 ${L.range[0]}~${L.range[1]} · ${L.blocks} 个方块 · ${L.time.toFixed(1)} 秒`;
+  const langName = t('levels', L.name);
+  lvNameEl.textContent = `${cn} ${langName}`;
+  lvSubEl.textContent  = t('lvSub', L.range[0], L.range[1], L.blocks, L.time.toFixed(1));
 }
 
 /* ---- 生成题目与方块 ---- */
@@ -1340,6 +1435,7 @@ function revealAnswer(){
   }
 
   sfxDing();
+  speakRhyme(state.q.a, state.q.b);
 
   setTimeout(() => {
     nextQuestion();
@@ -1361,14 +1457,13 @@ function nextQuestion(){
   createBlocks();
 
   questionEl.innerHTML = `${state.q.a} × ${state.q.b} = ?`;
-
   timerFill.style.width = '100%';
   timerFill.style.background = 'linear-gradient(90deg,#5ee08a,#a8e05e)';
 }
 
 /* ---- 连击提示 ---- */
 function showCombo(n){
-  comboEl.textContent = `${n} 连击！`;
+  comboEl.textContent = t('combo', n);
   comboEl.classList.remove('show');
   void comboEl.offsetWidth;
   comboEl.classList.add('show');
@@ -1441,20 +1536,20 @@ function showResult(){
   let title, sub, btnText, action;
 
   if (state.playerHP <= 0){
-    title = '决斗失败';
-    sub = `你倒在了「${LEVELS[state.level].name}」的枪口下……<br>再来一次，把乘法表练得更熟！`;
-    btnText = '重新挑战本关';
+    title = t('failTitle');
+    sub = t('failSub', LEVELS[state.level].name);
+    btnText = t('failBtn');
     action = () => startLevel(state.level);
   } else if (state.level >= LEVELS.length - 1){
-    title = '全部通关';
-    sub = '从清晨打到黎明决战，你已经成为真正的乘法格斗王！';
-    btnText = '重新开始';
+    title = t('clearTitle');
+    sub = t('clearSub');
+    btnText = t('clearBtn');
     action = () => startLevel(0);
   } else {
     const next = LEVELS[state.level + 1];
-    title = '决斗胜利';
-    sub = `下一关：${next.name}<br>乘数 ${next.range[0]}~${next.range[1]} · ${next.blocks} 个方块 · ${next.time.toFixed(1)} 秒`;
-    btnText = '进入下一关';
+    title = t('winTitle');
+    sub = t('winSub', next.name, next.range[0], next.range[1], next.blocks, next.time.toFixed(1));
+    btnText = t('winBtn');
     action = () => startLevel(state.level + 1);
   }
 
@@ -1589,9 +1684,13 @@ updateHUD();
 updateLevelBadge();
 buildGradCaches();
 
+// 菜单面板首次本地化
+ovTitleEl.textContent = t('gameTitle');
+ovSubEl.innerHTML = t('subTitle');
+ovBtnEl.textContent = t('startBtn');
+
 // 防止页面被拖动
 document.addEventListener('touchmove', e => e.preventDefault(), { passive:false });
 </script>
-<script src="https://central-tarsier-d0f203jsb0a65553-1315625949.tcloudbaseapp.com/game-visits/game-visits.js" onerror="void 0"></script>
 </body>
 </html>
