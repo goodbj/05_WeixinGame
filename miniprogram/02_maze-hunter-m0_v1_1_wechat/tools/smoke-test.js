@@ -1363,10 +1363,10 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
     const moves = calls.filter(c => c.k === 'moveTo');
     const lines = calls.filter(c => c.k === 'lineTo');
     const endCell = path[path.length - 1];
-    assert(moves.length >= 2 && lines.length >= 2 * (path.length - 1), '应有实走路径轨迹线（底衬 + 虚线两遍）');
+    assert(moves.length === 1 && lines.length === path.length, '应有极细静实线路径轨迹线（单遍，不叠底衬）');
     assert(lines.some(c => c.a[0] === (endCell.x + 0.5) * 24 &&
            c.a[1] === 64 + (endCell.y + 0.5) * 24), '轨迹线终点应落在点击目标格心');
-    assert(calls.some(c => c.k === 'setLineDash' && Array.isArray(c.a[0])), '轨迹线应有流动虚线');
+    assert(!calls.some(c => c.k === 'setLineDash'), '轨迹线不应有虚线动画');
     app.navGuide = null;
 });
 
