@@ -819,7 +819,8 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
     assert(src.indexOf('const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方左键）');
     assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0, '关闭按钮旁应有「下一个」按钮常量');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
-    assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }') >= 0, '帮助页动画应逐帧推进并驱动独立演示局');
+    assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }') >= 0,
+        '帮助页动画应逐帧推进并驱动独立演示局（第1页点击操作动画走 tapHelpStep）');
     assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
     assert(src.indexOf('drawMaze(ctx, g.maze, g.elapsed, 1);') >= 0 && src.indexOf('drawHud(ctx, d);') >= 0 && src.indexOf('drawTouchControls(ctx, d);') >= 0,
         '演示页应直接复刻游戏整屏场景：真迷宫 + 真 HUD + 真摇杆/开火控件');
@@ -845,12 +846,27 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
         t.drawHelpPage(hctx, app);
         assert(calls.filter(c => c === 'fill' || c === 'stroke' || c === 'arc').length >= 3,
             '第 ' + (p + 1) + ' 页应有图形动画绘制（fill/stroke/arc）');
-        if (p === 6) {
+        if (p === 0) {
             assert(calls.includes('lineTo') && calls.filter(c => c === 'stroke').length >= 2,
-                '第 7 页应画点击引导细轨迹线与目标光圈');
+                '第 1 页应画点击引导细轨迹线与目标光圈');
         }
     }
     app.helpOpen = false; // 收尾不影响后续
+    // 动态：第 1 页点击操作动画应让真龙沿路径前进，到终点后循环重置
+    app.helpPage = 0; app.helpOpen = true; app.tapHelpDemo = null;
+    const startHead = { x: 6, y: 8 }; // HELP_DEMO_SEED 真 1-1 出生点
+    let prevT = 0, resets = 0, moved = false;
+    for (let i = 0; i < 600; i++) {
+        t.tapHelpStep(app, 1 / 60);
+        const d = app.tapHelpDemo;
+        if (d.t < prevT) resets++;
+        prevT = d.t;
+        const h = d.game.player.cells[0];
+        if (h.x !== startHead.x || h.y !== startHead.y) moved = true;
+    }
+    assert(moved, '第 1 页动画应让龙头沿路径实际移动');
+    assert(resets >= 2, '第 1 页动画走完应自动重置循环（10 秒至少 2 轮）');
+    app.helpOpen = false;
 });
 
 ok('5关BGM：老泡儿选定 10/1/7/4/9 按 1→5 关接入，程序化合成不卡启动', () => {

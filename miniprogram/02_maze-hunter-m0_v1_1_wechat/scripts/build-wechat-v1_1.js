@@ -2862,6 +2862,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
     const nearHelpClose = (x, y) => Math.abs(x - HELP_CLOSE.x) <= HELP_CLOSE.w / 2 + 4 && Math.abs(y - HELP_CLOSE.y) <= HELP_CLOSE.h / 2 + 4;
     const nearHelpNext = (x, y) => Math.abs(x - HELP_NEXT.x) <= HELP_NEXT.w / 2 + 4 && Math.abs(y - HELP_NEXT.y) <= HELP_NEXT.h / 2 + 4;
+    app.tapHelpDemo = null;
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };`);
 
@@ -2893,7 +2894,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const renderAnchor = '        render(ctx, app);\r\n        surface.requestFrame(loop);';
     if (!js.includes(renderAnchor) && !js.includes(renderAnchor.replace(/\r\n/g, '\n'))) die('帮助页：主循环 render 锚点未找到');
     // BGM 排程 tick：每帧提前 0.32s 铺音符，不依赖 setInterval；暂停时 ctx.suspend 同步冻结
-    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; app.helpDemoStep(dt); }\r\n        bgm.tick();\r\n' + renderAnchor;
+    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }\r\n        bgm.tick();\r\n' + renderAnchor;
     js = js.replace(renderAnchor, loopNew).replace(renderAnchor.replace(/\r\n/g, '\n'), loopNew.replace(/\r\n/g, '\n'));
 
     // ④ 绘制：在 render() 末尾 drawOverlay 之后画帮助页（最上层）。
@@ -2985,7 +2986,7 @@ function helpDemoBfsDir(maze, from, goal) {
     return null;
 }
 function helpDemoStep(app, dt) {
-    if (app.helpDemo && app.helpDemo.page === 6) return; // 第 7 页「点击操作方向」：由 drawTapSteerHelp 单独画，不跑演示局
+    if (app.helpPage === 0) return; // 第 1 页「点击操作」由 tapHelpStep 驱动，不跑演示局
     const d = app.helpDemo;
     if (!d) return;
     d.t += dt;
@@ -3222,57 +3223,116 @@ function drawHelpButtons(ctx) {
     text(ctx, LANG === 'zh' ? '下一个 →' : 'NEXT →', hn.x, hn.y, 14, '#07202c', 'center', '800');
     ctx.restore();
 }
-/** 第 7 页：点击操作方向展示页——真 1-1 迷宫上演示「点 7 格内道路格 → 青色细轨迹线 → 龙头自动沿路拐弯」。 */
-function drawTapSteerHelp(ctx, app) {
-    const W = VIEW_W, p = 6;
-    const titles = LANG === 'zh' ? '点击操作' : 'TAP TO STEER';
-    drawHelpHeader(ctx, p, titles);
+/** 第 1 页「点击操作」专用演示局初始状态：真 1-1 迷宫 + 真龙 + 引导路径 + 时间线。 */
+function tapHelpCreate() {
     const tpl = generateMaze(HELP_DEMO_SEED);
     const maze = new Maze(tpl);
-    drawMaze(ctx, maze, (app.helpAnim || 0), 1);
-    // 一条 4 步的示范路径：从真出生点出发沿真道路拐弯（BFS 求路，不穿墙）
     const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
     const goal = { x: from.x - 2, y: from.y + 2 };
     const path = navFindPath(maze, from, goal) || [from];
-    // 点击范围内的淡青光晕（与真机一致，但以龙头为中心）
-    ctx.save();
-    const cx = (from.x + 0.5) * CELL, cy = HUD_TOP + (from.y + 0.5) * CELL;
+    const d = helpDemoCreate(0);
+    d.page = 0;
+    d.game.maze = maze;
+    d.game.fruits = []; d.game.bullets = []; d.game.particles = []; d.game.corpses = []; d.game.floatTexts = [];
+    d.game.enemies = []; d.game.aiStates = []; d.game.aiStalls = []; d.game.chaseTimers = []; d.game.enemyFireTimers = [];
+    d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
+    d.game.syncTrail(d.game.player);
+    const first = path[1] || from;
+    const dir = { x: first.x - from.x, y: first.y - from.y };
+    d.game.player.dir = { x: dir.x, y: dir.y };
+    d.game.player.desiredDir = { x: dir.x, y: dir.y };
+    d.game.player.moveProgress = 0;
+    // 动画节拍：0~0.6s 点按目标格（光圈放大）→ 0.6~3.4s 龙头沿路径走 → 3.4~4.8s 停顿 → 循环
+    d.t = 0; d.tapGoal = goal; d.path = path; d.from = from; d.tapPhase = 0;
+    return d;
+}
+/** 每帧推进第 1 页「点击操作」演示：用真 advance() 按路径逐格转向，走到底后重置循环。 */
+function tapHelpStep(app, dt) {
+    let d = app.tapHelpDemo;
+    if (!d) { d = app.tapHelpDemo = tapHelpCreate(); }
+    d.t += dt;
+    const cycle = 4.8;
+    if (d.t >= cycle) {
+        d = app.tapHelpDemo = tapHelpCreate();
+        d.t = dt;
+    }
+    const g = d.game, p = g.player, H = p.cells[0];
+    const path = d.path;
+    const TAP_AT = 0.6, WALK_END = 3.4;
+    if (d.t >= TAP_AT && d.t < WALK_END) {
+        d.tapPhase = 1;
+        // 逐格对齐路径：头在 path[i] 且下一步是 path[i+1]，就朝该方向走真 advance；
+        // 抵达终点格后停住，不回跳、不斜穿。
+        let idx = -1;
+        for (let i = 0; i < path.length; i++) {
+            if (H.x === path[i].x && H.y === path[i].y) idx = i;
+        }
+        if (idx >= 0 && idx < path.length - 1) {
+            const next = path[idx + 1];
+            const dir = { x: next.x - H.x, y: next.y - H.y };
+            if (dir.x && dir.y === 0 || dir.y && dir.x === 0) {
+                p.dir = dir; p.desiredDir = dir;
+                g.advance(p, dt, 2.1);
+            }
+        }
+    } else if (d.t >= WALK_END) {
+        d.tapPhase = 2;
+    } else {
+        d.tapPhase = 0;
+    }
+    d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
+    return d;
+}
+/** 第 1 页：动画演示「点 7 格内道路格 → 青色细轨迹线 → 龙头自动沿路拐弯」。 */
+function drawTapSteerHelp(ctx, app) {
+    const W = VIEW_W;
+    const d = tapHelpStep(app, 0); // drawHelpPage 在步进后调用，这里只保底不推进时间
+    const g = d.game, p = g.player, H = p.cells[0];
+    drawHelpHeader(ctx, 0, LANG === 'zh' ? '点击操作' : 'TAP TO STEER');
+    drawMaze(ctx, g.maze, app.helpAnim || 0, 1);
+    // 点击范围内的淡青光晕（与真机口径一致，以当前龙头为中心）
+    const cx = (H.x + 0.5) * CELL, cy = HUD_TOP + (H.y + 0.5) * CELL;
     const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
     halo.addColorStop(0, 'rgba(49,226,200,0.075)');
     halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
     halo.addColorStop(1, 'rgba(49,226,200,0)');
     ctx.fillStyle = halo;
     ctx.beginPath(); ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2); ctx.fill();
-    // 青色细引导线 + 点击原点脉冲光圈（与真机 0.8px / 70% 口径一致）
+    // 青色细引导线：从龙头插值位置沿剩余路径连到点击原点（与真机 0.8px / 70% 口径一致）
     const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
+    const t = Math.min(1, Math.max(0, p.moveProgress || 0));
+    const prev = (p.trail && p.trail[1]) || H;
+    const hx = (prev.x + (H.x - prev.x) * t + 0.5) * CELL;
+    const hy = HUD_TOP + (prev.y + (H.y - prev.y) * t + 0.5) * CELL;
+    const target = d.tapGoal;
+    const tx = (target.x + 0.5) * CELL, ty = HUD_TOP + (target.y + 0.5) * CELL;
+    ctx.save();
     ctx.strokeStyle = 'rgba(120,255,232,0.7)';
     ctx.lineWidth = 0.8;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    for (let i = 1; i < path.length; i++) {
-        ctx.lineTo((path[i].x + 0.5) * CELL, HUD_TOP + (path[i].y + 0.5) * CELL);
+    ctx.moveTo(hx, hy);
+    for (let i = 1; i < d.path.length; i++) {
+        ctx.lineTo((d.path[i].x + 0.5) * CELL, HUD_TOP + (d.path[i].y + 0.5) * CELL);
     }
     ctx.stroke();
-    const target = path[path.length - 1];
-    const tx = (target.x + 0.5) * CELL, ty = HUD_TOP + (target.y + 0.5) * CELL;
+    // 点击原点脉冲光圈 + 手指点按扩散圈（点下瞬间放大一圈，随后回到呼吸）
     ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
     ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(49,226,200,0.16)';
     ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
-    // 点击手指/光标标记（静态点按提示）
+    if (d.tapPhase === 0) {
+        const p0 = Math.min(1, d.t / 0.6);
+        ctx.strokeStyle = 'rgba(120,255,232,' + (0.8 * (1 - p0)).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.3 + p0 * 0.9), 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.fillStyle = 'rgba(120,255,232,0.9)';
     ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    // 真龙画在起点，头朝路径第一步
-    const d = helpDemoCreate(0); d.page = 0;
-    d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
-    d.game.syncTrail(d.game.player);
-    const first = path[1] || from;
-    const dir = { x: first.x - from.x, y: first.y - from.y };
-    d.game.player.dir = dir; d.game.player.desiredDir = dir;
-    drawCreature(ctx, d.game.player, app.helpAnim || 0, false);
+    // 真龙（含真插值轨迹绘制）沿路径前进、逐格自动拐弯
+    drawCreature(ctx, p, app.helpAnim || 0, false);
     clearShadow(ctx);
     // 说明卡 + 「关闭 / 下一个」并排按钮
     const cardW = W - 32, cardH = 118, cardX = 16, cardY = 344;
@@ -3289,7 +3349,8 @@ function drawTapSteerHelp(ctx, app) {
 `;
     const helpPage = `function drawHelpPage(ctx, app) {
     const W = VIEW_W, H = VIEW_H, p = app.helpPage || 0;
-    if (p === 6) {
+    if (p === 0) {
+        // 第 1 页「点击操作」：主循环每帧先推进 tapHelpStep，再进这里绘制
         drawTapSteerHelp(ctx, app);
         return;
     }
@@ -3301,25 +3362,25 @@ function drawTapSteerHelp(ctx, app) {
     // 整屏就是游戏自己的场景：真迷宫、真 HUD、真摇杆、真龙、真果、真子弹、真特效。
     drawDemoScene(ctx, app.helpDemo);
     // 顶部轻提示条：标题 + 页码 + 操作说明（不遮 HUD 与地图主体）
-    drawHelpHeader(ctx, p, (LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙', '点击操作']
-                                          : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH','TAP TO STEER'])[p]);
+    drawHelpHeader(ctx, p, (LANG === 'zh' ? ['点击操作', '移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙']
+                                          : ['TAP TO STEER','MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH'])[p]);
     // 底部规则说明（压在操作栏上沿，不挡地图）
     const lines = LANG === 'zh' ? [
+        ['点迷宫道路格，龙头自动寻路', '仅 7 格内生效，细线标出实走轨迹'],
         ['用左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
         ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
         ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
         ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
         ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢'],
-        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢'],
-        ['点迷宫道路格自动寻路', '仅 7 格内生效，青色细线标出实走轨迹']
+        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢']
     ] : [
+        ['Tap a maze tile to auto-steer', 'Within 7 tiles; thin line shows route'],
         ['Use the left stick to turn', 'No instant reverse. Turn in 4 directions'],
         ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
         ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
         ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
         ['Head-on crash: tie goes to you', 'Gold dragon is your length — you win'],
-        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
-        ['Tap a maze tile to auto-steer', 'Within 7 tiles; thin cyan line shows route']
+        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win']
     ];
     // 帮助提示卡片：挪到地图中间偏下，带「帮助提示」主题标题 + 放大的字号 + 底部大关闭按钮，
     // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。
@@ -3717,7 +3778,8 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.drawHome = drawHome;\r\nglobalThis.__mazeTest.HOME_START = HOME_START;\r\nglobalThis.__mazeTest.HOME_RECORDS = HOME_RECORDS;\r\nglobalThis.__mazeTest.HOME_HELP = HOME_HELP;\r\nglobalThis.__mazeTest.HOME_MUSIC = HOME_MUSIC;\r\nglobalThis.__mazeTest.HOME_LANG = HOME_LANG;\r\nglobalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;\r\n' +
         'globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;\r\n' +
         'globalThis.__mazeTest.navFindPath = navFindPath;\r\n' +
-        'globalThis.__mazeTest.drawNavGuide = drawNavGuide;');
+        'globalThis.__mazeTest.drawNavGuide = drawNavGuide;\r\n' +
+        'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 
 // 5. 写产物
