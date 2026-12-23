@@ -1141,12 +1141,14 @@ function uiSkull(ctx, cx, cy, s, color) {
     const langNew = 'const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 };';
     const musicNew = 'const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 };';
     const helpNew = 'const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }; // 帮助按钮：语言右侧等距，三键同尺寸';
-    const helpCloseNew = 'const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 }; // 帮助页关闭按钮：帮助提示卡下方大按钮（中心坐标）';
+    const helpCloseNew = 'const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 }; // 帮助页关闭按钮：帮助提示卡下方左键（中心坐标）';
+    const helpNextNew = 'const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 }; // 帮助页「下一个」按钮：与关闭并排（中心坐标）';
+    const helpCountNew = 'const HELP_COUNT = 7; // 6 页规则演示 + 第 7 页「点击操作方向」';
     const pauseNewConst = 'const PAUSE_BUTTON = {\n    x: 131, // 顶栏下行：得分卡右缘 112 → 6px 缝，26x26 卡槽与音乐/语言/帮助完全等高等距\n    y: 46,\n    r: 13,\n};';
     if (js.indexOf(langOld) < 0 || js.indexOf(musicOld) < 0) die('UI 改版：语言/音乐按钮常量锚点未找到');
     js = js.replace(langOld, langNew).replace(musicOld, musicNew);
     // 帮助按钮常量：紧跟在 MUSIC_BUTTON 定义后插入（命中函数 nearHelpButton 在 4h-99 里加）
-    js = js.replace(musicNew, musicNew + '\r\n    ' + helpNew + '\r\n    ' + helpCloseNew);
+    js = js.replace(musicNew, musicNew + '\r\n    ' + helpNew + '\r\n    ' + helpCloseNew + '\r\n    ' + helpNextNew + '\r\n    ' + helpCountNew);
     // PAUSE_BUTTON 常量行尾可能是 CRLF，用正则替换
     const pauseConstRe = /const PAUSE_BUTTON = \{[\s\S]*?\n\};/;
     if (!pauseConstRe.test(js)) die('UI 改版：PAUSE_BUTTON 常量锚点未找到');
@@ -2859,6 +2861,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     js = js.replace(nearAnchor, nearAnchor + `
     const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 4 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 4;
     const nearHelpClose = (x, y) => Math.abs(x - HELP_CLOSE.x) <= HELP_CLOSE.w / 2 + 4 && Math.abs(y - HELP_CLOSE.y) <= HELP_CLOSE.h / 2 + 4;
+    const nearHelpNext = (x, y) => Math.abs(x - HELP_NEXT.x) <= HELP_NEXT.w / 2 + 4 && Math.abs(y - HELP_NEXT.y) <= HELP_NEXT.h / 2 + 4;
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };`);
 
@@ -2870,9 +2873,12 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const tapStart = '    const handleTap = (x, y) => {\r\n        if (nearMusicButton(x, y)) {';
     if (!js.includes(tapStart) && !js.includes(tapStart.replace(/\r\n/g, '\n'))) die('帮助页：handleTap 锚点未找到');
     const tapHelp = '    const handleTap = (x, y) => {\r\n' +
-        '        if (app.helpOpen) { // 帮助页：点 ✕ 或左半关闭，其余翻页\r\n' +
+        '        if (app.helpOpen) { // 帮助页：点 ✕ 或左半关闭，点「下一个」或上方右半翻页\r\n' +
         '            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; return true; }\r\n' +
-        '            app.helpPage = (app.helpPage + 1) % 6; app.helpAnim = 0; app.helpDemo = null; return true;\r\n' +
+        '            if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2) {\r\n' +
+        '                app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0; app.helpDemo = null;\r\n' +
+        '            }\r\n' +
+        '            return true;\r\n' +
         '        }\r\n' +
         '        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }\r\n' +
         '        if (nearMusicButton(x, y)) {';
@@ -2979,6 +2985,7 @@ function helpDemoBfsDir(maze, from, goal) {
     return null;
 }
 function helpDemoStep(app, dt) {
+    if (app.helpDemo && app.helpDemo.page === 6) return; // 第 7 页「点击操作方向」：由 drawTapSteerHelp 单独画，不跑演示局
     const d = app.helpDemo;
     if (!d) return;
     d.t += dt;
@@ -3190,9 +3197,102 @@ function drawDemoScene(ctx, d) {
 `;
     js = js.replace(drawHudAnchor, helpFn + drawHudAnchor);
 
-    // ⑥ drawHelpPage：整屏实机演示 + 顶部说明条 + 右上角 ✕，点右翻页。
+    // ⑥ drawHelpPage：整屏实机演示 + 顶部说明条 + 底部「关闭 / 下一个」并排按钮。
+    const helpCommon = `function drawHelpHeader(ctx, p, title) {
+    const W = VIEW_W;
+    ctx.save();
+    ctx.fillStyle = 'rgba(4,12,24,0.98)'; ctx.fillRect(0, 0, W, 32);
+    ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
+    text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + title, 12, 16, 13, '#ffe27a', 'left', '800');
+    text(ctx, (p + 1) + ' / ' + HELP_COUNT, W - 42, 16, 11, '#7fe8dc', 'center', '700');
+    ctx.restore();
+}
+function drawHelpButtons(ctx) {
+    const hc = HELP_CLOSE, hn = HELP_NEXT;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,90,110,0.94)';
+    roundedRect(ctx, hc.x - hc.w / 2, hc.y - hc.h / 2, hc.w, hc.h, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    roundedRect(ctx, hc.x - hc.w / 2 + 0.5, hc.y - hc.h / 2 + 0.5, hc.w - 1, hc.h - 1, 12); ctx.stroke();
+    text(ctx, LANG === 'zh' ? '✕  关闭' : '✕  CLOSE', hc.x, hc.y, 14, '#fff', 'center', '800');
+    ctx.fillStyle = 'rgba(49,226,200,0.92)';
+    roundedRect(ctx, hn.x - hn.w / 2, hn.y - hn.h / 2, hn.w, hn.h, 12); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    roundedRect(ctx, hn.x - hn.w / 2 + 0.5, hn.y - hn.h / 2 + 0.5, hn.w - 1, hn.h - 1, 12); ctx.stroke();
+    text(ctx, LANG === 'zh' ? '下一个 →' : 'NEXT →', hn.x, hn.y, 14, '#07202c', 'center', '800');
+    ctx.restore();
+}
+/** 第 7 页：点击操作方向展示页——真 1-1 迷宫上演示「点 7 格内道路格 → 青色细轨迹线 → 龙头自动沿路拐弯」。 */
+function drawTapSteerHelp(ctx, app) {
+    const W = VIEW_W, p = 6;
+    const titles = LANG === 'zh' ? '点击操作' : 'TAP TO STEER';
+    drawHelpHeader(ctx, p, titles);
+    const tpl = generateMaze(HELP_DEMO_SEED);
+    const maze = new Maze(tpl);
+    drawMaze(ctx, maze, (app.helpAnim || 0), 1);
+    // 一条 4 步的示范路径：从真出生点出发沿真道路拐弯（BFS 求路，不穿墙）
+    const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
+    const goal = { x: from.x - 2, y: from.y + 2 };
+    const path = navFindPath(maze, from, goal) || [from];
+    // 点击范围内的淡青光晕（与真机一致，但以龙头为中心）
+    ctx.save();
+    const cx = (from.x + 0.5) * CELL, cy = HUD_TOP + (from.y + 0.5) * CELL;
+    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
+    halo.addColorStop(0, 'rgba(49,226,200,0.075)');
+    halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
+    halo.addColorStop(1, 'rgba(49,226,200,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2); ctx.fill();
+    // 青色细引导线 + 点击原点脉冲光圈（与真机 0.8px / 70% 口径一致）
+    const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
+    ctx.strokeStyle = 'rgba(120,255,232,0.7)';
+    ctx.lineWidth = 0.8;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let i = 1; i < path.length; i++) {
+        ctx.lineTo((path[i].x + 0.5) * CELL, HUD_TOP + (path[i].y + 0.5) * CELL);
+    }
+    ctx.stroke();
+    const target = path[path.length - 1];
+    const tx = (target.x + 0.5) * CELL, ty = HUD_TOP + (target.y + 0.5) * CELL;
+    ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(tx, ty, CELL * (0.36 + pulse * 0.1), 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(49,226,200,0.16)';
+    ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
+    // 点击手指/光标标记（静态点按提示）
+    ctx.fillStyle = 'rgba(120,255,232,0.9)';
+    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 真龙画在起点，头朝路径第一步
+    const d = helpDemoCreate(0); d.page = 0;
+    d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
+    d.game.syncTrail(d.game.player);
+    const first = path[1] || from;
+    const dir = { x: first.x - from.x, y: first.y - from.y };
+    d.game.player.dir = dir; d.game.player.desiredDir = dir;
+    drawCreature(ctx, d.game.player, app.helpAnim || 0, false);
+    clearShadow(ctx);
+    // 说明卡 + 「关闭 / 下一个」并排按钮
+    const cardW = W - 32, cardH = 118, cardX = 16, cardY = 344;
+    const big = LANG === 'zh' ? 14 : 12, sm = LANG === 'zh' ? 12 : 11;
+    ctx.save();
+    uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
+    ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 29, cardW - 28, 1);
+    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, LANG === 'zh' ? '点迷宫道路格，龙头自动寻路' : 'Tap a maze tile to auto-steer', W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
+    text(ctx, LANG === 'zh' ? '仅 7 格内生效，细线标出实走轨迹' : 'Within 7 tiles; thin line shows route', W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
+    ctx.restore();
+    drawHelpButtons(ctx);
+}
+`;
     const helpPage = `function drawHelpPage(ctx, app) {
     const W = VIEW_W, H = VIEW_H, p = app.helpPage || 0;
+    if (p === 6) {
+        drawTapSteerHelp(ctx, app);
+        return;
+    }
     if (!app.helpDemo || app.helpDemo.page !== p) {
         app.helpDemo = helpDemoCreate(p); app.helpDemo.page = p;
         app.helpDemoStep = (dt) => helpDemoStep(app, dt);
@@ -3201,14 +3301,8 @@ function drawDemoScene(ctx, d) {
     // 整屏就是游戏自己的场景：真迷宫、真 HUD、真摇杆、真龙、真果、真子弹、真特效。
     drawDemoScene(ctx, app.helpDemo);
     // 顶部轻提示条：标题 + 页码 + 操作说明（不遮 HUD 与地图主体）
-    ctx.save();
-    ctx.fillStyle = 'rgba(4,12,24,0.98)'; ctx.fillRect(0, 0, W, 32);
-    ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
-    const titles = LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙']
-                                 : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH'];
-    text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + titles[p], 12, 16, 13, '#ffe27a', 'left', '800');
-    text(ctx, (p + 1) + ' / 6', W - 42, 16, 11, '#7fe8dc', 'center', '700');
-    ctx.restore();
+    drawHelpHeader(ctx, p, (LANG === 'zh' ? ['移动', '吃果', '开火', '撞红龙', '撞黄龙', '撞绿龙', '点击操作']
+                                          : ['MOVE','GROW','FIRE','RED CRASH','GOLD CRASH','GREEN CRASH','TAP TO STEER'])[p]);
     // 底部规则说明（压在操作栏上沿，不挡地图）
     const lines = LANG === 'zh' ? [
         ['用左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
@@ -3216,14 +3310,16 @@ function drawDemoScene(ctx, d) {
         ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
         ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
         ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢'],
-        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢']
+        ['两条龙头迎面撞：长的赢', '撞绿龙：你比它长，绿龙出局、玩家赢'],
+        ['点迷宫道路格自动寻路', '仅 7 格内生效，青色细线标出实走轨迹']
     ] : [
         ['Use the left stick to turn', 'No instant reverse. Turn in 4 directions'],
         ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
         ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
         ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
         ['Head-on crash: tie goes to you', 'Gold dragon is your length — you win'],
-        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win']
+        ['Head-on crash: the longer snake wins', 'Green dragon is shorter — you win'],
+        ['Tap a maze tile to auto-steer', 'Within 7 tiles; thin cyan line shows route']
     ];
     // 帮助提示卡片：挪到地图中间偏下，带「帮助提示」主题标题 + 放大的字号 + 底部大关闭按钮，
     // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。
@@ -3236,17 +3332,11 @@ function drawDemoScene(ctx, d) {
     text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
     text(ctx, ls[0], W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
     text(ctx, ls[1], W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
-    // 下方大关闭按钮（与 HELP_CLOSE 命中区同一坐标）
-    const hc = HELP_CLOSE;
-    ctx.fillStyle = 'rgba(255,90,110,0.94)';
-    roundedRect(ctx, hc.x - hc.w / 2, hc.y - hc.h / 2, hc.w, hc.h, 12); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
-    roundedRect(ctx, hc.x - hc.w / 2 + 0.5, hc.y - hc.h / 2 + 0.5, hc.w - 1, hc.h - 1, 12); ctx.stroke();
-    text(ctx, LANG === 'zh' ? '✕  关闭' : '✕  CLOSE', hc.x, hc.y, 14, '#fff', 'center', '800');
     ctx.restore();
+    drawHelpButtons(ctx);
 }
 `;
-    js = js.replace(drawHudAnchor, helpPage + drawHudAnchor);
+    js = js.replace(drawHudAnchor, helpCommon + helpPage + drawHudAnchor);
 }
 
 // 4c8b. 本机战绩 / 我的最高分（老泡儿 2026-12-23）：单机只存本机，真排行榜留联机版上云数据库。
@@ -3316,7 +3406,7 @@ function drawRecordsPanel(ctx, app) {
     js = js.replace(beforeHelp, recordsPanel.trim() + '\r\n' + beforeHelp);
 
     // ② 常量与命中判定：插在 HELP_CLOSE 定义后
-    const hcAnchor = 'const HELP_CLOSE = { x: 156, y: 441, w: 116, h: 30 };';
+    const hcAnchor = 'const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };';
     if (!js.includes(hcAnchor)) die('本机战绩：HELP_CLOSE 锚点未找到');
     js = js.replace(hcAnchor, hcAnchor + '\r\n' +
         '    // 开始页「本机战绩」入口热区（开始卡内 cy+60..86，cy=268 → 328..354，中心 341）\r\n' +
