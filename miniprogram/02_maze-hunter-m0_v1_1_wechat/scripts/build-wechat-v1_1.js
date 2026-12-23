@@ -312,8 +312,9 @@ js = js.replace(recordsAnchor, recordsLayer.trim() + '\n' + recordsAnchor);
 // 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
 // ============================================================
 js = js.replace("onKeyDown() { },", "onKeyDown() { /* 微信小游戏无键盘事件，帮助页文案只写摇杆 */ },");
-js = js.replace("paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',", "paused: '已暂停', pauseHint: '点按屏幕或 ▶ 继续',");
-js = js.replace("paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',", "paused: 'Paused', pauseHint: 'Tap screen or ▶ to resume',");
+// pauseHint（暂停页「点按屏幕或 ▶ 继续」提示条）已随提示条一并删除，连 i18n 死词条一起清
+js = js.replace("paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',", "paused: '已暂停',");
+js = js.replace("paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',", "paused: 'Paused',");
 js = js.replace("startHint: '点击 ▶ 开始',", "startHint: '点按 ▶ 开始',");
 
 // 顶栏热区随等高 26px/间距 6px 的新布局收紧：32x32 等宽、相邻零重叠，避免误触隔壁按钮。
@@ -1751,26 +1752,26 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     // 水晶主卡（开始/暂停共用）：渐变玻璃 + 外发光 + 双层霓虹描边 + 顶部高光 + 斜光束
     ctx.save();
     ctx.shadowColor = 'rgba(49,226,200,0.4)'; ctx.shadowBlur = 24;
-    const card = ctx.createLinearGradient(cx - 132, cy - 92, cx + 132, cy + 96);
+    const card = ctx.createLinearGradient(cx - 132, cy - 102, cx + 132, cy + 104);
     card.addColorStop(0, 'rgba(16,42,72,0.96)');
     card.addColorStop(0.5, 'rgba(9,25,48,0.96)');
     card.addColorStop(1, 'rgba(6,16,34,0.96)');
     ctx.fillStyle = card;
-    roundedRect(ctx, cx - 132, cy - 92, 264, 184, 18); ctx.fill();
+    roundedRect(ctx, cx - 132, cy - 102, 264, 206, 18); ctx.fill();
     clearShadow(ctx);
     ctx.strokeStyle = 'rgba(49,226,200,0.8)'; ctx.lineWidth = 2;
-    roundedRect(ctx, cx - 131, cy - 91, 262, 182, 17); ctx.stroke();
+    roundedRect(ctx, cx - 131, cy - 101, 262, 204, 17); ctx.stroke();
     ctx.strokeStyle = 'rgba(49,226,200,0.25)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 127, cy - 87, 254, 174, 15); ctx.stroke();
+    roundedRect(ctx, cx - 127, cy - 97, 254, 196, 15); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    roundedRect(ctx, cx - 112, cy - 84, 224, 2, 1); ctx.fill();
+    roundedRect(ctx, cx - 112, cy - 94, 224, 2, 1); ctx.fill();
     ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = UIK.sky;
-    ctx.beginPath(); ctx.moveTo(cx - 132, cy - 92); ctx.lineTo(cx - 40, cy - 92);
-    ctx.lineTo(cx - 100, cy + 92); ctx.lineTo(cx - 132, cy + 92); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 132, cy - 102); ctx.lineTo(cx - 40, cy - 102);
+    ctx.lineTo(cx - 100, cy + 104); ctx.lineTo(cx - 132, cy + 104); ctx.closePath(); ctx.fill();
     ctx.restore();
     // 四角水晶点
     ctx.fillStyle = 'rgba(49,226,200,0.7)';
-    const corners = [[cx - 122, cy - 82], [cx + 122, cy - 82], [cx - 122, cy + 82], [cx + 122, cy + 82]];
+    const corners = [[cx - 122, cy - 92], [cx + 122, cy - 92], [cx - 122, cy + 92], [cx + 122, cy + 92]];
     for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
     if (!started) {
@@ -1794,27 +1795,24 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         roundedRect(ctx, cx - 91.5, cy + 60.5, 183, 25, 12); ctx.stroke();
         text(ctx, t('records') + '  ›', cx, cy + 73, 13, '#ffe27a', 'center', '700');
     } else {
-        uiTransport(ctx, cx, cy - 58, 'pause', UIK.teal);
+        uiTransport(ctx, cx, cy - 76, 'pause', UIK.teal);
         const pt = t('paused');
-        uiGlow(ctx, pt, cx, cy - 32, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
-        const ph = t('pauseHint');
-        uiGlass(ctx, cx - 112, cy - 4, 224, 26, 12, 0.6);
-        text(ctx, ph, cx, cy + 9, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        uiGlow(ctx, pt, cx, cy - 52, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
         // 继续游戏：暂停卡主按钮（与下方两个次按钮分层，避免误触）
-        uiGlass(ctx, cx - 92, cy + 28, 184, 30, 12, 0.75);
+        uiGlass(ctx, cx - 92, cy - 22, 184, 34, 13, 0.78);
         ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.75)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 28.5, 183, 29, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('resume'), cx, cy + 43, 13, '#9dffe4', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy - 21.5, 183, 33, 13); ctx.stroke(); ctx.restore();
+        text(ctx, t('resume'), cx, cy - 5, 14, '#9dffe4', 'center', '800');
         // 返回首页：保留当前对局进度与本机战绩
-        uiGlass(ctx, cx - 92, cy + 62, 184, 26, 12, 0.62);
+        uiGlass(ctx, cx - 92, cy + 24, 184, 30, 12, 0.62);
         ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.55)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 62.5, 183, 25, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('backHome'), cx, cy + 75, 12, '#c5eaff', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy + 24.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('backHome'), cx, cy + 39, 13, '#c5eaff', 'center', '700');
         // 重玩游戏：与重新打开小程序同效，从 1-1 开始、所有数据初始化（老泡儿 2026-12-23）
-        uiGlass(ctx, cx - 92, cy + 94, 184, 26, 12, 0.62);
+        uiGlass(ctx, cx - 92, cy + 66, 184, 30, 12, 0.62);
         ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.65)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 94.5, 183, 25, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('restartGame') + '  ↻', cx, cy + 107, 12, '#ff9fb0', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy + 66.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('restartGame') + '  ↻', cx, cy + 81, 13, '#ff9fb0', 'center', '700');
     }
 }`;
     js = replaceFunction(js, 'drawPauseOverlay', pauseNew);
@@ -3633,9 +3631,9 @@ function drawSettingsPanel(ctx, app) {
         '    const SET_LANG = { x: 156, y: 324, w: 236, h: 44 };\r\n' +
         '    const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };\r\n' +
         '    const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };\r\n' +
-        '    const PAUSE_RESUME = { x: 156, y: 311, w: 184, h: 30 };\r\n' +
-        '    const PAUSE_HOME = { x: 156, y: 343, w: 184, h: 26 };\r\n' +
-        '    const RESTART_GAME = { x: 156, y: 375, w: 184, h: 26 };\r\n' +
+        '    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };\r\n' +
+        '    const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };\r\n' +
+        '    const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };\r\n' +
         '    const nearRect = (b, x, y, pad) => Math.abs(x - b.x) <= b.w / 2 + (pad || 4) && Math.abs(y - b.y) <= b.h / 2 + (pad || 4);\r\n' +
         '    const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };\r\n' +
         '    const HELP_COUNT = 6;\r\n' +

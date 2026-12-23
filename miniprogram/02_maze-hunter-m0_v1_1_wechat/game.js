@@ -3108,7 +3108,7 @@ const I18N = {
         title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', headLives: '头', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点按 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
-        paused: '已暂停', pauseHint: '点按屏幕或 ▶ 继续',
+        paused: '已暂停',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '手机端点按任意处重开',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
@@ -3137,7 +3137,7 @@ const I18N = {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
-        paused: 'Paused', pauseHint: 'Tap screen or ▶ to resume',
+        paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap anywhere to restart',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
@@ -7470,9 +7470,9 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const SET_LANG = { x: 156, y: 324, w: 236, h: 44 };
     const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };
     const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };
-    const PAUSE_RESUME = { x: 156, y: 311, w: 184, h: 30 };
-    const PAUSE_HOME = { x: 156, y: 343, w: 184, h: 26 };
-    const RESTART_GAME = { x: 156, y: 375, w: 184, h: 26 };
+    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
+    const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
+    const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
     const nearRect = (b, x, y, pad) => Math.abs(x - b.x) <= b.w / 2 + (pad || 4) && Math.abs(y - b.y) <= b.h / 2 + (pad || 4);
     const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };
     const HELP_COUNT = 6;
@@ -7672,26 +7672,26 @@ function drawPauseOverlay(ctx, started, app) {
     // 水晶主卡（开始/暂停共用）：渐变玻璃 + 外发光 + 双层霓虹描边 + 顶部高光 + 斜光束
     ctx.save();
     ctx.shadowColor = 'rgba(49,226,200,0.4)'; ctx.shadowBlur = 24;
-    const card = ctx.createLinearGradient(cx - 132, cy - 92, cx + 132, cy + 96);
+    const card = ctx.createLinearGradient(cx - 132, cy - 102, cx + 132, cy + 104);
     card.addColorStop(0, 'rgba(16,42,72,0.96)');
     card.addColorStop(0.5, 'rgba(9,25,48,0.96)');
     card.addColorStop(1, 'rgba(6,16,34,0.96)');
     ctx.fillStyle = card;
-    roundedRect(ctx, cx - 132, cy - 92, 264, 184, 18); ctx.fill();
+    roundedRect(ctx, cx - 132, cy - 102, 264, 206, 18); ctx.fill();
     clearShadow(ctx);
     ctx.strokeStyle = 'rgba(49,226,200,0.8)'; ctx.lineWidth = 2;
-    roundedRect(ctx, cx - 131, cy - 91, 262, 182, 17); ctx.stroke();
+    roundedRect(ctx, cx - 131, cy - 101, 262, 204, 17); ctx.stroke();
     ctx.strokeStyle = 'rgba(49,226,200,0.25)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 127, cy - 87, 254, 174, 15); ctx.stroke();
+    roundedRect(ctx, cx - 127, cy - 97, 254, 196, 15); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    roundedRect(ctx, cx - 112, cy - 84, 224, 2, 1); ctx.fill();
+    roundedRect(ctx, cx - 112, cy - 94, 224, 2, 1); ctx.fill();
     ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = UIK.sky;
-    ctx.beginPath(); ctx.moveTo(cx - 132, cy - 92); ctx.lineTo(cx - 40, cy - 92);
-    ctx.lineTo(cx - 100, cy + 92); ctx.lineTo(cx - 132, cy + 92); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 132, cy - 102); ctx.lineTo(cx - 40, cy - 102);
+    ctx.lineTo(cx - 100, cy + 104); ctx.lineTo(cx - 132, cy + 104); ctx.closePath(); ctx.fill();
     ctx.restore();
     // 四角水晶点
     ctx.fillStyle = 'rgba(49,226,200,0.7)';
-    const corners = [[cx - 122, cy - 82], [cx + 122, cy - 82], [cx - 122, cy + 82], [cx + 122, cy + 82]];
+    const corners = [[cx - 122, cy - 92], [cx + 122, cy - 92], [cx - 122, cy + 92], [cx + 122, cy + 92]];
     for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
     if (!started) {
@@ -7715,27 +7715,24 @@ function drawPauseOverlay(ctx, started, app) {
         roundedRect(ctx, cx - 91.5, cy + 60.5, 183, 25, 12); ctx.stroke();
         text(ctx, t('records') + '  ›', cx, cy + 73, 13, '#ffe27a', 'center', '700');
     } else {
-        uiTransport(ctx, cx, cy - 58, 'pause', UIK.teal);
+        uiTransport(ctx, cx, cy - 76, 'pause', UIK.teal);
         const pt = t('paused');
-        uiGlow(ctx, pt, cx, cy - 32, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
-        const ph = t('pauseHint');
-        uiGlass(ctx, cx - 112, cy - 4, 224, 26, 12, 0.6);
-        text(ctx, ph, cx, cy + 9, ph.length > 24 ? 10 : 12, '#9fc3d1', 'center');
+        uiGlow(ctx, pt, cx, cy - 52, pt.length > 6 ? 22 : 26, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '800');
         // 继续游戏：暂停卡主按钮（与下方两个次按钮分层，避免误触）
-        uiGlass(ctx, cx - 92, cy + 28, 184, 30, 12, 0.75);
+        uiGlass(ctx, cx - 92, cy - 22, 184, 34, 13, 0.78);
         ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.75)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 28.5, 183, 29, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('resume'), cx, cy + 43, 13, '#9dffe4', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy - 21.5, 183, 33, 13); ctx.stroke(); ctx.restore();
+        text(ctx, t('resume'), cx, cy - 5, 14, '#9dffe4', 'center', '800');
         // 返回首页：保留当前对局进度与本机战绩
-        uiGlass(ctx, cx - 92, cy + 62, 184, 26, 12, 0.62);
+        uiGlass(ctx, cx - 92, cy + 24, 184, 30, 12, 0.62);
         ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.55)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 62.5, 183, 25, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('backHome'), cx, cy + 75, 12, '#c5eaff', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy + 24.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('backHome'), cx, cy + 39, 13, '#c5eaff', 'center', '700');
         // 重玩游戏：与重新打开小程序同效，从 1-1 开始、所有数据初始化（老泡儿 2026-12-23）
-        uiGlass(ctx, cx - 92, cy + 94, 184, 26, 12, 0.62);
+        uiGlass(ctx, cx - 92, cy + 66, 184, 30, 12, 0.62);
         ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.65)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 91.5, cy + 94.5, 183, 25, 12); ctx.stroke(); ctx.restore();
-        text(ctx, t('restartGame') + '  ↻', cx, cy + 107, 12, '#ff9fb0', 'center', '700');
+        roundedRect(ctx, cx - 91.5, cy + 66.5, 183, 29, 12); ctx.stroke(); ctx.restore();
+        text(ctx, t('restartGame') + '  ↻', cx, cy + 81, 13, '#ff9fb0', 'center', '700');
     }
 }
 /** 建局；供平台层和自测脚本共用。 */

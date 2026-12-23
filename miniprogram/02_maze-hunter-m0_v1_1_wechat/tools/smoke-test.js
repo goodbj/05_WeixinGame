@@ -1188,7 +1188,7 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     assert(typeof app.restartGame === 'function', 'app.restartGame 应存在');
     assert(src.includes("restartGame: '重玩游戏'") && src.includes("text(ctx, t('restartGame') + '  ↻'"),
         '暂停卡应有「重玩游戏 ↻」按钮');
-    assert(src.includes('const RESTART_GAME = { x: 156, y: 375, w: 184, h: 26 };'), '重玩按钮命中区应与暂停卡绘制一致');
+    assert(src.includes('const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };'), '重玩按钮命中区应与暂停卡绘制一致');
     assert(src.includes('if (nearRect(RESTART_GAME, x, y)) { app.restartGame(); return true; }'),
         '暂停态点重玩应走统一分发，不触发继续');
     app.level = 3; app.round = 2;
