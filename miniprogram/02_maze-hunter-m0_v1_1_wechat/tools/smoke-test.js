@@ -808,17 +808,16 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(game.fruits.length === before, '场上已有果时不应再刷第二颗');
 });
 
-ok('帮助页：语言按钮旁 ? 按钮打开，6 页（点击操作+摇杆移动+吃果+开火+撞红龙+撞黄龙）逐页渲染不崩', () => {
+ok('帮助页：首页「玩法帮助」打开，6 页（点击操作+摇杆移动+吃果+开火+撞红龙+撞黄龙）逐页渲染不崩', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
-    assert(src.indexOf('const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }') >= 0, '语言按钮旁应有帮助按钮常量');
-    assert(src.indexOf('const nearHelpButton =') >= 0, '应有帮助按钮命中判定');
-    assert(src.indexOf("if (nearHelpButton(x, y)) { app.helpOpen = true;") >= 0, '点 ? 应打开帮助页');
+    assert(src.indexOf('const HOME_HELP = { x: 212, y: 399, w: 100, h: 38 };') >= 0, '首页应有玩法帮助按钮常量');
+    assert(src.indexOf("if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }") >= 0, '点首页「玩法帮助」应打开帮助页');
     assert(src.indexOf('const HELP_COUNT = 6;') >= 0 && src.indexOf('if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2)') >= 0, '点「下一提示」/上方右半应翻页（6页循环）');
     assert(src.indexOf('const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方左键）');
     assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0 && src.indexOf('下一提示 →') >= 0, '关闭按钮旁应有「下一提示」按钮');
-    assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
+    assert(src.indexOf("if (app.homePanel === 'help') drawHelpPage(ctx, app);") >= 0, '帮助页应画在首页最上层');
     assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }') >= 0,
         '帮助页动画应逐帧推进并驱动独立演示局（第1页点击操作动画走 tapHelpStep）');
     assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
@@ -1041,10 +1040,10 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
     assert(src.indexOf("records: '本机战绩'") >= 0 && src.indexOf('排行榜') < 0,
         '单机版只叫本机战绩，不叫排行榜（真榜留联机版）');
     assert(src.indexOf("myBest: '我的最高分'") >= 0, '应有我的最高分词条');
-    assert(src.indexOf("if (!started && nearRecordsEntry(x, y))") >= 0,
-        '开始页应在本机战绩入口打开面板');
-    assert(src.indexOf('if (app.recordsOpen) { // 战绩面板') >= 0 && src.indexOf('if (app.recordsOpen) drawRecordsPanel(ctx, app);') >= 0,
-        '战绩面板应拦截点击并画在最上层');
+    assert(src.indexOf("if (nearHome(HOME_RECORDS, x, y)) { openHomePanel('records'); return true; }") >= 0,
+        '首页应在本机战绩入口打开面板');
+    assert(src.indexOf("if (app.homePanel === 'records' || app.homePanel === 'settings')") >= 0 && src.indexOf("else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);") >= 0,
+        '战绩面板应拦截点击并画在首页最上层');
     assert(src.indexOf('app.records = appendRecord({') >= 0 && src.indexOf("saveString('maze-hunter-best', String(best));") >= 0,
         '结算落定应与最高分同处一次性记一条战绩');
     // 动态①：坏数据兜底为空
@@ -1185,14 +1184,13 @@ ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击�
 });
 
 ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初始化', () => {
-    const app = sandbox.__mazeHunter;
+    const app = sandbox.__mazeHunter, T = sandbox.__mazeTest;
     assert(typeof app.restartGame === 'function', 'app.restartGame 应存在');
     assert(src.includes("restartGame: '重玩游戏'") && src.includes("text(ctx, t('restartGame') + '  ↻'"),
         '暂停卡应有「重玩游戏 ↻」按钮');
-    assert(src.includes('const RESTART_GAME = { x: 156, y: 313, w: 184, h: 30 };') &&
-           src.includes('const nearRestartGame = (x, y)'), '重玩按钮命中区应与绘制一致');
-    assert(src.includes('if (paused && started && nearRestartGame(x, y)) { app.restartGame(); return true; }'),
-        '暂停态点重玩应优先于「点任意处继续」');
+    assert(src.includes('const RESTART_GAME = { x: 156, y: 375, w: 184, h: 26 };'), '重玩按钮命中区应与暂停卡绘制一致');
+    assert(src.includes('if (nearRect(RESTART_GAME, x, y)) { app.restartGame(); return true; }'),
+        '暂停态点重玩应走统一分发，不触发继续');
     app.level = 3; app.round = 2;
     app.hud.score = 4560; app.hud.best = 4560; app.hud.kills = 7; app.hud.time = 99;
     app.game.lives = 1; app.game.headLives = 3;
@@ -1213,7 +1211,7 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     assert(app.game.lives === sandbox.__mazeTest.TUNING.maxLives && app.game.headLives === 0 && app.game.kills === 0 && app.game.score === 0,
         '重玩后命数/头命/击杀/局内分全回初始');
 
-    // 动态点击验证：走真实触摸链路 开始 → playing → 暂停 → 点重玩按钮 156,313
+    // 动态点击验证：走真实触摸链路 开始 → playing → 暂停 → 点重玩按钮
     const L = sandbox.__wxLayout;
     const tapAt = (lx, ly) => {
         const e = { touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }] };
@@ -1223,25 +1221,25 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     assert(app.started === true && app.paused === false, '点顶栏 ▶ 应进入游戏');
     app.level = 5; app.round = 4;
     sandbox.__mazeTest.appendRecord({ score: 999, level: 5, round: 4, kills: 9, win: false, ts: Date.now() });
-    tapAt(131, 46); // ▶ 暂停
-    assert(app.started === true && app.paused === true, '再点顶栏 ▶ 应暂停');
-    tapAt(156, 313); // 暂停卡「重玩游戏 ↻」
-    assert(app.started === false && app.paused === true && app.level === 1 && app.round === 1,
-        '暂停态点重玩按钮应直接回 1-1，不触发继续');
+    tapAt(T.PAUSE_BUTTON.x, T.PAUSE_BUTTON.y); // ▶ 暂停
+    assert(app.started === true && app.paused === true && app.screen === 'paused', '再点顶栏 ▶ 应暂停');
+    tapAt(T.RESTART_GAME.x, T.RESTART_GAME.y); // 暂停卡「重玩游戏 ↻」
+    assert(app.started === false && app.paused === true && app.screen === 'home' && app.level === 1 && app.round === 1,
+        '暂停态点重玩按钮应直接回首页 1-1，不触发继续');
     assert(sandbox.__mazeTest.loadRecords().totalGames === 0 && sandbox.__mazeTest.loadRecords().list.length === 0,
         '真实点击重玩后本机战绩应清空');
     tapAt(156, 343); // 重玩后点主界面「开始游戏」应能正常从 1-1 开跑
     assert(app.started === true && app.paused === false && app.level === 1 && app.round === 1,
         '重玩后点主界面「开始游戏」应正常从 1-1 开跑（闭包 started/paused 已同步）');
-    // 战绩面板打开时点任意处只关面板，不触发暂停态重玩
-    app.paused = true; app.recordsOpen = true;
-    tapAt(156, 313);
-    assert(app.recordsOpen === false && app.paused === true,
-        '战绩面板打开时点任意处只关面板，不触发暂停态重玩');
-    // 战绩面板打开时点开始页战绩入口热区(156,341)，也只关面板不穿透开跑
-    app.recordsOpen = true; app.started = false; app.paused = true;
-    tapAt(156, 341);
-    assert(app.recordsOpen === false && app.started === false && app.paused === true,
+    // 战绩面板打开时点面板内任意处只关面板，不误触首页按钮
+    app.setScreen('home'); app.openHomePanel('records');
+    tapAt(T.SET_MUSIC.x, T.SET_MUSIC.y);
+    assert(app.homePanel === null && app.screen === 'home',
+        '战绩面板打开时点任意处只关面板，不穿透首页');
+    // 战绩面板打开时点开始页战绩入口热区，也只关面板不穿透开跑
+    app.openHomePanel('records');
+    tapAt(T.HOME_RECORDS.x, T.HOME_RECORDS.y);
+    assert(app.homePanel === null && app.screen === 'home',
         '开始页点战绩面板任意处只关面板，不误触开跑');
 });
 
@@ -1258,9 +1256,9 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     const app = sandbox.__mazeHunter, T = sandbox.__mazeTest;
     assert(typeof T.drawHome === 'function' && typeof T.HOME_START === 'object',
         '主界面绘制与热区常量应存在');
-    assert(src.includes('if (!app.started) {\n        drawHome(ctx, app);') ||
-           src.includes('if (!app.started) {\r\n        drawHome(ctx, app);'),
-        '未开局时 render 应直接画全屏主界面并 return，不画局内 HUD/摇杆');
+    assert(src.includes("if (app.screen === 'home') {\n        drawHome(ctx, app);") ||
+           src.includes("if (app.screen === 'home') {\r\n        drawHome(ctx, app);"),
+        '首页态 render 应直接画全屏主界面并 return，不画局内 HUD/摇杆');
     assert(T.I18N.zh.help === '玩法帮助' && T.I18N.en.help === 'How to Play',
         '帮助按钮应走 I18N 词条，不露 key');
     // 动态绘制：主界面不崩、有实打实的卡片/标题绘制
@@ -1286,22 +1284,26 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     app.restartGame();
     assert(app.started === false && app.paused === true, '重玩后应停在主界面');
     tapAt(T.HOME_HELP.x, T.HOME_HELP.y);
-    assert(app.helpOpen === true && app.started === false, '主界面点「玩法帮助」应开帮助页且不误开跑');
-    app.helpOpen = false;
+    assert(app.helpOpen === true && app.homePanel === 'help' && app.started === false, '主界面点「玩法帮助」应开帮助页且不误开跑');
+    app.closeHomePanel();
     tapAt(T.HOME_RECORDS.x, T.HOME_RECORDS.y);
-    assert(app.recordsOpen === true && app.started === false, '主界面点「本机战绩」应开战绩面板且不误开跑');
-    app.recordsOpen = false;
-    const lang0 = wxStub._store['maze-hunter-lang'] || 'zh';
-    tapAt(T.HOME_LANG.x, T.HOME_LANG.y);
-    assert(wxStub._store['maze-hunter-lang'] !== lang0 && app.started === false,
-        '主界面点「中/EN」应切语言且不误开跑');
-    tapAt(T.HOME_LANG.x, T.HOME_LANG.y);
+    assert(app.recordsOpen === true && app.homePanel === 'records' && app.started === false, '主界面点「本机战绩」应开战绩面板且不误开跑');
+    app.closeHomePanel();
+    tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    assert(app.settingsOpen === true && app.homePanel === 'settings' && app.started === false, '主界面点「设置」应开设置页且不误开跑');
     const music0 = wxStub._store['maze-hunter-music'];
-    tapAt(T.HOME_MUSIC.x, T.HOME_MUSIC.y);
-    assert(wxStub._store['maze-hunter-music'] !== music0 && app.started === false,
-        '主界面点音符应切音乐且不误开跑');
+    tapAt(T.SET_MUSIC.x, T.SET_MUSIC.y);
+    assert(wxStub._store['maze-hunter-music'] !== music0 && app.started === false, '设置页点「背景音乐」应切换且不误开跑');
+    const sfx0 = wxStub._store['maze-hunter-sfx'];
+    tapAt(T.SET_SFX.x, T.SET_SFX.y);
+    assert(wxStub._store['maze-hunter-sfx'] !== sfx0 && T.getSfxOn() === (sfx0 === 'off'), '设置页点「游戏音效」应切换且持久化');
+    const lang0 = wxStub._store['maze-hunter-lang'] || 'zh';
+    tapAt(T.SET_LANG.x, T.SET_LANG.y);
+    assert(wxStub._store['maze-hunter-lang'] !== lang0 && app.started === false, '设置页点「界面语言」应切换且不误开跑');
+    tapAt(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    assert(app.homePanel === null && app.settingsOpen === false, '设置页点「返回」应关掉设置页回首页');
     tapAt(T.HOME_START.x, T.HOME_START.y);
-    assert(app.started === true && app.paused === false, '主界面点「开始游戏」应正常进局');
+    assert(app.started === true && app.paused === false && app.screen === 'playing', '主界面点「开始游戏」应正常进局');
 });
 
 ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影响、手动一碰即取消', () => {
@@ -1309,7 +1311,7 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
     const app = sandbox.__mazeHunter;
     assert(T.NAV_MAX_STEPS === 7, '局部导航上限应为 7 格');
     assert(typeof T.navFindPath === 'function' && typeof T.drawNavGuide === 'function', '应导出寻路与光圈绘制探针');
-    assert(src.includes('if (app.navGuide && !paused && !app.helpOpen)'), '主循环应逐格推进引导');
+    assert(src.includes("if (app.navGuide && app.screen === 'playing')"), '主循环应逐格推进引导');
     assert(src.includes('app.navGuide = null;'), '手动/换关/暂停等应能取消引导');
 
     // 动态①：BFS 限距 + 只走道路 + 相邻格逐格可走
