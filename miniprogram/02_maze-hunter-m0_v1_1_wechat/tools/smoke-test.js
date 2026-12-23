@@ -1283,6 +1283,7 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     });
     app.restartGame();
     assert(app.started === false && app.paused === true, '重玩后应停在主界面');
+    assert(app.runActive === false, '重玩后 runActive 应为 false（主界面显示「开始游戏」）');
     tapAt(T.HOME_HELP.x, T.HOME_HELP.y);
     assert(app.helpOpen === true && app.homePanel === 'help' && app.started === false, '主界面点问号应开帮助页且不误开跑');
     app.closeHomePanel();
@@ -1304,6 +1305,7 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     assert(app.homePanel === null && app.settingsOpen === false, '设置页点「返回」应关掉设置页回首页');
     tapAt(T.HOME_START.x, T.HOME_START.y);
     assert(app.started === true && app.paused === false && app.screen === 'playing', '主界面点「开始游戏」应正常进局');
+    assert(app.runActive === true, '进入对局后 runActive 应为 true（回主界面应显示「继续游戏」）');
 });
 
 ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影响、手动一碰即取消', () => {

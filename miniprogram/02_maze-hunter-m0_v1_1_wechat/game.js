@@ -6375,7 +6375,8 @@ function drawHome(ctx, app) {
     ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
     roundedRect(ctx, cx - 105.5, startY + 0.5, 211, 49, 16); ctx.stroke(); ctx.restore();
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
-    text(ctx, t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
+    text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
     // 我的最高分：卡片即战绩入口（点它进战绩）
     const rec = app.records || loadRecords();
     const bestY = 410;
@@ -7787,7 +7788,7 @@ function boot() {
         app.paused = paused;
         app.navGuide = null;
         if (next !== 'home') { app.homePanel = null; app.helpOpen = false; app.recordsOpen = false; app.settingsOpen = false; }
-        if (next === 'playing') bgm.resume();
+        if (next === 'playing') { app.runActive = true; bgm.resume(); }
         else bgm.pause();
     };
     const openHomePanel = (panel) => {
@@ -7821,7 +7822,7 @@ function boot() {
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
         game: null, hud, control, surface, level: 1, round: 1,
-        screen: 'home', homePanel: null, setScreen, openHomePanel, closeHomePanel,
+        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel,
  generating: false,
         paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         get musicOn() { return MUSIC_ON; },
@@ -7933,6 +7934,7 @@ function boot() {
         paused = false;
         app.paused = false;
         app.screen = 'playing';
+        app.runActive = true;
         shake = 0;
         app.shake = 0;
         resultSaved = false;
@@ -8055,6 +8057,7 @@ function boot() {
         app.screen = 'home';
         paused = true; app.paused = true;
         started = false; app.started = false;
+        app.runActive = false;
         bgm.stop();
         app.level = 1; app.round = 1;
         applyLevel(1);
@@ -8365,6 +8368,7 @@ globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;
 globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;
 globalThis.__mazeTest.getSfxOn = () => SFX_ON;
 globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;
+globalThis.__mazeTest.getRunActive = () => app.runActive;
 
 })();
 

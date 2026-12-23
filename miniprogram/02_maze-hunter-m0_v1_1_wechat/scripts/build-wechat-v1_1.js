@@ -1346,7 +1346,8 @@ function drawHome(ctx, app) {
     ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
     roundedRect(ctx, cx - 105.5, startY + 0.5, 211, 49, 16); ctx.stroke(); ctx.restore();
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
-    text(ctx, t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
+    text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
     // 我的最高分：卡片即战绩入口（点它进战绩）
     const rec = app.records || loadRecords();
     const bestY = 410;
@@ -1474,7 +1475,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         app.paused = paused;
         app.navGuide = null;
         if (next !== 'home') { app.homePanel = null; app.helpOpen = false; app.recordsOpen = false; app.settingsOpen = false; }
-        if (next === 'playing') bgm.resume();
+        if (next === 'playing') { app.runActive = true; bgm.resume(); }
         else bgm.pause();
     };
     const openHomePanel = (panel) => {
@@ -1492,7 +1493,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     if (!js.includes(appObjAnchor) && !js.includes(appObjAnchor.replace(/\r\n/g, '\n')))
         die('状态机：app 对象锚点未找到');
     js = js.replace(appObjAnchor, appObjAnchor.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n') + '\r\n' +
-        "        screen: 'home', homePanel: null, setScreen, openHomePanel, closeHomePanel,\r\n");
+        "        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel,\r\n");
     js = replaceFunction(js, 'drawHud', hudNew);
 
     // 4h-3. 底栏：玻璃渐变 + 确定性星尘 + 矢量箭头摇杆 + 矢量播放/暂停 + 呼吸开火钮
@@ -3657,6 +3658,7 @@ function drawSettingsPanel(ctx, app) {
         '        app.screen = \'home\';\r\n' +
         '        paused = true; app.paused = true;\r\n' +
         '        started = false; app.started = false;\r\n' +
+        '        app.runActive = false;\r\n' +
         '        bgm.stop();\r\n' +
         '        app.level = 1; app.round = 1;\r\n' +
         '        applyLevel(1);\r\n' +
@@ -3808,7 +3810,8 @@ function drawSettingsPanel(ctx, app) {
         'globalThis.__mazeTest.SET_LANG = SET_LANG;\r\n' +
         'globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\r\n' +
         'globalThis.__mazeTest.getSfxOn = () => SFX_ON;\r\n' +
-        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;');
+        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n' +
+        'globalThis.__mazeTest.getRunActive = () => app.runActive;');
 }
 
 // 4c9. 局部 7 格点击自动引导（老泡儿 2026-12-23 定稿：全图 BFS 算最短路、只采用头起 ≤7 格路径；
@@ -3995,7 +3998,8 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;\r\n' +
         'globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;\r\n' +
         'globalThis.__mazeTest.getSfxOn = () => SFX_ON;\r\n' +
-        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;');
+        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n' +
+        'globalThis.__mazeTest.getRunActive = () => app.runActive;');
 }
 
 // 4y. 标准状态机收口（老泡儿 2026-12-24）：清理遗留的 togglePause 多用途与 paused 双重真源。
@@ -4013,7 +4017,7 @@ function drawNavGuide(ctx, app) {
     // startLevel：新关/换关后统一回到 playing 屏
     const startFlag = '        started = true;\r\n        app.started = true;\r\n        paused = false;\r\n        app.paused = false;';
     if (!js.includes(startFlag)) die('状态机收口：startLevel 标志锚点未找到');
-    js = js.replace(startFlag, startFlag + "\r\n        app.screen = 'playing';");
+    js = js.replace(startFlag, startFlag + "\r\n        app.screen = 'playing';\r\n        app.runActive = true;");
     // render：暂停卡由 app.screen 控制
     const pauseRender = /    if \(app\.paused && game\.phase === 'playing'\)\r?\n        drawPauseOverlay\(ctx, app\.started\);/;
     if (!pauseRender.test(js)) die('状态机收口：render 暂停卡锚点未找到');
