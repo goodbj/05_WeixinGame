@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>迷阵猎手 BGM 试听</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:#07131d; color:#cbe9e2; font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  h1 { font-size:22px; color:#8affdc; margin:0 0 6px; }
+  .sub { font-size:13px; color:#7fa8b8; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; }
+  .card { background:#0d2230; border:1px solid #1d4a55; border-radius:12px; padding:14px 16px; }
+  .card.playing { border-color:#8affdc; box-shadow:0 0 18px rgba(138,255,220,.25); }
+  .no { font-size:11px; color:#ffd45c; letter-spacing:2px; }
+  .name { font-size:17px; font-weight:700; color:#fff; margin:4px 0 2px; }
+  .style { font-size:12px; color:#7fa8b8; margin-bottom:10px; }
+  audio { width:100%; height:36px; }
+  .pick { margin-top:8px; font-size:12px; color:#8affdc; }
+  .hint { margin-top:24px; font-size:12px; color:#557982; line-height:1.8; }
+</style>
+</head>
+<body>
+  <h1>蛟龙大战 · 10 首 BGM 试听</h1>
+  <div class="sub">每首 16 秒循环，点 ▶ 试听。听完在心里记下编号，回对话里告诉我选哪 5 首（每关一首）。</div>
+  <div class="grid" id="grid"></div>
+  <div class="hint">
+    说明：这些是程序化合成的器乐循环（鼓组 + 贝斯 + 琶音 + 铺底），用来定风格/节奏。<br>
+    您选中的 5 首，我再按需精修、转成单文件内联音频或外链，接进游戏对应关卡。
+  </div>
+<script>
+const tracks = [
+  {n:'01',name:'霓虹疾驰',style:'Synthwave · 128 BPM · 赛博推进',f:'01_neon_drive.mp3'},
+  {n:'02',name:'深空脉冲',style:'Techno · 132 BPM · 冷冽机械',f:'02_deep_pulse.mp3'},
+  {n:'03',name:'像素冲锋',style:'Chiptune · 140 BPM · 复古街机',f:'03_pixel_rush.mp3'},
+  {n:'04',name:'战鼓部落',style:'Tribal · 120 BPM · 原始鼓点',f:'04_tribal_beat.mp3'},
+  {n:'05',name:'暗巷追踪',style:'Breakbeat · 145 BPM · 紧张追逐',f:'05_shadow_chase.mp3'},
+  {n:'06',name:'星际舞池',style:'House · 126 BPM · 律动明亮',f:'06_cosmic_house.mp3'},
+  {n:'07',name:'电弧狂乱',style:'Drum&Bass · 160 BPM · 高压爆发',f:'07_voltage_frenzy.mp3'},
+  {n:'08',name:'熔岩核心',style:'Industrial · 134 BPM · 厚重压迫',f:'08_lava_core.mp3'},
+  {n:'09',name:'幽灵潜行',style:'Trip-hop · 96 BPM · 低速诡谲',f:'09_ghost_shuffle.mp3'},
+  {n:'10',name:'终局冲刺',style:'Electro · 150 BPM · 决战冲刺',f:'10_final_sprint.mp3'},
+];
+const grid=document.getElementById('grid');
+let cur=null;
+tracks.forEach(t=>{
+  const c=document.createElement('div'); c.className='card';
+  c.innerHTML=`<div class="no">TRACK ${t.n}</div><div class="name">${t.name}</div><div class="style">${t.style}</div><audio controls preload="none" src="${t.f}"></audio>`;
+  const a=c.querySelector('audio');
+  a.addEventListener('play',()=>{ if(cur&&cur!==a){cur.pause();cur.closest('.card').classList.remove('playing');} cur=a; c.classList.add('playing'); });
+  a.addEventListener('pause',()=>c.classList.remove('playing'));
+  grid.appendChild(c);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蛟龙大战 · 顶视8关节龙</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;background:#0d1420;color:#dbe5f0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.hd{padding:14px 16px;border-bottom:1px solid #26303f;display:flex;align-items:center;justify-content:space-between}
+.hd h1{margin:0;font-size:18px;letter-spacing:1px}
+.hd p{margin:5px 0 0;font-size:12.5px;color:#7d8ea3}
+.w{width:100%;max-width:1200px;padding:8px 0;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card{background:#151d2b;border:1px solid #26303f;border-radius:8px;padding:10px;text-align:center;cursor:pointer;transition:.15s}
+.card:hover{border-color:#3d82c4}
+.card.sel{border-color:#f0b429;box-shadow:0 0 16px rgba(240,180,41,.28)}
+.title{font-size:14px;font-weight:700;margin-bottom:4px;color:#f2f6fb}
+.desc{font-size:11px;color:#7d8ea3;margin-bottom:6px;line-height:1.4}
+.canvas{width:100%;height:140px;max-width:240px;margin:0 auto 8px auto;background:#0b1119;border-radius:6px;display:block}
+.bar{display:flex;gap:6px;margin-top:6px}
+.bar button{flex:1;font-size:11px;padding:4px 6px;border:1px solid #2c3a4d;background:#1c2635;color:#a9bacd;border-radius:5px;cursor:pointer}
+.bar button:hover{border-color:#f0b429;color:#f0b429}
+.ft{padding:12px;text-align:center;font-size:12px;color:#7d8ea3;border-top:1px solid #26303f}
+#chosen{color:#f0b429;font-weight:700}
+</style>
+</head>
+<body>
+<div class="hd">
+  <h1>蛟龙大战 · 顶视8关节龙</h1>
+  <p>视口 312×600，CELL=24，13×17 格迷宫。每条龙 = 龙头 + 7 节身 + 龙尾 = 8 关节，按网格尺寸绘制，头身尾三段各异。</p>
+</div>
+<div class="grid" id="grid"></div>
+<div class="ft">
+  <div>点卡片选中（可多选），点「▶ 走动」看动态姿态</div>
+  <div style="margin-top:6px">已选：<span id="chosen">无</span></div>
+</div>
+
+<script>
+const DRAGONS = [
+  { id:1, name:'白蛟', tag:'p', tagText:'玩家',
+    desc:'圆头单角、圆眼睛；椭圆鳞身；尖细撮尾。在 CELL=24 网格里头宽10节，身长14节，尾短3节。',
+    body:{c:'#f4f7fb', e:'#9fb0c6', belly:'#ffffff'},
+    head:{shape:'round', horn:'single', eye:'round', crest:null, col:'white'},
+    seg:{shape:'oval', scale:[1,.94,.88,.82,.76,.7,.62], pattern:'pebble'},
+    tail:{shape:'taper', tuft:'wisp'} },
+
+  { id:2, name:'朱雀', tag:'n', tagText:'NPC',
+    desc:'鹰钩头三角眼、红冠；火焰纹节身；扇形凤尾。身宽约12格，在迷宫中回头有余。',
+    body:{c:'#ef4444', e:'#7f1d1d', belly:'#fca5a5'},
+    head:{shape:'beak', horn:'none', eye:'tri', crest:'flame', col:'#ff5555'},
+    seg:{shape:'flame', scale:[1,.96,.92,.86,.8,.72,.62], pattern:'flame'},
+    tail:{shape:'fan', tuft:'plume'} },
+
+  { id:3, name:'黄龙', tag:'n', tagText:'NPC',
+    desc:'方头玉角、小眼睛；金锭叠节身；卷轴粗尾。体积较大，占据约16格长度，迷宫中稍显宽胖。',
+    body:{c:'#eab308', e:'#713f12', belly:'#fde68a'},
+    head:{shape:'square', horn:'jade', eye:'small', crest:null, col:'#f5d855'},
+    seg:{shape:'coin', scale:[1,.95,.9,.85,.78,.7,.6], pattern:'coin'},
+    tail:{shape:'scroll', tuft:'none'} },
+
+  { id:4, name:'翠木', tag:'n', tagText:'NPC',
+    desc:'竹节细角、眯环竹身；藤蔓卷尾。纤细款，身长约10格，易在狭窄走廊中穿梭。',
+    body:{c:'#34a853', e:'#14532d', belly:'#86efac'},
+    head:{shape:'bamboo', horn:'thin', eye:'squint', crest:null, col:'#65d741'},
+    seg:{shape:'bamboo', scale:[1,.93,.87,.81,.74,.66,.56], pattern:'ring'},
+    tail:{shape:'vine', tuft:'leaf'} },
+
+  { id:5, name:'玄冰', tag:'n', tagText:'NPC',
+    desc:'冰晶角、蓝瞳；半透霜花身；锥形冰尾。视觉上略带透感，在灯光下显纤细。',
+    body:{c:'#7dd3fc', e:'#0369a1', belly:'#e0f2fe'},
+    head:{shape:'crystal', horn:'ice', eye:'glow', crest:null, col:'#b3e5fc'},
+    seg:{shape:'crystal', scale:[1,.95,.9,.84,.78,.7,.58], pattern:'frost'},
+    tail:{shape:'shard', tuft:'frost'} },
+
+  { id:6, name:'紫电', tag:'n', tagText:'NPC',
+    desc:'雷角额闪电纹、闪金眼；云纹旋身；双叉电尾。动感十足，尾部宽度约8格，便于急转弯。',
+    body:{c:'#a855f7', e:'#4c1d95', belly:'#e9d5ff'},
+    head:{shape:'bolt', horn:'bolt', eye:'spark', crest:'bolt', col:'#d946ff'},
+    seg:{shape:'cloud', scale:[1,.94,.88,.82,.75,.67,.57], pattern:'swirl'},
+    tail:{shape:'fork', tuft:'spark'} },
+
+  { id:7, name:'熔岩', tag:'n', tagText:'NPC',
+    desc:'岩块裂额、暗红瞳；焦炭裂缝身；岩锤尾。体积最粗，占据约18格，迷宫中是真正的“大块头”。',
+    body:{c:'#ea580c', e:'#431407', belly:'#fdba74'},
+    head:{shape:'rock', horn:'none', eye:'ember', crest:null, col:'#ff851b'},
+    seg:{shape:'rock', scale:[1,.97,.93,.88,.82,.74,.64], pattern:'crack'},
+    tail:{shape:'hammer', tuft:'none'} },
+
+  { id:8, name:'幽冥', tag:'n', tagText:'NPC',
+    desc:'骷髅眼窝绿光、无嘴；暗雾半透身；烟缕尾。虽无实体头角，但身形较瘦，易在密集墙体间穿梭。',
+    body:{c:'#6d28d9', e:'#1e1b4b', belly:'#c4b5fd'},
+    head:{shape:'skull', horn:'none', eye:'socket', crest:null, col:'#8b5cf6'},
+    seg:{shape:'wisp', scale:[1,.9,.82,.74,.66,.58,.48], pattern:'wisp'},
+    tail:{shape:'smoke', tuft:'none'} },
+
+  { id:9, name:'金翅', tag:'n', tagText:'NPC',
+    desc:'金角小冠、细长眼；铠甲金片身；羽扇尾。体型中等，身甲分明，在视觉上易于辨认。',
+    body:{c:'#d97706', e:'#78350f', belly:'#fcd34d'},
+    head:{shape:'keel', horn:'gold', eye:'thin', crest:'crown', col:'#ffd60a'},
+    seg:{shape:'plate', scale:[1,.94,.88,.82,.75,.67,.56], pattern:'armor'},
+    tail:{shape:'wing', tuft:'feather'} },
+
+  { id:10, name:'玉麟', tag:'n', tagText:'NPC',
+    desc:'分叉麟角、温和眼；玉石青纹身；祥云卷尾。视觉清新，尾部宽约7格，符合“每关一首BGM”的清爽感。',
+    body:{c:'#2dd4bf', e:'#115e59', belly:'#99f6e4'},
+    head:{shape:'round', horn:'fork', eye:'gentle', crest:null, col:'#2dd4bf'},
+    seg:{shape:'jade', scale:[1,.95,.9,.85,.78,.7,.6], pattern:'vein'},
+    tail:{shape:'cloud', tuft:'none'} }
+];
+
+const CELL = 24;
+const GRID_W = 13;
+const GRID_H = 17;
+const VW = 312;
+const VH = 600;
+const CANVAS_SCALE = Math.min(VW/GRID_W*0.9, VH/GRID_H*0.85)/CELL;
+
+function gridPath(ctx,x,y,r){
+  ctx.beginPath(); ctx.arc(x*CELL+CELL/2,y*CELL+CELL/2,r,0,Math.PI*2); ctx.fill();
+}
+function drawHead(ctx,h,d,x,y,r,dir){
+  const F=dir==='left'?-1:1; ctx.save(); ctx.translate(x,y); ctx.scale(F,1);
+  if(h.horn==='single'){ ctx.fillStyle=d.e; ctx.beginPath(); ctx.moveTo(-r*0.1,-r*0.72); ctx.lineTo(r*0.16,-r*1.5); ctx.lineTo(r*0.42,-r*0.66); ctx.closePath(); ctx.fill(); }
+  else if(h.horn==='jade'){ ctx.fillStyle='#fde68a'; ctx.strokeStyle=d.e; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-r*0.24,-r*0.68); ctx.lineTo(-r*0.02,-r*1.42); ctx.lineTo(r*0.24,-r*0.62); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if(h.horn==='thin'){ ctx.strokeStyle=d.e; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(r*0.1,-r*0.7); ctx.lineTo(r*0.3,-r*1.35); ctx.stroke(); }
+  else if(h.horn==='ice'){ ctx.fillStyle='#e0f2fe'; ctx.strokeStyle='#0369a1'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-r*0.2,-r*0.66); ctx.lineTo(r*0.05,-r*1.55); ctx.lineTo(r*0.3,-r*0.6); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if(h.horn==='bolt'){ ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.moveTo(-r*0.18,-r*0.66); ctx.lineTo(r*0.22,-r*1.05); ctx.lineTo(r*0.0,-r*1.05); ctx.lineTo(r*0.26,-r*1.55); ctx.lineTo(r*0.34,-r*0.7); ctx.closePath(); ctx.fill(); }
+  else if(h.horn==='gold'){ ctx.fillStyle='#fcd34d'; ctx.strokeStyle='#78350f'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-r*0.26,-r*0.66); ctx.lineTo(r*0.02,-r*1.46); ctx.lineTo(r*0.3,-r*0.6); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if(h.horn==='fork'){ ctx.fillStyle='#5eead4'; ctx.strokeStyle='#115e59'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(-r*0.3,-r*0.64); ctx.lineTo(-r*0.08,-r*1.4); ctx.lineTo(r*0.06,-r*0.9); ctx.lineTo(r*0.24,-r*1.4); ctx.lineTo(r*0.32,-r*0.6); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle=d.c; ctx.strokeStyle=d.e; ctx.lineWidth=2; ctx.lineJoin='round';
+  ctx.beginPath();
+  switch(h.shape){
+    case 'beak': ctx.moveTo(-r*0.85,-r*0.6); ctx.lineTo(r*0.4,-r*0.95); ctx.lineTo(r*1.25,0); ctx.lineTo(r*0.4,r*0.95); ctx.lineTo(-r*0.85,r*0.55); ctx.closePath(); break;
+    case 'square': ctx.rect(-r*0.85,-r*0.82,r*1.9,r*1.64); break;
+    case 'crystal': ctx.moveTo(-r*0.85,r*0.5); ctx.lineTo(-r*0.5,-r*0.95); ctx.lineTo(r*0.6,-r*0.95); ctx.lineTo(r*1.0,r*0.5); ctx.closePath(); break;
+    case 'rock': ctx.moveTo(-r*0.85,r*0.42); ctx.lineTo(-r*0.6,-r*0.7); ctx.lineTo(-r*0.05,-r*0.98); ctx.lineTo(r*0.6,-r*0.72); ctx.lineTo(r*0.95,r*0.12); ctx.lineTo(r*0.5,r*0.85); ctx.lineTo(-r*0.4,r*0.8); ctx.closePath(); break;
+    case 'skull': ctx.moveTo(-r*0.7,-r*0.75); ctx.lineTo(r*0.7,-r*0.75); ctx.lineTo(r*0.62,r*0.4); ctx.lineTo(r*0.2,r*0.9); ctx.lineTo(-r*0.2,r*0.9); ctx.lineTo(-r*0.62,r*0.4); ctx.closePath(); break;
+    case 'keel': ctx.moveTo(-r*0.85,-r*0.5); ctx.lineTo(r*0.15,-r*1.0); ctx.lineTo(r*0.95,-r*0.25); ctx.lineTo(r*0.95,r*0.35); ctx.lineTo(r*0.1,r*0.9); ctx.lineTo(-r*0.85,r*0.45); ctx.closePath(); break;
+    case 'bamboo': ctx.rect(-r*0.75,-r*0.7,r*1.7,r*1.4); break;
+    case 'bolt': ctx.moveTo(-r*0.85,-r*0.45); ctx.lineTo(r*0.1,-r*0.95); ctx.lineTo(r*0.9,-r*0.35); ctx.lineTo(r*0.75,r*0.5); ctx.lineTo(-r*0.1,r*0.95); ctx.lineTo(-r*0.85,r*0.4); ctx.closePath(); break;
+    default: ctx.ellipse(r*0.08,0,r*0.95,r*0.82,0,0,Math.PI*2); }
+  ctx.fill(); ctx.stroke();
+  const ex=r*0.35,ey=-r*0.15;
+  ctx.fillStyle='#0d1420';
+  if(h.eye==='round'){ ctx.beginPath(); ctx.arc(ex,ey,r*0.2,0,Math.PI*2); ctx.fill(); }
+  else if(h.eye==='tri'){ ctx.beginPath(); ctx.moveTo(ex-r*0.22,ey+r*0.14); ctx.lineTo(ex+r*0.24,ey+r*0.02); ctx.lineTo(ex-r*0.05,ey-r*0.2); ctx.closePath(); ctx.fill(); }
+  else if(h.eye==='small'){ ctx.beginPath(); ctx.arc(ex,ey,r*0.12,0,Math.PI*2); ctx.fill(); }
+  else if(h.eye==='squint'){ ctx.fillRect(ex-r*0.2,ey-r*0.03,r*0.4,r*0.09); }
+  else if(h.eye==='glow'){ ctx.fillStyle='#38bdf8'; ctx.beginPath(); ctx.arc(ex,ey,r*0.2,0,Math.PI*2); ctx.fill(); }
+  else if(h.eye==='spark'){ ctx.fillStyle='#fbbf24'; ctx.beginPath(); ctx.arc(ex,ey,r*0.19,0,Math.PI*2); ctx.fill(); }
+  else if(h.eye==='ember'){ ctx.fillStyle='#ef4444'; ctx.beginPath(); ctx.arc(ex,ey,r*0.18,0,Math.PI*2); ctx.fill(); }
+  else if(h.eye==='socket'){ ctx.fillStyle='#22c55e'; ctx.fillRect(ex-r*0.22,ey-r*0.18,r*0.3,r*0.24); ctx.fillRect(ex+r*0.05,ey-r*0.18,r*0.3,r*0.24); }
+  else if(h.eye==='thin'){ ctx.fillRect(ex-r*0.24,ey-r*0.02,r*0.46,r*0.09); }
+  else if(h.eye==='gentle'){ ctx.beginPath(); ctx.arc(ex,ey,r*0.17,0,Math.PI*2); ctx.fill(); }
+  if(h.shape!=='skull'){ ctx.strokeStyle=d.e; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(r*0.62,r*0.28); ctx.lineTo(r*0.98,r*0.2); ctx.stroke(); }
+  ctx.restore(); }
+function drawTail(ctx,t,d,x,y,r,dir){
+  const F=dir==='left'?-1:1; ctx.save(); ctx.translate(x,y); ctx.scale(F,1); ctx.fillStyle=d.c; ctx.strokeStyle=d.e; ctx.lineWidth=2; ctx.lineJoin='round';
+  ctx.beginPath(); switch(t.shape){ case 'fan': ctx.moveTo(0,0); ctx.quadraticCurveTo(r*1.4,-r*1.5, r*2.5,-r*0.5); ctx.quadraticCurveTo(r*1.9,r*0.3, r*2.5,r*1.0); ctx.quadraticCurveTo(r*1.2,r*0.9, 0,0); ctx.closePath(); break;
+  case 'scroll': ctx.moveTo(0,0); ctx.quadraticCurveTo(r*1.6,-r*0.7, r*2.4,r*0.1); ctx.quadraticCurveTo(r*2.8,r*0.9, r*1.5,r*1.2); ctx.quadraticCurveTo(r*0.7,r*1.0, 0,0); ctx.closePath(); break;
+  case 'vine': ctx.moveTo(0,0); ctx.bezierCurveTo(r*1.0,-r*1.1, r*2.0,r*0.9, r*1.4,r*1.9); ctx.bezierCurveTo(r*1.0,r*2.3, r*0.4,r*1.6, 0,0); ctx.closePath(); break;
+  case 'shard': ctx.moveTo(0,0); ctx.lineTo(r*1.0,-r*0.7); ctx.lineTo(r*2.3,0); ctx.lineTo(r*1.0,r*0.7); ctx.closePath(); break;
+  case 'fork': ctx.moveTo(0,0); ctx.lineTo(r*1.6,-r*1.1); ctx.lineTo(r*2.4,-r*0.4); ctx.lineTo(r*1.3,r*0.1); ctx.lineTo(r*2.4,r*0.7); ctx.lineTo(r*1.6,r*1.2); ctx.closePath(); break;
+  case 'hammer': ctx.moveTo(0,0); ctx.lineTo(r*1.2,-r*0.5); ctx.lineTo(r*1.4,r*0.6); ctx.closePath(); break;
+  case 'smoke': ctx.moveTo(0,0); ctx.quadraticCurveTo(r*1.1,-r*1.0, r*2.1,-r*0.5); ctx.quadraticCurveTo(r*2.6,r*0.2, r*1.7,r*0.9); ctx.quadraticCurveTo(r*0.9,r*1.2, 0,0); ctx.closePath(); break;
+  case 'wing': ctx.moveTo(0,0); ctx.quadraticCurveTo(r*1.3,-r*1.4, r*2.6,-r*0.8); ctx.quadraticCurveTo(r*2.0,r*0.0, r*2.7,r*0.7); ctx.quadraticCurveTo(r*1.3,r*0.9, 0,0); ctx.closePath(); break;
+  case 'cloud': ctx.moveTo(0,0); ctx.arc(r*0.7,-r*0.2,r*0.55,Math.PI*0.9,Math.PI*1.9); ctx.arc(r*1.6,-r*0.4,r*0.6,Math.PI*1.7,Math.PI*0.3); ctx.arc(r*2.2,r*0.1,r*0.5,Math.PI*1.8,Math.PI*0.2); ctx.closePath(); break;
+  default: ctx.moveTo(0,0); ctx.quadraticCurveTo(r*1.2,-r*0.6, r*2.2,0); ctx.quadraticCurveTo(r*1.2,r*0.6, 0,0); ctx.closePath(); }
+  ctx.fill(); ctx.stroke();
+  if(t.tuft==='wisp'){ ctx.fillStyle=d.belly; ctx.beginPath(); ctx.ellipse(r*2.15,0,r*0.22,r*0.5,0,0,Math.PI*2); ctx.fill(); }
+  else if(t.tuft==='plume'){ ctx.strokeStyle='#fca5a5'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(r*1.4,-r*0.8); ctx.quadraticCurveTo(r*2.4,-r*1.5, r*2.9,-r*0.6); ctx.stroke(); }
+  else if(t.tuft==='leaf'){ ctx.fillStyle='#4ade80'; ctx.beginPath(); ctx.ellipse(r*1.5,r*1.6,r*0.34,r*0.18,-0.6,0,Math.PI*2); ctx.fill(); }
+  else if(t.tuft==='frost'){ ctx.strokeStyle='#e0f2fe'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(r*1.6,-r*0.6); ctx.lineTo(r*2.3,0); ctx.lineTo(r*1.6,r*0.6); ctx.stroke(); }
+  else if(t.tuft==='spark'){ ctx.strokeStyle='#fbbf24'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(r*2.2,-r*0.5); ctx.lineTo(r*2.7,0); ctx.lineTo(r*2.2,r*0.5); ctx.stroke(); }
+  else if(t.tuft==='feather'){ ctx.strokeStyle='#fcd34d'; ctx.lineWidth=1.8; for(let k=-1;k<=1;k++){ ctx.beginPath(); ctx.moveTo(r*1.2,k*r*0.35); ctx.quadraticCurveTo(r*2.0,k*r*0.6, r*2.6,k*r*0.35); ctx.stroke(); } }
+  ctx.restore(); }
+function segPath(ctx,shape,x,y,r,i,tot){
+  ctx.beginPath(); switch(shape){
+    case 'oval': ctx.ellipse(x,y,r,r*0.86,0,0,Math.PI*2); break;
+    case 'flame':{const k=1+Math.sin(i/tot*Math.PI)*0.12; ctx.moveTo(x-r*k,y); ctx.quadraticCurveTo(x-r*0.5,y-r*1.05*k,x,y-r*0.82*k); ctx.quadraticCurveTo(x+r*0.5,y-r*1.05*k,x+r*k,y); ctx.quadraticCurveTo(x,y+r*0.85*k,x,y-r*0.82*k); ctx.closePath(); break; }
+    case 'coin': case 'coinseg': ctx.rect(x-r,y-r*0.82,r*2,r*1.64); break;
+    case 'bamboo': ctx.rect(x-r*0.86,y-r*0.8,r*1.72,r*1.6); break;
+    case 'crystal': ctx.moveTo(x-r,y+r*0.5); ctx.lineTo(x-r*0.55,y-r*0.9); ctx.lineTo(x+r*0.55,y-r*0.9); ctx.lineTo(x+r,y+r*0.5); ctx.closePath(); break;
+    case 'cloud': ctx.moveTo(x-r,y+r*0.4); ctx.arc(x-r*0.5,y+r*0.1,r*0.55,Math.PI*0.9,Math.PI*1.9); ctx.arc(x,y-r*0.28,r*0.62,Math.PI*1.8,Math.PI*0.2); ctx.arc(x+r*0.55,y+r*0.1,r*0.52,Math.PI*1.85,Math.PI*0.1); ctx.closePath(); break;
+    case 'rock':{const pts=[[-1,.5],[-.72,-.62],[-.2,-.92],[.42,-.78],[.95,-.1],[.78,.68],[.1,.92],[-.6,.72]]; pts.forEach((p,j)=>{const px=x+p[0]*r,py=y+p[1]*r;j?ctx.lineTo(px,py):ctx.moveTo(px,py);}); ctx.closePath(); break;}
+    case 'wisp': ctx.ellipse(x,y,r,r*0.62,0,0,Math.PI*2); break;
+    case 'plate': ctx.moveTo(x-r,y-r*0.6); ctx.lineTo(x+r,y-r*0.6); ctx.lineTo(x+r*0.82,y+r*0.7); ctx.lineTo(x-r*0.82,y+r*0.7); ctx.closePath(); break;
+    case 'jade': ctx.moveTo(x-r*0.9,y+r*0.6); ctx.lineTo(x-r*0.62,y-r*0.86); ctx.lineTo(x+r*0.62,y-r*0.86); ctx.lineTo(x+r*0.9,y+r*0.6); ctx.closePath(); break;
+    default: ctx.ellipse(x,y,r,r*0.86,0,0,Math.PI*2); }
+}
+function pattern(ctx,p,x,y,r,d){ctx.save();ctx.strokeStyle=d.e;ctx.fillStyle=d.e;ctx.globalAlpha=.55;if(p==='pebble'){for(let k=-1;k<=1;k++){ctx.beginPath();ctx.arc(x+k*r*0.42,y+(k%2?r*0.18:-r*0.16),r*0.26,0,Math.PI*2);ctx.stroke();}}else if(p==='flame'){ctx.beginPath();ctx.moveTo(x,y-r*0.5);ctx.quadraticCurveTo(x+r*0.3,y,x-r*0.25,y+r*0.42);ctx.stroke();}else if(p==='coin'){ctx.beginPath();ctx.arc(x,y,r*0.42,0,Math.PI*2);ctx.stroke();}else if(p==='ring'){ctx.beginPath();ctx.moveTo(x-r*0.8,y-r*0.3);ctx.lineTo(x+r*0.8,y-r*0.3);ctx.moveTo(x-r*0.8,y+r*0.3);ctx.lineTo(x+r*0.8,y+r*0.3);ctx.stroke();}else if(p==='frost'){ctx.beginPath();ctx.moveTo(x-r*0.5,y-r*0.4);ctx.lineTo(x+r*0.5,y+r*0.4);ctx.moveTo(x+r*0.5,y-r*0.4);ctx.lineTo(x-r*0.5,y+r*0.4);ctx.stroke();}else if(p==='swirl'){ctx.beginPath();ctx.arc(x,y,r*0.4,0.3,Math.PI*1.7);ctx.stroke();}else if(p==='crack'){ctx.beginPath();ctx.moveTo(x-r*0.5,y-r*0.6);ctx.lineTo(x-r*0.1,y-r*0.1);ctx.lineTo(x-r*0.35,y+r*0.2);ctx.lineTo(x+r*0.15,y+r*0.6);ctx.stroke();ctx.strokeStyle='#ff6b35';ctx.globalAlpha=.85;ctx.beginPath();ctx.moveTo(x-r*0.1,y-r*0.1);ctx.lineTo(x+r*0.3,y+r*0.1);ctx.stroke();}else if(p==='wisp'){ctx.beginPath();ctx.arc(x,y,r*0.5,0,Math.PI*2);ctx.stroke();}else if(p==='armor'){ctx.beginPath();ctx.moveTo(x-r*0.9,y);ctx.lineTo(x+r*0.9,y);ctx.stroke();ctx.beginPath();ctx.moveTo(x,y-r*0.75);ctx.lineTo(x,y+r*0.65);ctx.stroke();}else if(p==='vein'){ctx.beginPath();ctx.moveTo(x-r*0.6,y+r*0.5);ctx.quadraticCurveTo(x,y,x+r*0.6,y-r*0.5);ctx.stroke();}ctx.restore();}
+function drawDragon(ctx,d,ox,oy,phase,scale){
+  const r=CELL*0.44*scale; const step=CELL*0.86*scale; const N=8; const pts=[]; for(let i=0;i<N;i++){const t=i/(N-1); const wob=Math.sin(phase+i*0.62)*(r*0.42)*(1-t*0.45); pts.push({x:ox-i*step+wob*0.55,y:oy+wob}); }
+  const F='right';
+  drawTail(ctx,d.tail,d.body,pts[N-1].x,pts[N-1].y,r*0.9,F);
+  for(let i=N-2;i>=1;i--){const p=pts[i],sc=d.seg.scale[i-1]||0.6;const rr=r*sc; ctx.save(); segPath(ctx,d.seg.shape,p.x,p.y,rr,i-1,N-2); ctx.fillStyle=d.body.c;ctx.globalAlpha=(d.seg.shape==='wisp')?0.55:1;ctx.fill(); ctx.globalAlpha=1; ctx.strokeStyle=d.body.e;ctx.lineWidth=2;ctx.stroke(); pattern(ctx,d.seg.pattern,p.x,p.y,rr,d.body); ctx.restore(); }
+  const hp=pts[0]; drawHead(ctx,d.head,d.body,hp.x,hp.y,r*1.08,F); }
+const grid=document.getElementById('grid'); const chosen=new Set(); const anims=[]; DRAGONS.forEach(d=>{
+  const card=document.createElement('div'); card.className='card'; card.innerHTML=`<div class="title">${String(d.id).padStart(2,'0')} · ${d.name}</div><div class="desc">${d.desc}</div><canvas class="canvas"></canvas><div class="bar"><button class="mv">▶ 走动</button><button class="rl">↺ 复位</button></div>`; grid.appendChild(card); const cv=card.querySelector('canvas'); const cx=cv.getContext('2d'); let t=0,running=false,raf=null; function paint(){ cx.clearRect(0,0,cv.width,cv.height); cx.fillStyle='#0d1420'; const gridX=Math.floor(cv.width/CELL/2), gridY=Math.floor(cv.height/CELL/2); for(let gx=0;gx<=GRID_W;gx++){ cx.strokeStyle='#182232'; cx.lineWidth=1; cx.beginPath(); cx.moveTo(gx*CELL,0); cx.lineTo(gx*CELL,cv.height); cx.stroke(); } for(let gy=0;gy<=GRID_H;gy++){ cx.strokeStyle='#182232'; cx.lineWidth=1; cx.beginPath(); cx.moveTo(0,gy*CELL); cx.lineTo(cv.width,gy*CELL); cx.stroke(); } cx.fillStyle='#0b1219'; cx.fillRect(0,cv.height-30,cv.width,30); drawDragon(cx,d,cv.width/2,cv.height/2-30,t,1.05); cx.fillStyle='#3d4d61'; cx.font='11px sans-serif'; cx.fillText('头+7身+尾=8关节（宽度约'+Math.round(d.seg.scale.reduce((a,b)=>a*b)*CELL*0.86)+'格）', 8, 18); } function loop(){t+=0.09;paint(); raf=requestAnimationFrame(loop);} paint(); card.querySelector('.mv').onclick=(ev)=>{ev.stopPropagation(); if(running){cancelAnimationFrame(raf);running=false}else{running=true;loop();}}; card.querySelector('.rl').onclick=(ev)=>{ev.stopPropagation();cancelAnimationFrame(raf);running=false;t=0;paint();}; card.onclick=()=>{if(chosen.has(d.id)){chosen.delete(d.id);card.classList.remove('sel')}else{chosen.add(d.id);card.classList.add('sel')}}; document.getElementById('chosen').textContent=chosen.size?Array.from(chosen).sort((a,b)=>a-b).join('、'):'无';});
+</script>
+</body>
+</html>

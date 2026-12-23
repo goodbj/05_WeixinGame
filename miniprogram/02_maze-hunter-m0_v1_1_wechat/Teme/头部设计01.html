@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蛟龙大战 · 游戏界面</title>
+<script src="https://aisearch-task.bj.bcebos.com/static/tailwindcss-3.4.17.js"></script>
+<style>
+  :root{
+    --teal:#2fd6c8;
+    --teal-lt:#5ce6da;
+    --gold:#f5c542;
+    --red:#ff4d5e;
+    --navy:#0a1a2e;
+    --navy-deep:#061019;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    font-family:'PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    color:#e8f6ff;
+    background:
+      radial-gradient(1100px 720px at 10% -12%, rgba(47,214,200,.18), transparent 62%),
+      radial-gradient(900px 620px at 96% 6%, rgba(86,120,255,.18), transparent 62%),
+      radial-gradient(820px 820px at 62% 122%, rgba(255,77,94,.12), transparent 62%),
+      linear-gradient(165deg,#061019 0%, #08182b 46%, #050d16 100%);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:"";
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+    background-image:
+      radial-gradient(1.6px 1.6px at 18% 28%, rgba(255,255,255,.55), transparent),
+      radial-gradient(1.3px 1.3px at 72% 18%, rgba(120,230,255,.55), transparent),
+      radial-gradient(1.8px 1.8px at 44% 72%, rgba(255,255,255,.35), transparent),
+      radial-gradient(1.3px 1.3px at 86% 62%, rgba(255,255,255,.42), transparent),
+      radial-gradient(1.5px 1.5px at 12% 82%, rgba(140,220,255,.42), transparent),
+      radial-gradient(1.2px 1.2px at 58% 42%, rgba(255,255,255,.30), transparent);
+    opacity:.75;
+  }
+  .phone{
+    width:360px; height:720px; border-radius:34px; position:relative; overflow:hidden;
+    display:flex; flex-direction:column;
+    background:linear-gradient(180deg,#0b1e38 0%, #081525 58%, #061019 100%);
+    border:1px solid rgba(92,230,218,.28);
+    box-shadow:0 0 0 6px rgba(9,24,42,.92), 0 0 0 7px rgba(92,230,218,.16),
+               0 34px 70px -22px rgba(0,0,0,.9), 0 0 90px -10px rgba(47,214,200,.30);
+    animation:phoneIn .7s cubic-bezier(.2,.8,.2,1) both;
+  }
+  @keyframes phoneIn{ from{opacity:.92; transform:translateY(10px) scale(.995);} to{opacity:1; transform:none;} }
+  .board-wrap{position:relative; flex:1 1 auto; min-height:0; overflow:hidden;}
+  #board{display:block; width:100%; height:100%; touch-action:none;}
+  #joyBase{touch-action:none; cursor:pointer; user-select:none;}
+  .icon-btn{transition:background-color .18s ease, transform .12s ease, border-color .18s ease;}
+  .icon-btn:hover{background-color:rgba(47,214,200,.16);}
+  .icon-btn:active{transform:scale(.94);}
+  .card-pop{animation:cardPop .55s cubic-bezier(.2,.8,.2,1) both;}
+  @keyframes cardPop{ from{opacity:.94; transform:translateY(8px);} to{opacity:1; transform:none;} }
+  .swatch{height:26px; border-radius:7px; border:1px solid rgba(255,255,255,.12);}
+</style>
+</head>
+<body>
+
+<main class="relative z-10 mx-auto flex min-h-screen w-full max-w-[1180px] flex-col items-center gap-9 px-5 py-8 lg:flex-row lg:items-center lg:justify-center lg:gap-14">
+
+  <!-- ============ 游戏界面 ============ -->
+  <section class="phone shrink-0" aria-label="蛟龙大战游戏界面">
+
+    <!-- 顶部信息栏 -->
+    <div class="flex items-center justify-between px-3 pt-2.5 pb-1">
+      <div class="flex items-center gap-1 rounded-full border border-[#f5c542]/70 bg-[#f5c542]/10 px-2 py-[3px]">
+        <svg class="w-[13px] h-[13px] shrink-0 text-[#f5c542]" viewBox="0 0 24 24" fill="currentColor"><path d="M5 2h1.6v20H5z"/><path d="M7.4 3.6h11.2l-2.7 4.2 2.7 4.2H7.4z"/></svg>
+        <span id="levelLabel" class="text-[13px] font-bold tracking-wide text-[#f5c542]">1-1</span>
+      </div>
+
+      <div class="flex flex-col items-center leading-none">
+        <h2 class="text-[20px] font-black tracking-[0.16em] text-white" style="text-shadow:0 0 16px rgba(92,230,218,.55)">蛟龙大战</h2>
+        <span class="mt-[4px] block h-[2px] w-[58px] rounded-full bg-gradient-to-r from-transparent via-[#2fd6c8] to-transparent"></span>
+      </div>
+
+      <div class="flex items-center gap-1 rounded-full border border-white/10 bg-black/35 px-1.5 py-1">
+        <button id="menuBtn" type="button" class="icon-btn grid h-[26px] w-[26px] place-items-center rounded-full text-[#9fb6cc]" aria-label="更多设置">
+          <svg class="w-[16px] h-[16px] shrink-0" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+        </button>
+        <span class="h-[18px] w-px bg-white/15"></span>
+        <button id="recBtn" type="button" class="icon-btn grid h-[26px] w-[26px] place-items-center rounded-full text-[#e8f6ff]" aria-label="录制回放">
+          <svg class="w-[16px] h-[16px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.1" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 得分与控制按钮组 -->
+    <div class="flex items-center gap-1.5 px-2.5 pb-2 pt-1">
+      <div class="rounded-lg border border-[#2fd6c8]/25 bg-[#0e2242] px-2 py-[3px] shadow-[inset_0_1px_0_rgba(255,255,255,.06)]">
+        <div id="scoreLabel" class="text-[9px] font-semibold tracking-wider text-[#f5c542]/90 whitespace-nowrap">SCORE / 得分</div>
+        <div id="scoreVal" class="text-[22px] font-black leading-none text-[#ffd75e]" style="text-shadow:0 0 12px rgba(245,197,66,.5)">0</div>
+      </div>
+
+      <button id="pauseBtn" type="button" class="icon-btn grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-[#2fd6c8]/25 bg-[#0e2242] text-[#9fe9ff]" aria-label="暂停" aria-pressed="false">
+        <svg class="w-[16px] h-[16px] shrink-0" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></svg>
+      </button>
+
+      <button id="itemBtn" type="button" class="icon-btn grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-[#2fd6c8]/25 bg-[#0e2242] text-[#9fe9ff]" aria-label="道具">
+        <svg class="w-[16px] h-[16px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 19.5 15.5 8.5"/><path d="M13.6 4.2h6.2v6.2z" fill="#ff4d5e" stroke="none"/><path d="M15.5 8.5 13.6 4.2"/></svg>
+      </button>
+
+      <button id="langBtn" type="button" class="icon-btn grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg border border-[#2fd6c8]/25 bg-[#0e2242] text-[12px] font-bold tracking-wide text-[#9fe9ff]" aria-label="切换语言">EN</button>
+
+      <div class="ml-auto flex items-center gap-1.5">
+        <div class="flex items-center gap-1 rounded-lg border border-[#ff4d5e]/30 bg-[#2a0f1c] px-1.5 py-[5px]">
+          <svg class="w-[13px] h-[13px] shrink-0" viewBox="0 0 24 24" fill="#ff4d5e"><path d="M12 21s-7.5-4.7-9.3-9.1C1.2 8.1 3.3 4.8 6.6 4.4c1.9-.2 3.6.8 4.4 2.3.8-1.5 2.5-2.5 4.4-2.3 3.3.4 5.4 3.7 3.9 7.5C19.5 16.3 12 21 12 21z"/></svg>
+          <span id="livesVal" class="text-[12px] font-bold text-[#ff9aa8]">x3</span>
+        </div>
+        <div class="flex items-center gap-1 rounded-lg border border-[#f5c542]/30 bg-[#2a220c] px-1.5 py-[5px]">
+          <svg class="w-[13px] h-[13px] shrink-0" viewBox="0 0 24 24" fill="#f5c542"><path d="M3 8.4l4.2 3.1L12 5l4.8 6.5L21 8.4L18.8 19H5.2L3 8.4z"/></svg>
+          <span id="killsVal" class="text-[12px] font-bold text-[#ffd75e]">x0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 棋盘 -->
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+
+      <div id="toast" class="pointer-events-none absolute left-1/2 top-[38%] z-30 rounded-full border border-[#f5c542]/50 bg-[#0a1a30]/92 px-4 py-1.5 text-[13px] font-bold text-[#ffd75e] transition-all duration-300" style="transform:translate(-50%,6px); opacity:0;">提示</div>
+
+      <div id="overlay" class="hidden absolute inset-0 z-20 flex-col items-center justify-center bg-[#040d16]/72 backdrop-blur-[3px]" style="display:none;">
+        <div class="px-6 text-center card-pop">
+          <div id="ovTitle" class="text-[23px] font-black tracking-[0.14em] text-white" style="text-shadow:0 0 18px rgba(92,230,218,.5)">蛟龙大战</div>
+          <div id="ovDesc" class="mt-2 text-[13px] leading-relaxed text-[#bfe9ff]">拖动摇杆或按方向键开始</div>
+          <button id="ovBtn" type="button" class="mt-4 rounded-full border border-[#2fd6c8]/60 bg-[#2fd6c8]/15 px-6 py-2 text-[15px] font-bold text-[#c6fff8] transition-colors hover:bg-[#2fd6c8]/28">开始游戏</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部战况 -->
+    <div class="px-3 py-1.5 text-center text-[13px] font-semibold text-[#bfe9ff]">
+      <span id="statEnemy">敌龙 10</span>
+      <span class="mx-1.5 text-[#2fd6c8]/60">·</span>
+      <span id="statHead">爆头 0</span>
+      <span class="mx-1.5 text-[#2fd6c8]/60">·</span>
+      <span id="statBest">最佳 0</span>
+    </div>
+
+    <!-- 虚拟摇杆 -->
+    <div class="flex h-[92px] items-center justify-center pb-2.5">
+      <div id="joyBase" class="relative grid h-[84px] w-[84px] place-items-center rounded-full border border-[#2fd6c8]/30 bg-[#0c2038]/85 shadow-[inset_0_4px_18px_rgba(0,0,0,.6)]">
+        <svg class="absolute top-[5px] w-[11px] h-[11px] text-[#2fd6c8]/45" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l6 10H6z"/></svg>
+        <svg class="absolute bottom-[5px] w-[11px] h-[11px] text-[#2fd6c8]/45" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20L6 10h12z"/></svg>
+        <svg class="absolute left-[5px] w-[11px] h-[11px] text-[#2fd6c8]/45" viewBox="0 0 24 24" fill="currentColor"><path d="M4 12l10-6v12z"/></svg>
+        <svg class="absolute right-[5px] w-[11px] h-[11px] text-[#2fd6c8]/45" viewBox="0 0 24 24" fill="currentColor"><path d="M20 12L10 18V6z"/></svg>
+        <div id="joyKnob" class="h-[42px] w-[42px] rounded-full border border-[#5ce6da]/60 bg-gradient-to-b from-[#1c3e63] to-[#0d2340] shadow-[0_6px_14px_rgba(0,0,0,.55)] transition-transform duration-75"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 说明面板 ============ -->
+  <section class="w-full max-w-[440px]">
+    <p class="text-[12px] font-semibold tracking-[0.34em] text-[#2fd6c8]/85">UI IMPLEMENTATION</p>
+    <h2 class="mt-1.5 text-[30px] font-black leading-tight text-white">蛟龙大战 · 游戏界面</h2>
+    <p class="mt-2.5 text-[15px] leading-relaxed text-[#bfe9ff]/80">按截图还原的竖屏闯关界面：顶栏信息、玩法棋盘、底部战况与虚拟摇杆全部实现，并接入可玩玩法——吃食物加分变长，正面撞击敌龙头部即可“爆头”。</p>
+
+    <div class="mt-5 rounded-2xl border border-[#2fd6c8]/20 bg-[#0a1a2e]/72 p-4">
+      <h3 class="text-[16px] font-bold text-[#5ce6da]">界面元素</h3>
+      <ul class="mt-3 space-y-2.5 text-[15px] leading-relaxed text-[#dff2ff]">
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#f5c542]"></span><span>关卡徽章：左上旗标胶囊「1-1」，通关后小关自动进位。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#2fd6c8]"></span><span>得分面板：SCORE / 得分 与金色大数字实时累计。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#2fd6c8]"></span><span>功能按钮：暂停、道具长枪、EN 中英切换。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#ff4d5e]"></span><span>计数卡片：红心为剩余生命 x3，皇冠为爆头数 x0。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#ff8fa3]"></span><span>玩法棋盘：深青网格配霓虹描边方块，红白双色蛟龙、食物与炸弹。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#5ce6da]"></span><span>底部战况：敌龙剩余、爆头次数与历史最佳。</span></li>
+        <li class="flex gap-2.5"><span class="mt-[9px] h-[6px] w-[6px] shrink-0 rounded-full bg-[#5ce6da]"></span><span>虚拟摇杆：拖动摇杆，或直接在棋盘上滑动转向。</span></li>
+      </ul>
+    </div>
+
+    <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div class="rounded-2xl border border-[#2fd6c8]/20 bg-[#0a1a2e]/72 p-4">
+        <h3 class="text-[16px] font-bold text-[#5ce6da]">操作方式</h3>
+        <ul class="mt-2.5 space-y-2 text-[15px] leading-relaxed text-[#dff2ff]">
+          <li>方向键 / WASD 转向，空格暂停。</li>
+          <li>拖动底部摇杆，或在棋盘上滑动。</li>
+          <li>吃食物 +10 分并变长；正面撞敌龙头部爆头 +50 分。</li>
+          <li>撞墙、自咬、撞敌龙身或踩炸弹各扣 1 点生命。</li>
+        </ul>
+      </div>
+      <div class="rounded-2xl border border-[#2fd6c8]/20 bg-[#0a1a2e]/72 p-4">
+        <h3 class="text-[16px] font-bold text-[#5ce6da]">配色</h3>
+        <div class="mt-2.5 grid grid-cols-4 gap-2">
+          <div class="flex flex-col items-center gap-1"><span class="swatch w-full" style="background:#2fd6c8"></span><span class="text-[10px] text-[#bfe9ff]/70">#2FD6C8</span></div>
+          <div class="flex flex-col items-center gap-1"><span class="swatch w-full" style="background:#f5c542"></span><span class="text-[10px] text-[#bfe9ff]/70">#F5C542</span></div>
+          <div class="flex flex-col items-center gap-1"><span class="swatch w-full" style="background:#ff4d5e"></span><span class="text-[10px] text-[#bfe9ff]/70">#FF4D5E</span></div>
+          <div class="flex flex-col items-center gap-1"><span class="swatch w-full" style="background:#0a1a2e"></span><span class="text-[10px] text-[#bfe9ff]/70">#0A1A2E</span></div>
+        </div>
+        <p class="mt-3 text-[12px] leading-relaxed text-[#bfe9ff]/60">深蓝底 + 青色描边 + 金色数值，红色只用于敌龙与危险提示。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ================= 常量 ================= */
+  var GW = 11, GH = 15;
+  var STEP_MS = 190, ENEMY_MS = 300;
+  var DIRS = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}];
+
+  /* ================= DOM ================= */
+  var canvas   = document.getElementById('board');
+  var ctx      = canvas.getContext('2d');
+  var wrap     = canvas.parentNode;
+
+  var scoreVal   = document.getElementById('scoreVal');
+  var livesVal   = document.getElementById('livesVal');
+  var killsVal   = document.getElementById('killsVal');
+  var statEnemy  = document.getElementById('statEnemy');
+  var statHead   = document.getElementById('statHead');
+  var statBest   = document.getElementById('statBest');
+  var levelLabel = document.getElementById('levelLabel');
+  var scoreLabel = document.getElementById('scoreLabel');
+  var overlay    = document.getElementById('overlay');
+  var ovTitle    = document.getElementById('ovTitle');
+  var ovDesc     = document.getElementById('ovDesc');
+  var ovBtn      = document.getElementById('ovBtn');
+  var toastEl    = document.getElementById('toast');
+  var langBtn    = document.getElementById('langBtn');
+  var pauseBtn   = document.getElementById('pauseBtn');
+  var itemBtn    = document.getElementById('itemBtn');
+  var menuBtn    = document.getElementById('menuBtn');
+  var recBtn     = document.getElementById('recBtn');
+  var joyBase    = document.getElementById('joyBase');
+  var joyKnob    = document.getElementById('joyKnob');
+
+  /* ================= 文案 ================= */
+  var LANG = {
+    zh: {
+      score:'SCORE / 得分', enemy:'敌龙', head:'爆头', best:'最佳',
+      readyDesc:'拖动摇杆或按方向键开始', start:'开始游戏',
+      pauseDesc:'点击继续，回到棋盘', resume:'继续',
+      overDesc:'本局得分 {s}', again:'再来一局'
+    },
+    en: {
+      score:'SCORE / POINTS', enemy:'Enemies', head:'Kills', best:'Best',
+      readyDesc:'Drag the joystick or press arrow keys to start', start:'START',
+      pauseDesc:'Tap resume to return to the board', resume:'RESUME',
+      overDesc:'Round score {s}', again:'PLAY AGAIN'
+    }
+  };
+
+  /* ================= 画布尺寸 ================= */
+  var cell = 30, ox = 0, oy = 0, W = 0, H = 0;
+
+  function resize(){
+    var r = wrap.getBoundingClientRect();
+    if(r.width <= 0 || r.height <= 0) return;
+    var dpr = window.devicePixelRatio || 1;
+    W = r.width; H = r.height;
+    canvas.width  = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cell = Math.floor(Math.min(W / GW, H / GH));
+    ox = Math.round((W - cell * GW) / 2);
+    oy = Math.round((H - cell * GH) / 2);
+  }
+
+  /* ================= 状态 ================= */
+  var S = null;
+  var toastTimer = null;
+
+  function k(x, y){ return x + ',' + y; }
+  function inb(x, y){ return x >= 0 && x < GW && y >= 0 && y < GH; }
+  function cc(x, y){ return { cx: ox + (x + 0.5) * cell, cy: oy + (y + 0.5) * cell }; }
+
+  function makeBlocks(){
+    var s = [];
+    for(var y = 3; y <= GH - 2; y += 3){
+      for(var x = 1; x <= GW - 3; x += 3){
+        s.push(k(x, y));
+        s.push(k(x + 1, y));
+      }
+    }
+    return s;
+  }
+  var BLOCK_SET = new Set(makeBlocks());
+
+  function occSet(){
+    var s = new Set();
+    BLOCK_SET.forEach(function(v){ s.add(v); });
+    S.bombs.forEach(function(b){ s.add(k(b.x, b.y)); });
+    S.player.cells.forEach(function(c){ s.add(k(c.x, c.y)); });
+    S.enemies.forEach(function(e){ e.cells.forEach(function(c){ s.add(k(c.x, c.y)); }); });
+    S.foods.forEach(function(f){ s.add(k(f.x, f.y)); });
+    return s;
+  }
+
+  function randFree(minY, maxY){
+    var occ = occSet();
+    var tries = 0, x, y;
+    do{
+      x = Math.floor(Math.random() * GW);
+      y = minY + Math.floor(Math.random() * (maxY - minY + 1));
+      tries++;
+    }while(occ.has(k(x, y)) && tries < 400);
+    return { x:x, y:y };
+  }
+
+  function makePlayer(){
+    var cx = 5, cy = 7;
+    return { cells:[{x:cx,y:cy},{x:cx-1,y:cy},{x:cx-2,y:cy}], prevCells:null, dir:{x:1,y:0} };
+  }
+
+  function makeEnemy(hx, hy, dx, dy){
+    var cells = [{x:hx,y:hy}];
+    for(var i = 1; i < 3; i++){ cells.push({x:hx - dx*i, y:hy - dy*i}); }
+    return { cells:cells, prevCells:null, dir:{x:dx,y:dy} };
+  }
+
+  function spawnEnemy(){
+    var spots = [
+      {hx:2,       hy:1,      dx:1,  dy:0},
+      {hx:GW-3,    hy:1,      dx:-1, dy:0},
+      {hx:2,       hy:GH-2,   dx:1,  dy:0},
+      {hx:GW-3,    hy:GH-2,   dx:-1, dy:0},
+      {hx:2,       hy:6,      dx:1,  dy:0},
+      {hx:GW-3,    hy:9,      dx:-1, dy:0}
+    ];
+    for(var i = spots.length - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = spots[i]; spots[i] = spots[j]; spots[j] = t;
+    }
+    for(var s = 0; s < spots.length; s++){
+      var e = makeEnemy(spots[s].hx, spots[s].hy, spots[s].dx, spots[s].dy);
+      var bad = false, m, n;
+      for(m = 0; m < e.cells.length; m++){
+        var c = e.cells[m];
+        if(!inb(c.x, c.y) || BLOCK_SET.has(k(c.x, c.y))){ bad = true; break; }
+      }
+      if(!bad){
+        var pc = S.player.cells;
+        for(m = 0; m < e.cells.length && !bad; m++){
+          for(n = 0; n < pc.length; n++){
+            if(e.cells[m].x === pc[n].x && e.cells[m].y === pc[n].y){ bad = true; break; }
+          }
+        }
+      }
+      if(!bad){ S.enemies.push(e); return; }
+    }
+  }
+
+  /* ================= 逻辑 ================= */
+  function resetGame(){
+    var prevBest = S ? S.best : 0;
+    var prevLang = S ? S.lang : 'zh';
+
+    S = {
+      status:'ready',
+      score:0, best:prevBest, lives:3, kills:0, headshots:0,
+      enemiesLeft:10, levelA:1, levelB:1,
+      player:null, enemies:[], foods:[], bombs:[],
+      nextDir:null, tickT:0, enemyT:0, lang:prevLang
+    };
+
+    S.player = makePlayer();
+    for(var i = 0; i < 3; i++) spawnEnemy();
+    for(var f = 0; f < 3; f++) S.foods.push(randFree(1, GH - 2));
+    for(var b = 0; b < 2; b++) S.bombs.push(randFree(1, GH - 2));
+
+    langBtn.textContent = (S.lang === 'zh') ? 'EN' : '中';
+    render();
+  }
+
+  function startGame(){ S.status = 'playing'; S.tickT = 0; S.enemyT = 0; render(); }
+
+  function togglePause(){
+    if(!S) return;
+    if(S.status === 'playing') S.status = 'paused';
+    else if(S.status === 'paused') S.status = 'playing';
+    render();
+  }
+
+  function moveHead(nh, grow){
+    var p = S.player;
+    p.prevCells = p.cells.map(function(c){ return {x:c.x, y:c.y}; });
+    p.cells.unshift({x:nh.x, y:nh.y});
+    if(!grow) p.cells.pop();
+  }
+
+  function stepPlayer(){
+    if(S.status !== 'playing') return;
+    var p = S.player;
+    var d = S.nextDir || p.dir;
+    p.dir = d;
+    S.nextDir = null;
+    var head = p.cells[0];
+    var nh = { x:head.x + d.x, y:head.y + d.y };
+
+    if(!inb(nh.x, nh.y) || BLOCK_SET.has(k(nh.x, nh.y))){ loseLife('撞上障碍'); return; }
+
+    for(var i = 0; i < S.enemies.length; i++){
+      var e = S.enemies[i];
+      for(var j = 0; j < e.cells.length; j++){
+        if(e.cells[j].x === nh.x && e.cells[j].y === nh.y){
+          if(j === 0){ defeatEnemy(i); moveHead(nh, false); render(); return; }
+          loseLife('撞到敌龙身');
+          return;
+        }
+      }
+    }
+
+    for(var s = 0; s < p.cells.length - 1; s++){
+      if(p.cells[s].x === nh.x && p.cells[s].y === nh.y){ loseLife('咬到自己'); return; }
+    }
+
+    for(var b = 0; b < S.bombs.length; b++){
+      if(S.bombs[b].x === nh.x && S.bombs[b].y === nh.y){
+        S.bombs.splice(b, 1);
+        loseLife('踩到炸弹');
+        return;
+      }
+    }
+
+    var ate = false;
+    for(var f = 0; f < S.foods.length; f++){
+      if(S.foods[f].x === nh.x && S.foods[f].y === nh.y){
+        S.foods.splice(f, 1);
+        S.score += 10;
+        if(S.score > S.best) S.best = S.score;
+        ate = true;
+        break;
+      }
+    }
+    if(ate) S.foods.push(randFree(1, GH - 2));
+
+    moveHead(nh, ate);
+    render();
+  }
+
+  function stepEnemies(){
+    for(var i = 0; i < S.enemies.length; i++){
+      var e = S.enemies[i];
+      e.prevCells = e.cells.map(function(c){ return {x:c.x, y:c.y}; });
+      var head = e.cells[0];
+      var d = e.dir;
+      var opts = [];
+      for(var n = 0; n < DIRS.length; n++){
+        var nd = DIRS[n];
+        if(nd.x === -d.x && nd.y === -d.y) continue;
+        var nx = head.x + nd.x, ny = head.y + nd.y;
+        if(inb(nx, ny) && !BLOCK_SET.has(k(nx, ny))) opts.push(nd);
+      }
+      if(opts.length === 0) continue;
+
+      var straight = null;
+      for(var m = 0; m < opts.length; m++){
+        if(opts[m].x === d.x && opts[m].y === d.y) straight = opts[m];
+      }
+      var pick = (straight && Math.random() < 0.62) ? straight : opts[Math.floor(Math.random() * opts.length)];
+
+      e.dir = pick;
+      e.cells.unshift({ x:head.x + pick.x, y:head.y + pick.y });
+      e.cells.pop();
+    }
+  }
+
+  function defeatEnemy(i){
+    S.enemies.splice(i, 1);
+    S.kills++;
+    S.headshots++;
+    S.score += 50;
+    if(S.score > S.best) S.best = S.score;
+    S.enemiesLeft--;
+    toast('爆头 +50');
+    if(S.enemiesLeft <= 0) nextLevel();
+    else spawnEnemy();
+    render();
+  }
+
+  function nextLevel(){
+    S.levelB++;
+    S.enemiesLeft = 10;
+    S.enemies = [];
+    for(var i = 0; i < 3; i++) spawnEnemy();
+    toast('进入第 ' + S.levelA + '-' + S.levelB + ' 关');
+    render();
+  }
+
+  function loseLife(msg){
+    S.lives--;
+    toast(msg);
+    if(S.lives <= 0){
+      S.lives = 0;
+      S.status = 'over';
+      if(S.score > S.best) S.best = S.score;
+      render();
+      return;
+    }
+    S.player = makePlayer();
+    S.nextDir = null;
+    S.tickT = 0;
+    render();
+  }
+
+  /* ================= 渲染 ================= */
+  function render(){
+    if(!S) return;
+    var L = LANG[S.lang];
+
+    scoreVal.textContent  = S.score;
+    livesVal.textContent  = 'x' + S.lives;
+    killsVal.textContent  = 'x' + S.kills;
+    statEnemy.textContent = L.enemy + ' ' + S.enemiesLeft;
+    statHead.textContent  = L.head  + ' ' + S.headshots;
+    statBest.textContent  = L.best  + ' ' + S.best;
+    levelLabel.textContent = S.levelA + '-' + S.levelB;
+    scoreLabel.textContent = L.score;
+
+    if(S.status === 'playing'){
+      overlay.style.display = 'none';
+    }else{
+      overlay.style.display = 'flex';
+      if(S.status === 'ready'){
+        ovTitle.textContent = '蛟龙大战';
+        ovDesc.textContent  = L.readyDesc;
+        ovBtn.textContent   = L.start;
+      }else if(S.status === 'paused'){
+        ovTitle.textContent = '已暂停';
+        ovDesc.textContent  = L.pauseDesc;
+        ovBtn.textContent   = L.resume;
+      }else{
+        ovTitle.textContent = '游戏结束';
+        ovDesc.textContent  = L.overDesc.replace('{s}', String(S.score));
+        ovBtn.textContent   = L.again;
+      }
+    }
+    pauseBtn.setAttribute('aria-pressed', S.status === 'paused' ? 'true' : 'false');
+  }
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    toastEl.style.transform = 'translate(-50%,0)';
+    if(toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){
+      toastEl.style.opacity = '0';
+      toastEl.style.transform = 'translate(-50%,6px)';
+    }, 1100);
+  }
+
+  /* ================= 绘制 ================= */
+  function rr(x, y, w, h, r){
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y,     x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x,     y + h, r);
+    ctx.arcTo(x,     y + h, x,     y,     r);
+    ctx.arcTo(x,     y,     x + w, y,     r);
+    ctx.closePath();
+  }
+
+  function drawBlock(gx, gy){
+    var pad = cell * 0.10;
+    var x = ox + gx * cell + pad, y = oy + gy * cell + pad, s = cell - pad * 2;
+    rr(x, y, s, s, cell * 0.22);
+    var g = ctx.createLinearGradient(x, y, x, y + s);
+    g.addColorStop(0, '#123049');
+    g.addColorStop(1, '#091a28');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = Math.max(1, cell * 0.055);
+    ctx.strokeStyle = 'rgba(90,220,225,0.55)'; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + cell * 0.14, y + cell * 0.17);
+    ctx.lineTo(x + s - cell * 0.14, y + cell * 0.17);
+    ctx.strokeStyle = 'rgba(150,245,245,0.34)';
+    ctx.lineWidth = Math.max(1, cell * 0.045);
+    ctx.stroke();
+  }
+
+  function drawFood(gx, gy, pulse){
+    var c = cc(gx, gy);
+    var r = cell * (0.19 + 0.035 * pulse);
+    ctx.beginPath(); ctx.arc(c.cx, c.cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff8fa3'; ctx.fill();
+    ctx.lineWidth = Math.max(1, cell * 0.05);
+    ctx.strokeStyle = 'rgba(255,220,230,0.75)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(c.cx - r * 0.3, c.cy - r * 0.32, r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
+  }
+
+  function drawBomb(gx, gy){
+    var c = cc(gx, gy);
+    var r = cell * 0.31;
+    ctx.beginPath(); ctx.moveTo(c.cx + r * 0.35, c.cy - r * 0.8);
+    ctx.quadraticCurveTo(c.cx + r * 1.0, c.cy - r * 1.35, c.cx + r * 1.15, c.cy - r * 0.55);
+    ctx.strokeStyle = '#c9a24a';
+    ctx.lineWidth = Math.max(1.4, cell * 0.07);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(c.cx + r * 1.15, c.cy - r * 0.55, r * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd75e'; ctx.fill();
+    ctx.beginPath(); ctx.arc(c.cx, c.cy + r * 0.12, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#14202e'; ctx.fill();
+    ctx.lineWidth = Math.max(1, cell * 0.05);
+    ctx.strokeStyle = 'rgba(130,190,215,0.6)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(c.cx - r * 0.32, c.cy - r * 0.18, r * 0.26, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fill();
+  }
+
+  function drawEyes(cx, cy, r, dir, color){
+    var px = -dir.y, py = dir.x;
+    var eo = r * 0.40, fw = r * 0.26;
+    var fx = cx + dir.x * fw, fy = cy + dir.y * fw;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(fx + px * eo, fy + py * eo, r * 0.17, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(fx - px * eo, fy - py * eo, r * 0.17, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawHorns(cx, cy, r, dir){
+    var px = -dir.y, py = dir.x;
+    var bx = cx - dir.x * r * 0.72, by = cy - dir.y * r * 0.72;
+    ctx.fillStyle = '#ffd75e';
+    ctx.beginPath(); ctx.arc(bx + px * r * 0.62, by + py * r * 0.62, r * 0.20, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx - px * r * 0.62, by - py * r * 0.62, r * 0.20, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawFins(cx, cy, r, dir){
+    var px = -dir.y, py = dir.x;
+    ctx.fillStyle = '#ff7a88';
+    for(var s = -1; s <= 1; s += 2){
+      var ax = cx - dir.x * r * 0.62 + px * r * 0.52 * s;
+      var ay = cy - dir.y * r * 0.62 + py * r * 0.52 * s;
+      var bx = ax - dir.x * r * 0.62;
+      var by = ay - dir.y * r * 0.62;
+      var dx2 = ax + px * r * 0.26 * s;
+      var dy2 = ay + py * r * 0.26 * s;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx2, dy2);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  function drawSnake(snake, type, a){
+    var cells = snake.cells, prev = snake.prevCells;
+    for(var i = cells.length - 1; i >= 0; i--){
+      var cur = cells[i];
+      var p = (prev && prev[i]) ? prev[i] : cur;
+      var x = p.x + (cur.x - p.x) * a;
+      var y = p.y + (cur.y - p.y) * a;
+      var isHead = (i === 0);
+      var r = cell * (isHead ? 0.44 : 0.40);
+      var c = cc(x, y);
+
+      if(type === 'player'){
+        var gg = ctx.createRadialGradient(c.cx - r * 0.30, c.cy - r * 0.34, r * 0.12, c.cx, c.cy, r);
+        gg.addColorStop(0, '#ffffff');
+        gg.addColorStop(1, '#cfe9ff');
+        ctx.beginPath(); ctx.arc(c.cx, c.cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = gg; ctx.fill();
+        ctx.lineWidth = Math.max(1, cell * 0.05);
+        ctx.strokeStyle = 'rgba(120,190,255,0.55)'; ctx.stroke();
+        if(isHead){ drawHorns(c.cx, c.cy, r, snake.dir); drawEyes(c.cx, c.cy, r, snake.dir, '#12304d'); }
+      }else{
+        ctx.beginPath(); ctx.arc(c.cx, c.cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff4d5e'; ctx.fill();
+        ctx.lineWidth = Math.max(1, cell * 0.05);
+        ctx.strokeStyle = 'rgba(255,180,190,0.55)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(c.cx - r * 0.22, c.cy - r * 0.26, r * 0.30, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.42)'; ctx.fill();
+        if(isHead){ drawFins(c.cx, c.cy, r, snake.dir); drawEyes(c.cx, c.cy, r, snake.dir, '#3a0710'); }
+      }
+    }
+  }
+
+  function draw(){
+    if(!S || W <= 0 || H <= 0) return;
+
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0d2e3c');
+    g.addColorStop(0.55, '#0a2532');
+    g.addColorStop(1, '#081a24');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(90,225,220,0.10)';
+    ctx.beginPath();
+    var i;
+    for(i = 0; i <= GW; i++){
+      var px = ox + i * cell + 0.5;
+      ctx.moveTo(px, oy); ctx.lineTo(px, oy + GH * cell);
+    }
+    for(i = 0; i <= GH; i++){
+      var py = oy + i * cell + 0.5;
+      ctx.moveTo(ox, py); ctx.lineTo(ox + GW * cell, py);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(90,225,220,0.26)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ox + 1, oy + 1, GW * cell - 2, GH * cell - 2);
+
+    BLOCK_SET.forEach(function(keyName){
+      var parts = keyName.split(',');
+      drawBlock(+parts[0], +parts[1]);
+    });
+
+    var pulse = 0.5 + 0.5 * Math.sin(performance.now() / 320);
+    S.foods.forEach(function(f){ drawFood(f.x, f.y, pulse); });
+    S.bombs.forEach(function(b){ drawBomb(b.x, b.y); });
+
+    var ea = Math.min(1, S.enemyT / ENEMY_MS);
+    S.enemies.forEach(function(e){ drawSnake(e, 'enemy', ea); });
+
+    var pa = Math.min(1, S.tickT / STEP_MS);
+    drawSnake(S.player, 'player', pa);
+  }
+
+  /* ================= 主循环 ================= */
+  var last = performance.now();
+  function loop(now){
+    var dt = Math.min(now - last, 100);
+    last = now;
+    if(S && S.status === 'playing'){
+      S.tickT += dt;
+      while(S.tickT >= STEP_MS){
+        S.tickT -= STEP_MS;
+        stepPlayer();
+        if(S.status !== 'playing'){ S.tickT = 0; break; }
+      }
+      if(S.status === 'playing'){
+        S.enemyT += dt;
+        while(S.enemyT >= ENEMY_MS){
+          S.enemyT -= ENEMY_MS;
+          stepEnemies();
+        }
+      }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  /* ================= 交互 ================= */
+  function setDir(x, y){
+    if(!S) return;
+    if(S.status === 'ready') startGame();
+    if(S.status !== 'playing') return;
+    var d = S.player.dir;
+    if(d.x === -x && d.y === -y) return;
+    S.nextDir = { x:x, y:y };
+  }
+
+  var joyDrag = false;
+  function joySet(e){
+    var r = joyBase.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var dx = e.clientX - cx, dy = e.clientY - cy;
+    var max = r.width / 2 - 6;
+    var len = Math.hypot(dx, dy) || 0.0001;
+    var f = Math.min(1, len / max);
+    joyKnob.style.transform = 'translate(' + (dx / len * max * f) + 'px,' + (dy / len * max * f) + 'px)';
+    if(len > max * 0.30){
+      if(Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+      else setDir(0, dy > 0 ? 1 : -1);
+    }
+  }
+  function joyEnd(){
+    joyDrag = false;
+    joyKnob.style.transform = 'translate(0,0)';
+  }
+  joyBase.addEventListener('pointerdown', function(e){
+    joyDrag = true;
+    if(joyBase.setPointerCapture) joyBase.setPointerCapture(e.pointerId);
+    joySet(e);
+    e.preventDefault();
+  });
+  joyBase.addEventListener('pointermove', function(e){ if(joyDrag) joySet(e); });
+  joyBase.addEventListener('pointerup', joyEnd);
+  joyBase.addEventListener('pointercancel', joyEnd);
+
+  window.addEventListener('keydown', function(e){
+    var key = e.key;
+    if(key === 'ArrowUp' || key === 'w' || key === 'W'){ setDir(0, -1); e.preventDefault(); }
+    else if(key === 'ArrowDown' || key === 's' || key === 'S'){ setDir(0, 1); e.preventDefault(); }
+    else if(key === 'ArrowLeft' || key === 'a' || key === 'A'){ setDir(-1, 0); e.preventDefault(); }
+    else if(key === 'ArrowRight' || key === 'd' || key === 'D'){ setDir(1, 0); e.preventDefault(); }
+    else if(key === ' '){ togglePause(); e.preventDefault(); }
+  });
+
+  var sw = null;
+  canvas.addEventListener('pointerdown', function(e){ sw = { x:e.clientX, y:e.clientY }; });
+  canvas.addEventListener('pointerup', function(e){
+    if(!sw) return;
+    var dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if(Math.hypot(dx, dy) > 24){
+      if(Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+      else setDir(0, dy > 0 ? 1 : -1);
+    }
+    sw = null;
+  });
+
+  ovBtn.addEventListener('click', function(){
+    if(S.status === 'ready') startGame();
+    else if(S.status === 'paused'){ S.status = 'playing'; render(); }
+    else if(S.status === 'over'){ resetGame(); startGame(); }
+  });
+
+  pauseBtn.addEventListener('click', togglePause);
+
+  langBtn.addEventListener('click', function(){
+    S.lang = (S.lang === 'zh') ? 'en' : 'zh';
+    langBtn.textContent = (S.lang === 'zh') ? 'EN' : '中';
+    render();
+  });
+
+  itemBtn.addEventListener('click', function(){ toast('道具暂未解锁'); });
+  menuBtn.addEventListener('click', function(){ toast('设置面板'); });
+  recBtn.addEventListener('click', function(){ toast('录制已就绪'); });
+
+  window.addEventListener('resize', resize);
+  if(window.ResizeObserver){ new ResizeObserver(resize).observe(wrap); }
+
+  /* ================= 启动 ================= */
+  resize();
+  resetGame();
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
