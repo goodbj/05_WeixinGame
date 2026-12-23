@@ -6927,66 +6927,51 @@ function tapHelpStep(app, dt) {
     d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
     return d;
 }
-/** 画「食指点击」简约线性手势图标（指尖落在 fx,fy）：粗圆角描边 + 指尖放射波纹，仿参考图标。 */
+/** 画「食指点击」简约线性手势图标（指尖落在 fx,fy）：纯描边 + 圆角，仿老泡儿选定图标，无放射波纹。 */
 function drawTapHandIcon(ctx, fx, fy, press) {
     ctx.save();
     ctx.translate(fx, fy + press * 2);
-    const s = 0.72 - press * 0.04;
+    const s = 0.8 - press * 0.04;
     ctx.scale(s, s);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // 指尖上方的放射点击波纹（青色，与引导线同色系）
-    ctx.strokeStyle = 'rgba(127,255,232,0.95)';
-    ctx.lineWidth = 2.8;
-    const rays = [-155, -132, -110, -90, -70, -48, -25];
-    for (let i = 0; i < rays.length; i++) {
-        const a = rays[i] * Math.PI / 180;
-        const r0 = 12, r1 = (i === 0 || i === rays.length - 1 || i === 3) ? 22 : 19;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 - 2);
-        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1 - 2);
-        ctx.stroke();
-    }
-    // 手轮廓：深色半透底 + 亮白粗圆角描边，深青迷宫底上清晰不串线
-    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-    ctx.strokeStyle = '#f2fbff';
-    ctx.fillStyle = 'rgba(6,22,36,0.66)';
-    ctx.lineWidth = 3.4;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2;
+    ctx.strokeStyle = '#f4fbff';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     // 食指左侧 → 食指圆顶（指尖 0,0）→ 食指右侧
-    ctx.moveTo(-6.5, 36);
-    ctx.lineTo(-6.5, 8);
-    ctx.quadraticCurveTo(-6.5, 0, 0, 0);
-    ctx.quadraticCurveTo(6.5, 0, 6.5, 8);
-    ctx.lineTo(6.5, 34);
-    // 中指（圆顶依次略低，指间小凹弧）
-    ctx.quadraticCurveTo(6.5, 27, 8.5, 26);
-    ctx.quadraticCurveTo(12.5, 22, 15.5, 26);
-    ctx.quadraticCurveTo(18.5, 28, 18.5, 36);
+    ctx.moveTo(-6, 36);
+    ctx.lineTo(-6, 8);
+    ctx.quadraticCurveTo(-6, 0, 0, 0);
+    ctx.quadraticCurveTo(6, 0, 6, 8);
+    ctx.lineTo(6, 34);
+    // 中指
+    ctx.quadraticCurveTo(6, 26, 8.5, 24);
+    ctx.quadraticCurveTo(12, 21, 14.5, 24);
+    ctx.quadraticCurveTo(17, 26, 17, 35);
     // 无名指
-    ctx.quadraticCurveTo(18.5, 30, 20.5, 29);
-    ctx.quadraticCurveTo(24.5, 26, 27.5, 30);
-    ctx.quadraticCurveTo(30.5, 32, 30.5, 40);
+    ctx.quadraticCurveTo(17, 29, 19.5, 27);
+    ctx.quadraticCurveTo(23, 24, 25.5, 27);
+    ctx.quadraticCurveTo(28, 29, 28, 38);
     // 小指
-    ctx.quadraticCurveTo(30.5, 35, 32.5, 34);
-    ctx.quadraticCurveTo(36.5, 31, 39.5, 35);
-    ctx.quadraticCurveTo(42, 38, 42, 44);
-    ctx.lineTo(42, 58);
-    ctx.quadraticCurveTo(42, 62, 38, 66);
-    ctx.lineTo(28, 74);
-    // 手腕底座上沿 → 左下 → 拇指
+    ctx.quadraticCurveTo(28, 33, 30.5, 31);
+    ctx.quadraticCurveTo(34, 29, 36.5, 32);
+    ctx.quadraticCurveTo(39, 35, 39, 42);
+    ctx.lineTo(39, 58);
+    ctx.quadraticCurveTo(39, 62, 35, 66);
+    ctx.lineTo(26, 74);
+    // 底座上沿 → 左下 → 拇指
     ctx.lineTo(-4, 74);
-    ctx.lineTo(-14, 59);
-    ctx.quadraticCurveTo(-24, 55, -21, 47);
-    ctx.quadraticCurveTo(-19, 42, -14, 44);
-    ctx.lineTo(-6.5, 48);
-    ctx.lineTo(-6.5, 36);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
+    ctx.lineTo(-13, 58);
+    ctx.quadraticCurveTo(-23, 54, -20, 46);
+    ctx.quadraticCurveTo(-18, 41, -13, 43);
+    ctx.lineTo(-6, 47);
+    ctx.lineTo(-6, 36);
+    ctx.stroke();
     clearShadow(ctx);
-    // 底座矩形（与参考图一致的独立横条）
-    roundedRect(ctx, -5, 74, 34, 12, 3);
-    ctx.fill(); ctx.stroke();
+    // 独立手腕底座矩形
+    roundedRect(ctx, -5, 74, 33, 12, 3);
+    ctx.stroke();
     ctx.restore();
 }
 /** 第 1 页：动画演示「手图标点屏幕 → 出现圆点和导航线 → 龙头沿路走到点击处」。 */
@@ -8030,7 +8015,7 @@ function boot() {
         hud.best = 0;
         app.records = loadRecords();
         app.recordsOpen = false;
-        app.helpOpen = false; app.helpDemo = null;
+        app.helpOpen = false; app.helpDemo = null; app.tapHelpDemo = null;
         paused = true; app.paused = true;
         started = false; app.started = false;
         bgm.stop();
@@ -8059,10 +8044,17 @@ function boot() {
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
     const handleTap = (x, y) => {
+        if (app.helpOpen) { // 帮助页优先：无论主界面还是局内打开，关闭/下一个按钮都有效
+            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; app.tapHelpDemo = null; return true; }
+            if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2) {
+                app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null;
+            }
+            return true;
+        }
         if (!started) {
             if (nearHome(HOME_START, x, y)) { togglePause(); return true; }
             if (nearHome(HOME_RECORDS, x, y)) { app.toggleRecords(true); return true; }
-            if (nearHome(HOME_HELP, x, y) || nearHome(HOME_QUIZ, x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }
+            if (nearHome(HOME_HELP, x, y) || nearHome(HOME_QUIZ, x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null; return true; }
             if (nearHome(HOME_MUSIC, x, y)) {
                 MUSIC_ON = !MUSIC_ON;
                 saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');
@@ -8077,14 +8069,14 @@ function boot() {
             app.recordsOpen = false; app.records = loadRecords(); return true;
         }
         if (app.helpOpen) { // 帮助页：点 ✕ 或左半关闭，点「下一个」或上方右半翻页
-            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; return true; }
+            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { app.helpOpen = false; app.helpDemo = null; app.tapHelpDemo = null; return true; }
             if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2) {
-                app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0; app.helpDemo = null;
+                app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null;
             }
             return true;
         }
         if (!started && nearRecordsEntry(x, y)) { app.toggleRecords(true); return true; }
-        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }
+        if (nearHelpButton(x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null; return true; }
         if (nearMusicButton(x, y)) {
             MUSIC_ON = !MUSIC_ON;
             saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');

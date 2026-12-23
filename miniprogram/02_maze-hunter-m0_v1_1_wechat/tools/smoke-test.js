@@ -852,6 +852,18 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
         }
     }
     app.helpOpen = false; // 收尾不影响后续
+    // 动态：主界面（!started）打开帮助页时，「关闭 / 下一个」按钮必须真实可点
+    app.restartGame();
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 7 }],
+    });
+    tapAt(t.HOME_HELP.x, t.HOME_HELP.y);
+    assert(app.helpOpen === true && app.helpPage === 0, '主界面点「玩法帮助」应开帮助页第 1 页');
+    tapAt(214, 441); // HELP_NEXT
+    assert(app.helpPage === 1, '主界面帮助页点「下一个」应翻到第 2 页');
+    tapAt(98, 441); // HELP_CLOSE
+    assert(app.helpOpen === false, '主界面帮助页点「关闭」应关掉帮助页');
     // 动态：第 1 页点击操作动画应让真龙沿路径前进，到终点后循环重置
     app.helpPage = 0; app.helpOpen = true; app.tapHelpDemo = null;
     const startHead = { x: 6, y: 8 }; // HELP_DEMO_SEED 真 1-1 出生点
