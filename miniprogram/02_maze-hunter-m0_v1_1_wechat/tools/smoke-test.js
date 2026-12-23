@@ -1348,18 +1348,25 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
     assert(app.navGuide === null, '手动摇杆拖动应立刻取消引导');
     touchHandlers.end[0]({ changedTouches: [{ identifier: 9 }] });
 
-    // 动态④：导航光圈绘制不崩且有实打实绘制动作
+    // 动态④：导航光圈 + 点击原点到龙头的路径轨迹线绘制不崩且有实打实绘制动作
     const calls = [];
     const nctx = new Proxy({}, {
         get(tg, k) {
             if (k === 'createRadialGradient') return () => ({ addColorStop() {} });
-            return (...a) => { calls.push(k); };
+            return (...a) => { calls.push({ k, a }); };
         },
         set() { return true; },
     });
     app.navGuide = { path, stepsLeft: path.length - 1 };
     T.drawNavGuide(nctx, app);
-    assert(calls.includes('arc') && calls.includes('fill'), '导航光圈应有实打实的绘制');
+    assert(calls.some(c => c.k === 'arc') && calls.some(c => c.k === 'fill'), '导航光圈应有实打实的绘制');
+    const moves = calls.filter(c => c.k === 'moveTo');
+    const lines = calls.filter(c => c.k === 'lineTo');
+    const endCell = path[path.length - 1];
+    assert(moves.length >= 2 && lines.length >= 2 * (path.length - 1), '应有实走路径轨迹线（底衬 + 虚线两遍）');
+    assert(lines.some(c => c.a[0] === (endCell.x + 0.5) * 24 &&
+           c.a[1] === 64 + (endCell.y + 0.5) * 24), '轨迹线终点应落在点击目标格心');
+    assert(calls.some(c => c.k === 'setLineDash' && Array.isArray(c.a[0])), '轨迹线应有流动虚线');
     app.navGuide = null;
 });
 

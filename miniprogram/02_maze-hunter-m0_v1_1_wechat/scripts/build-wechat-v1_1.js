@@ -2467,9 +2467,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     // 满节(8节)慢出 ×1.6，压住敌龙也吃满变黄龙、保住满屏红龙压迫感；
     // 低于满节越短越勤（7节 ×0.90、1节 ×0.35），帮玩家快点长起来；
     // 基础 30~90 与全局 TUNING.timeScale 联动都不动，只叠一个随当前节数变化的间隔倍率。
-    const fruitScaleAnchor = '    const GAME_TIME_SCALE = 0.6;';
-    if (!js.includes(fruitScaleAnchor)) die('星果调频插入锚点未找到');
-    js = js.replace(fruitScaleAnchor, fruitScaleAnchor + `
+    // 锚点按正则匹配注入行，不写死 0.6，改 GAME_TIME_SCALE 一处即可重建。
+    const fruitScaleRe = /^    const GAME_TIME_SCALE = [0-9.]+;$/m;
+    if (!fruitScaleRe.test(js)) die('星果调频插入锚点未找到');
+    js = js.replace(fruitScaleRe, (m0) => m0 + `
     // 星果出果间隔倍率：满节 1.6 倍慢出，越短越勤（7节 0.90、1节 0.35）
     function fruitLengthScale(len) {
         const max = TUNING.maxLength;
@@ -3484,7 +3485,7 @@ function navFindPath(maze, from, goal) {
     }
     return null;
 }
-/** 绘制可点范围光晕（淡淡的，不抢迷宫对比度）与目标格脉冲光圈。 */
+/** 绘制可点范围光晕、目标格光圈，以及「点击原点 → 龙头」的实走路径轨迹线。 */
 function drawNavGuide(ctx, app) {
     const nav = app.navGuide;
     if (!nav || nav.stepsLeft <= 0 || !app.started || app.paused) return;
@@ -3506,6 +3507,33 @@ function drawNavGuide(ctx, app) {
     if (target) {
         const tx = (target.x + 0.5) * CELL;
         const ty = HUD_TOP + (target.y + 0.5) * CELL;
+        // 路径轨迹线：从龙头插值位置出发，沿剩余路径的格心逐段连到点击原点，
+        // 让玩家一眼看清 BFS 实走的拐弯，跟预想不同好及时改点目标。
+        const np = nav.path;
+        const prev = (g.player.trail && g.player.trail[1]) || head;
+        const t = Math.min(1, Math.max(0, g.player.moveProgress || 0));
+        const hx = (prev.x + (head.x - prev.x) * t + 0.5) * CELL;
+        const hy = HUD_TOP + (prev.y + (head.y - prev.y) * t + 0.5) * CELL;
+        const trace = (c) => {
+            c.beginPath();
+            c.moveTo(hx, hy);
+            c.lineTo((np[0].x + 0.5) * CELL, HUD_TOP + (np[0].y + 0.5) * CELL);
+            for (let i = 1; i < np.length; i++) {
+                c.lineTo((np[i].x + 0.5) * CELL, HUD_TOP + (np[i].y + 0.5) * CELL);
+            }
+            c.stroke();
+        };
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(49,226,200,0.22)';
+        ctx.lineWidth = 6;
+        trace(ctx);
+        ctx.strokeStyle = 'rgba(120,255,232,' + (0.55 + pulse * 0.3).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.lineDashOffset = -(Date.now() / 28) % 9;
+        trace(ctx);
+        ctx.setLineDash([]);
         ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
         ctx.lineWidth = 1.6;
         ctx.beginPath();

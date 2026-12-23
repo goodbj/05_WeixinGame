@@ -7056,7 +7056,7 @@ function navFindPath(maze, from, goal) {
     }
     return null;
 }
-/** 绘制可点范围光晕（淡淡的，不抢迷宫对比度）与目标格脉冲光圈。 */
+/** 绘制可点范围光晕、目标格光圈，以及「点击原点 → 龙头」的实走路径轨迹线。 */
 function drawNavGuide(ctx, app) {
     const nav = app.navGuide;
     if (!nav || nav.stepsLeft <= 0 || !app.started || app.paused) return;
@@ -7078,6 +7078,33 @@ function drawNavGuide(ctx, app) {
     if (target) {
         const tx = (target.x + 0.5) * CELL;
         const ty = HUD_TOP + (target.y + 0.5) * CELL;
+        // 路径轨迹线：从龙头插值位置出发，沿剩余路径的格心逐段连到点击原点，
+        // 让玩家一眼看清 BFS 实走的拐弯，跟预想不同好及时改点目标。
+        const np = nav.path;
+        const prev = (g.player.trail && g.player.trail[1]) || head;
+        const t = Math.min(1, Math.max(0, g.player.moveProgress || 0));
+        const hx = (prev.x + (head.x - prev.x) * t + 0.5) * CELL;
+        const hy = HUD_TOP + (prev.y + (head.y - prev.y) * t + 0.5) * CELL;
+        const trace = (c) => {
+            c.beginPath();
+            c.moveTo(hx, hy);
+            c.lineTo((np[0].x + 0.5) * CELL, HUD_TOP + (np[0].y + 0.5) * CELL);
+            for (let i = 1; i < np.length; i++) {
+                c.lineTo((np[i].x + 0.5) * CELL, HUD_TOP + (np[i].y + 0.5) * CELL);
+            }
+            c.stroke();
+        };
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(49,226,200,0.22)';
+        ctx.lineWidth = 6;
+        trace(ctx);
+        ctx.strokeStyle = 'rgba(120,255,232,' + (0.55 + pulse * 0.3).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.lineDashOffset = -(Date.now() / 28) % 9;
+        trace(ctx);
+        ctx.setLineDash([]);
         ctx.strokeStyle = 'rgba(49,226,200,' + (0.45 + pulse * 0.45).toFixed(3) + ')';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
