@@ -1111,7 +1111,7 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
         const e = { touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }] };
         touchHandlers.start[0](e);
     };
-    tapAt(131, 46); // ▶ 开跑
+    tapAt(156, 343); // 主界面「开始游戏」
     assert(app.started === true && app.paused === false, '点顶栏 ▶ 应进入游戏');
     app.level = 5; app.round = 4;
     sandbox.__mazeTest.appendRecord({ score: 999, level: 5, round: 4, kills: 9, win: false, ts: Date.now() });
@@ -1122,9 +1122,9 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
         '暂停态点重玩按钮应直接回 1-1，不触发继续');
     assert(sandbox.__mazeTest.loadRecords().totalGames === 0 && sandbox.__mazeTest.loadRecords().list.length === 0,
         '真实点击重玩后本机战绩应清空');
-    tapAt(131, 46); // 重玩后点 ▶ 应能正常从 1-1 开跑
+    tapAt(156, 343); // 重玩后点主界面「开始游戏」应能正常从 1-1 开跑
     assert(app.started === true && app.paused === false && app.level === 1 && app.round === 1,
-        '重玩后点 ▶ 应正常从 1-1 开跑（闭包 started/paused 已同步）');
+        '重玩后点主界面「开始游戏」应正常从 1-1 开跑（闭包 started/paused 已同步）');
     // 战绩面板打开时点任意处只关面板，不触发暂停态重玩
     app.paused = true; app.recordsOpen = true;
     tapAt(156, 313);
@@ -1135,6 +1135,56 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     tapAt(156, 341);
     assert(app.recordsOpen === false && app.started === false && app.paused === true,
         '开始页点战绩面板任意处只关面板，不误触开跑');
+});
+
+ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一一对应', () => {
+    const app = sandbox.__mazeHunter, T = sandbox.__mazeTest;
+    assert(typeof T.drawHome === 'function' && typeof T.HOME_START === 'object',
+        '主界面绘制与热区常量应存在');
+    assert(src.includes('if (!app.started) {\n        drawHome(ctx, app);') ||
+           src.includes('if (!app.started) {\r\n        drawHome(ctx, app);'),
+        '未开局时 render 应直接画全屏主界面并 return，不画局内 HUD/摇杆');
+    assert(T.I18N.zh.help === '玩法帮助' && T.I18N.en.help === 'How to Play',
+        '帮助按钮应走 I18N 词条，不露 key');
+    // 动态绘制：主界面不崩、有实打实的卡片/标题绘制
+    const calls = [];
+    const hctx = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { calls.push([k, args]); };
+        },
+        set() { return true; },
+    });
+    T.drawHome(hctx, app);
+    assert(calls.filter(c => c[0] === 'fillText' && c[1][0] === '蛟龙大战').length >= 1,
+        '主界面应绘出大标题');
+    assert(calls.filter(c => c[0] === 'fillText' && c[1][0] === '玩法帮助').length >= 1,
+        '主界面应绘出「玩法帮助」次按钮');
+    // 动态点击：主界面按「开始游戏」→ 进局；主界面按「玩法帮助」→ 开帮助页；音/语/战绩各管各的
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }],
+    });
+    app.restartGame();
+    assert(app.started === false && app.paused === true, '重玩后应停在主界面');
+    tapAt(T.HOME_HELP.x, T.HOME_HELP.y);
+    assert(app.helpOpen === true && app.started === false, '主界面点「玩法帮助」应开帮助页且不误开跑');
+    app.helpOpen = false;
+    tapAt(T.HOME_RECORDS.x, T.HOME_RECORDS.y);
+    assert(app.recordsOpen === true && app.started === false, '主界面点「本机战绩」应开战绩面板且不误开跑');
+    app.recordsOpen = false;
+    const lang0 = wxStub._store['maze-hunter-lang'] || 'zh';
+    tapAt(T.HOME_LANG.x, T.HOME_LANG.y);
+    assert(wxStub._store['maze-hunter-lang'] !== lang0 && app.started === false,
+        '主界面点「中/EN」应切语言且不误开跑');
+    tapAt(T.HOME_LANG.x, T.HOME_LANG.y);
+    const music0 = wxStub._store['maze-hunter-music'];
+    tapAt(T.HOME_MUSIC.x, T.HOME_MUSIC.y);
+    assert(wxStub._store['maze-hunter-music'] !== music0 && app.started === false,
+        '主界面点音符应切音乐且不误开跑');
+    tapAt(T.HOME_START.x, T.HOME_START.y);
+    assert(app.started === true && app.paused === false, '主界面点「开始游戏」应正常进局');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

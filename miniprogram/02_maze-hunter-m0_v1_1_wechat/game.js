@@ -3127,7 +3127,7 @@ const I18N = {
         level5Name: '棋盘死阵',
         tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',
         records: '本机战绩', myBest: '我的最高分', totalGames: '累计场次', clearCount: '通关次数',
-        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏',
+        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏', help: '玩法帮助',
         recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',
     },
     en: {
@@ -3153,7 +3153,7 @@ const I18N = {
         level5Name: 'Checker Trap',
         tip: 'Left stick to move / top bar pause / bottom-right FIRE',
         records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',
-        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game',
+        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game', help: 'How to Play',
         recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',
     },
 };
@@ -6177,6 +6177,94 @@ function drawFruit(ctx, f, time) {
     ctx.closePath(); ctx.stroke();
     ctx.restore();
 }
+function drawDragonEmblem(ctx, cx, cy, scale) {
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale);
+    // 外环光晕 + 双环
+    ctx.shadowColor = 'rgba(49,226,200,0.55)'; ctx.shadowBlur = 24;
+    const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 46);
+    g.addColorStop(0, '#163f72'); g.addColorStop(0.7, '#0a2244'); g.addColorStop(1, '#06152c');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(94,200,255,0.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(49,226,200,0.5)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0, 0, 39, 0, Math.PI * 2); ctx.stroke();
+    // 矢量龙头（朝右，珊瑚红主体 + 金色角 + 青色眼）
+    ctx.fillStyle = UIK.coral;
+    ctx.beginPath();
+    ctx.moveTo(-18, -12); ctx.lineTo(6, -16); ctx.lineTo(20, -6); ctx.lineTo(28, 2);
+    ctx.lineTo(16, 8); ctx.lineTo(20, 14); ctx.lineTo(2, 16); ctx.lineTo(-18, 10);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,198,209,0.85)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = UIK.gold;
+    ctx.beginPath(); ctx.moveTo(-6, -14); ctx.lineTo(-14, -25); ctx.lineTo(2, -16); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(4, -15); ctx.lineTo(0, -26); ctx.lineTo(12, -13); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#eaf6ff'; ctx.beginPath(); ctx.arc(11, -3, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#08182f'; ctx.beginPath(); ctx.arc(12, -3, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+}
+function drawHome(ctx, app) {
+    const W = VIEW_W, H = VIEW_H, cx = W / 2;
+    const time = Date.now() / 1000;
+    // 全屏深空渐变，不露局内 HUD / 迷宫 / 摇杆
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    // 确定性星尘 + 柔光氛围
+    for (let i = 0; i < 38; i++) {
+        const sx = (i * 79 + 13) % W;
+        const sy = (i * 127 + 29) % H;
+        const tw = 0.25 + 0.75 * Math.abs(Math.sin(time * 1.2 + i * 1.7));
+        ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.36).toFixed(3) + ')';
+        ctx.fillRect(sx, sy, 2, 2);
+    }
+    const aura = ctx.createRadialGradient(cx, 148, 12, cx, 148, 150);
+    aura.addColorStop(0, 'rgba(49,226,200,0.22)'); aura.addColorStop(1, 'rgba(49,226,200,0)');
+    ctx.fillStyle = aura; ctx.fillRect(0, 0, W, 320);
+    // 顶部：腾讯小游戏胶囊留白（y<58 不摆任何可点元素）
+    uiGlow(ctx, 'MAZE HUNTER', cx, 82, 10, 'rgba(158,220,255,0.75)', 'rgba(94,200,255,0.35)', 'center', '800');
+    drawDragonEmblem(ctx, cx, 148, 1.12);
+    // 标题：大号发光主标题 + 副标题 + 装饰线
+    const title = t('startTitle');
+    uiGlow(ctx, title, cx, 228, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx - 62, 252); ctx.lineTo(cx + 62, 252); ctx.stroke(); ctx.restore();
+    uiGlow(ctx, 'V1.1 · ' + t('foes') + ' 10', cx, 272, 11, '#8fc8e8', 'rgba(94,200,255,0.2)', 'center', '700');
+    // 主按钮：开始游戏（大号青色玻璃按钮 + 三角播放徽记）
+    const startY = 318;
+    uiGlass(ctx, cx - 106, startY, 212, 50, 16, 0.82);
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.9)'; ctx.lineWidth = 1.8;
+    ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
+    roundedRect(ctx, cx - 105.5, startY + 0.5, 211, 49, 16); ctx.stroke(); ctx.restore();
+    uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
+    text(ctx, t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 次按钮：本机战绩 / 玩法帮助（并排）
+    const subY = 380;
+    uiGlass(ctx, cx - 106, subY, 100, 38, 12, 0.72);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.65)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 105.5, subY + 0.5, 99, 37, 12); ctx.stroke(); ctx.restore();
+    text(ctx, t('records'), cx - 56, subY + 19, 12, '#ffe27a', 'center', '700');
+    uiGlass(ctx, cx + 6, subY, 100, 38, 12, 0.72);
+    ctx.save(); ctx.strokeStyle = 'rgba(94,200,255,0.6)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx + 6.5, subY + 0.5, 99, 37, 12); ctx.stroke(); ctx.restore();
+    text(ctx, t('help'), cx + 56, subY + 19, t('help').length > 5 ? 11 : 12, '#c5eaff', 'center', '700');
+    // 数据条：我的最高分 + 累计场次 / 通关次数
+    const rec = app.records || loadRecords();
+    uiGlass(ctx, cx - 106, 430, 212, 46, 12, 0.6);
+    text(ctx, '★ ' + t('myBest') + '  ' + ((app && app.hud && app.hud.best) || 0), cx, 446, 14, '#ffe27a', 'center', '800');
+    text(ctx, t('totalGames') + ' ' + rec.totalGames + '   ·   ' + t('clearCount') + ' ' + rec.clearCount, cx, 465, 10, '#9fc3d1', 'center');
+    // 玩法提示条
+    const tip = t('startTip');
+    uiGlass(ctx, cx - 106, 488, 212, 24, 10, 0.5);
+    text(ctx, tip, cx, 500, tip.length > 24 ? 9 : 10, '#9fc3d1', 'center');
+    // 底部工具栏：音开关 / 语言切换 / 帮助（避开胶囊，等距三键）
+    uiGlass(ctx, cx - 66, 534, 132, 30, 12, 0.62);
+    uiNote(ctx, cx - 42, 549, MUSIC_ON ? UIK.teal : 'rgba(150,180,210,0.6)', !MUSIC_ON);
+    text(ctx, LANG === 'zh' ? '中' : 'EN', cx, 549, 12, '#c5eaff', 'center', '800');
+    text(ctx, '?', cx + 42, 549, 15, '#c5eaff', 'center', '800');
+    // 底部版本落款
+    text(ctx, 'MAZE HUNTER · V1.1', cx, 582, 9, 'rgba(150,200,230,0.55)', 'center', '700');
+}
 /* ==== 视觉主题：深空水晶舱 ==== */
 var UIK = {
     ink: '#eaf6ff', gold: '#ffd54d', gold2: '#f5a623',
@@ -6312,6 +6400,13 @@ function uiSkull(ctx, cx, cy, s, color) {
     ctx.fillRect(cx + s * 0.2, cy + s * 0.33, s * 0.1, s * 0.1);
     ctx.restore();
 }
+const HOME_START = { x: 156, y: 343, w: 212, h: 50 };
+const HOME_RECORDS = { x: 100, y: 399, w: 100, h: 38 };
+const HOME_HELP = { x: 212, y: 399, w: 100, h: 38 };
+const HOME_MUSIC = { x: 114, y: 549, w: 36, h: 30 };
+const HOME_LANG = { x: 156, y: 549, w: 40, h: 30 };
+const HOME_QUIZ = { x: 198, y: 549, w: 36, h: 30 };
+const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
 // ===== 帮助页：实机场景复刻（独立演示局，零新绘制轮子） =====
 const HELP_DEMO_SEED = 20261222;
 function helpDemoCreate(page) {
@@ -7067,6 +7162,14 @@ function render(ctx, app, options = {}) {
     }
     ctx.restore();
     clearShadow(ctx);
+    if (!app.started) {
+        drawHome(ctx, app);
+        if (app.helpOpen) drawHelpPage(ctx, app);
+    if (app.recordsOpen) drawRecordsPanel(ctx, app);
+        if (app.recordsOpen) drawRecordsPanel(ctx, app);
+        void hud;
+        return;
+    }
     drawHud(ctx, app);
     drawTouchControls(ctx, app);
     if (app.generating) {
@@ -7078,7 +7181,6 @@ function render(ctx, app, options = {}) {
         drawPauseOverlay(ctx, app.started, app);
     drawOverlay(ctx, app);
     if (app.helpOpen) drawHelpPage(ctx, app);
-    if (app.recordsOpen) drawRecordsPanel(ctx, app);
     void hud;
 }
 function drawPauseOverlay(ctx, started, app) {
@@ -7478,6 +7580,19 @@ function boot() {
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
     const handleTap = (x, y) => {
+        if (!started) {
+            if (nearHome(HOME_START, x, y)) { togglePause(); return true; }
+            if (nearHome(HOME_RECORDS, x, y)) { app.toggleRecords(true); return true; }
+            if (nearHome(HOME_HELP, x, y) || nearHome(HOME_QUIZ, x, y)) { app.helpOpen = true; app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; return true; }
+            if (nearHome(HOME_MUSIC, x, y)) {
+                MUSIC_ON = !MUSIC_ON;
+                saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');
+                if (MUSIC_ON) bgm.unlock(); else bgm.stop();
+                return true;
+            }
+            if (nearHome(HOME_LANG, x, y)) { app.setLang(LANG === 'zh' ? 'en' : 'zh'); return true; }
+            return true;
+        }
         if (paused && started && nearRestartGame(x, y)) { app.restartGame(); return true; }
         if (app.recordsOpen) { // 战绩面板：点关闭或面板外任意处关闭，绝不穿透到开始/结算
             app.recordsOpen = false; app.records = loadRecords(); return true;
@@ -7699,6 +7814,13 @@ globalThis.__mazeTest.drawRecordsPanel = drawRecordsPanel;
 globalThis.__mazeTest.RECORDS_KEY = RECORDS_KEY;
 globalThis.__mazeTest.RECORDS_MAX = RECORDS_MAX;
 globalThis.__mazeTest.drawTouchControls = drawTouchControls;
+globalThis.__mazeTest.drawHome = drawHome;
+globalThis.__mazeTest.HOME_START = HOME_START;
+globalThis.__mazeTest.HOME_RECORDS = HOME_RECORDS;
+globalThis.__mazeTest.HOME_HELP = HOME_HELP;
+globalThis.__mazeTest.HOME_MUSIC = HOME_MUSIC;
+globalThis.__mazeTest.HOME_LANG = HOME_LANG;
+globalThis.__mazeTest.HOME_QUIZ = HOME_QUIZ;
 
 })();
 
