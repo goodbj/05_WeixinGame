@@ -6326,9 +6326,13 @@ const HOME_DRAGON_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAGAAAABYCAYAAAAKsfL4AABFfUlEQVR
 let homeDragonImg = null;
 function getHomeDragonImage() {
     if (homeDragonImg !== null) return homeDragonImg;
-    if (typeof wx === 'undefined' || !wx.createImage) { homeDragonImg = false; return false; }
-    try { const img = wx.createImage(); img.src = 'data:image/png;base64,' + HOME_DRAGON_B64; homeDragonImg = img; return img; }
-    catch (e) { homeDragonImg = false; return false; }
+    if (typeof wx === 'undefined' || !wx.createImage || !wx.onError) { homeDragonImg = false; return false; }
+    try {
+        const img = wx.createImage();
+        img.onerror = () => { homeDragonImg = false; };
+        img.src = 'data:image/png;base64,' + HOME_DRAGON_B64;
+        homeDragonImg = img; return img;
+    } catch (e) { homeDragonImg = false; return false; }
 }
 function drawHome(ctx, app) {
     const W = VIEW_W, H = VIEW_H, cx = W / 2;
@@ -7362,7 +7366,6 @@ function render(ctx, app, options = {}) {
         drawHome(ctx, app);
         if (app.helpOpen) drawHelpPage(ctx, app);
     if (app.recordsOpen) drawRecordsPanel(ctx, app);
-        if (app.recordsOpen) drawRecordsPanel(ctx, app);
         void hud;
         return;
     }
@@ -8019,6 +8022,36 @@ function boot() {
 const g = globalThis;
 const isWechat = typeof g.wx !== 'undefined' && typeof g.wx.createCanvas === 'function';
 const isBrowser = typeof document !== 'undefined';
+// 真机诊断：未捕获异常直接画在 Canvas 上，替代静默闪退
+let __diagMsg = '';
+function __showDiag(label, err) {
+    try {
+        const s = label + ': ' + (err && (err.stack || err.message || err)) + '';
+        __diagMsg = s.slice(0, 600);
+        if (typeof wx !== 'undefined' && wx.showToast) wx.showToast({ title: String(err && err.message || err || 'error').slice(0, 60), icon: 'none', duration: 6000 });
+        if (console && console.error) console.error('[DIAG] ' + s);
+    } catch (e) {}
+}
+if (typeof wx !== 'undefined' && wx.onError) wx.onError((msg) => { __showDiag('WX_ERROR', msg); });
+if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('error', (e) => { __showDiag('ERROR', e.error || e.message); });
+    globalThis.addEventListener('unhandledrejection', (e) => { __showDiag('REJECTION', e.reason); });
+}
+const __origRender = render;
+function render(ctx, app, options) {
+    __origRender(ctx, app, options);
+    if (__diagMsg) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(20,0,0,0.88)';
+        ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);
+        ctx.fillStyle = '#ff8a8a';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        const lines = __diagMsg.split('\n');
+        for (let i = 0; i < Math.min(lines.length, 24); i++) ctx.fillText(lines[i].slice(0, 42), 6, HUD_TOP + 6 + i * 13);
+        ctx.restore();
+    }
+}
 if (isBrowser || isWechat)
     boot();
 

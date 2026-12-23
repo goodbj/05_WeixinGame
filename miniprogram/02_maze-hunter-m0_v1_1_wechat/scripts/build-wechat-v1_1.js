@@ -1322,9 +1322,13 @@ function drawHome(ctx, app) {
         'let homeDragonImg = null;\n' +
         'function getHomeDragonImage() {\n' +
         '    if (homeDragonImg !== null) return homeDragonImg;\n' +
-        '    if (typeof wx === \'undefined\' || !wx.createImage) { homeDragonImg = false; return false; }\n' +
-        '    try { const img = wx.createImage(); img.src = \'data:image/png;base64,\' + HOME_DRAGON_B64; homeDragonImg = img; return img; }\n' +
-        '    catch (e) { homeDragonImg = false; return false; }\n' +
+        '    if (typeof wx === \'undefined\' || !wx.createImage || !wx.onError) { homeDragonImg = false; return false; }\n' +
+        '    try {\n' +
+        '        const img = wx.createImage();\n' +
+        '        img.onerror = () => { homeDragonImg = false; };\n' +
+        '        img.src = \'data:image/png;base64,\' + HOME_DRAGON_B64;\n' +
+        '        homeDragonImg = img; return img;\n' +
+        '    } catch (e) { homeDragonImg = false; return false; }\n' +
         '}\n' +
         'function drawHome(ctx, app) {');
 
@@ -2895,7 +2899,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const homeRenderAnchor = '    drawHud(ctx, app);\n    drawTouchControls(ctx, app);';
     if (!js.includes(homeRenderAnchor) && !js.includes(homeRenderAnchor.replace(/\n/g, '\r\n')))
         die('主界面：render 锚点未找到');
-    const homeRenderNew = '    if (!app.started) {\n        drawHome(ctx, app);\n        if (app.helpOpen) drawHelpPage(ctx, app);\n        if (app.recordsOpen) drawRecordsPanel(ctx, app);\n        void hud;\n        return;\n    }\n' + homeRenderAnchor;
+    const homeRenderNew = '    if (!app.started) {\n        drawHome(ctx, app);\n        if (app.helpOpen) drawHelpPage(ctx, app);\n        void hud;\n        return;\n    }\n' + homeRenderAnchor;
     js = js.replace(homeRenderAnchor, homeRenderNew).replace(homeRenderAnchor.replace(/\n/g, '\r\n'), homeRenderNew.replace(/\n/g, '\r\n'));
 
     // ⑤ 演示局：完全独立的 Game 实例（不碰 app.game），用游戏自己的地图/HUD/摇杆/龙/星果/子弹/尸体复刻实机场景。
@@ -3582,6 +3586,46 @@ function drawNavGuide(ctx, app) {
     js = js.replace(hideAnchor, hideAnchor + '            app.navGuide = null;\r\n');
 
     // ⑥ 探针统一挂在下一条 4c2 导出链末尾
+}
+
+// 4c10. 微信真机崩溃诊断：捕获未处理异常与未处理 Promise 拒绝，直接画在 Canvas 上，
+//       避免「手机端弹出即退」时看不到任何报错；开发期一眼定位，正式版也不影响玩法。
+{
+    const bootAnchor = 'if (isBrowser || isWechat)\r\n    boot();';
+    const bootLf = bootAnchor.replace(/\r\n/g, '\n');
+    if (!js.includes(bootAnchor) && !js.includes(bootLf)) die('真机诊断：boot 锚点未找到');
+    const diag = `// 真机诊断：未捕获异常直接画在 Canvas 上，替代静默闪退
+let __diagMsg = '';
+function __showDiag(label, err) {
+    try {
+        const s = label + ': ' + (err && (err.stack || err.message || err)) + '';
+        __diagMsg = s.slice(0, 600);
+        if (typeof wx !== 'undefined' && wx.showToast) wx.showToast({ title: String(err && err.message || err || 'error').slice(0, 60), icon: 'none', duration: 6000 });
+        if (console && console.error) console.error('[DIAG] ' + s);
+    } catch (e) {}
+}
+if (typeof wx !== 'undefined' && wx.onError) wx.onError((msg) => { __showDiag('WX_ERROR', msg); });
+if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('error', (e) => { __showDiag('ERROR', e.error || e.message); });
+    globalThis.addEventListener('unhandledrejection', (e) => { __showDiag('REJECTION', e.reason); });
+}
+const __origRender = render;
+function render(ctx, app, options) {
+    __origRender(ctx, app, options);
+    if (__diagMsg) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(20,0,0,0.88)';
+        ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);
+        ctx.fillStyle = '#ff8a8a';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        const lines = __diagMsg.split('\\n');
+        for (let i = 0; i < Math.min(lines.length, 24); i++) ctx.fillText(lines[i].slice(0, 42), 6, HUD_TOP + 6 + i * 13);
+        ctx.restore();
+    }
+}
+`;
+    js = js.replace(bootAnchor, diag + bootAnchor).replace(bootLf, diag + bootLf.replace(/\n/g, '\n'));
 }
 
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）

@@ -1205,6 +1205,8 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
 });
 
 ok('首页上色龙头：内联 PNG 资源与 drawImage 绘制，未就绪走矢量兜底', () => {
+    assert(src.includes('img.onerror = () => { homeDragonImg = false; };') && src.includes('!wx.onError'),
+        '真机 createImage 解码失败应安全回落矢量兜底');
     assert(typeof sandbox.__mazeTest.getHomeDragonImage === 'function', '应导出龙头图片加载函数');
     const b64 = sandbox.__mazeTest.HOME_DRAGON_B64;
     assert(typeof b64 === 'string' && b64.length > 1000 && b64.startsWith('iVBORw0KGgo'),
