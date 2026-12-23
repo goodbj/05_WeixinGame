@@ -6927,46 +6927,66 @@ function tapHelpStep(app, dt) {
     d.control.joyX = p.dir.x; d.control.joyY = p.dir.y;
     return d;
 }
-/** 画一只「食指点击」手势图标：指尖落在 (fx,fy)，其余手指收拢、带指节与指甲高光，零外链。 */
+/** 画「食指点击」简约线性手势图标（指尖落在 fx,fy）：粗圆角描边 + 指尖放射波纹，仿参考图标。 */
 function drawTapHandIcon(ctx, fx, fy, press) {
     ctx.save();
     ctx.translate(fx, fy + press * 2);
-    const s = 0.95 - press * 0.05;
+    const s = 0.72 - press * 0.04;
     ctx.scale(s, s);
-    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#ffe1c0'; ctx.strokeStyle = '#3a2a24'; ctx.lineWidth = 1.5;
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    // 伸直的食指（指尖在 0,0）+ 右侧收拢的三指 + 左侧拇指 + 掌心手腕，一整条轮廓
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // 指尖上方的放射点击波纹（青色，与引导线同色系）
+    ctx.strokeStyle = 'rgba(127,255,232,0.95)';
+    ctx.lineWidth = 2.8;
+    const rays = [-155, -132, -110, -90, -70, -48, -25];
+    for (let i = 0; i < rays.length; i++) {
+        const a = rays[i] * Math.PI / 180;
+        const r0 = 12, r1 = (i === 0 || i === rays.length - 1 || i === 3) ? 22 : 19;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 - 2);
+        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1 - 2);
+        ctx.stroke();
+    }
+    // 手轮廓：深色半透底 + 亮白粗圆角描边，深青迷宫底上清晰不串线
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+    ctx.strokeStyle = '#f2fbff';
+    ctx.fillStyle = 'rgba(6,22,36,0.66)';
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
-    ctx.moveTo(-4.4, 5);
-    ctx.quadraticCurveTo(-4.4, -1.2, 0, -1.2);
-    ctx.quadraticCurveTo(4.4, -1.2, 4.4, 5);
-    ctx.lineTo(4.4, 12);
-    ctx.quadraticCurveTo(6.8, 10, 8.6, 13.2);
-    ctx.quadraticCurveTo(10.8, 11, 12.6, 14.4);
-    ctx.quadraticCurveTo(15.4, 13, 16.6, 17);
-    ctx.lineTo(16.6, 24.5);
-    ctx.quadraticCurveTo(16.6, 30, 10.5, 30);
-    ctx.lineTo(-4, 30);
-    ctx.quadraticCurveTo(-11.5, 30, -11.5, 23.5);
-    ctx.lineTo(-11.5, 19);
-    ctx.quadraticCurveTo(-11.5, 15, -7.5, 15);
-    ctx.quadraticCurveTo(-4.4, 15, -4.4, 19);
+    // 食指左侧 → 食指圆顶（指尖 0,0）→ 食指右侧
+    ctx.moveTo(-6.5, 36);
+    ctx.lineTo(-6.5, 8);
+    ctx.quadraticCurveTo(-6.5, 0, 0, 0);
+    ctx.quadraticCurveTo(6.5, 0, 6.5, 8);
+    ctx.lineTo(6.5, 34);
+    // 中指（圆顶依次略低，指间小凹弧）
+    ctx.quadraticCurveTo(6.5, 27, 8.5, 26);
+    ctx.quadraticCurveTo(12.5, 22, 15.5, 26);
+    ctx.quadraticCurveTo(18.5, 28, 18.5, 36);
+    // 无名指
+    ctx.quadraticCurveTo(18.5, 30, 20.5, 29);
+    ctx.quadraticCurveTo(24.5, 26, 27.5, 30);
+    ctx.quadraticCurveTo(30.5, 32, 30.5, 40);
+    // 小指
+    ctx.quadraticCurveTo(30.5, 35, 32.5, 34);
+    ctx.quadraticCurveTo(36.5, 31, 39.5, 35);
+    ctx.quadraticCurveTo(42, 38, 42, 44);
+    ctx.lineTo(42, 58);
+    ctx.quadraticCurveTo(42, 62, 38, 66);
+    ctx.lineTo(28, 74);
+    // 手腕底座上沿 → 左下 → 拇指
+    ctx.lineTo(-4, 74);
+    ctx.lineTo(-14, 59);
+    ctx.quadraticCurveTo(-24, 55, -21, 47);
+    ctx.quadraticCurveTo(-19, 42, -14, 44);
+    ctx.lineTo(-6.5, 48);
+    ctx.lineTo(-6.5, 36);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
     clearShadow(ctx);
-    // 食指指甲高光 + 收拢手指的指节折线，让「食指点击」一眼可辨
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.beginPath();
-    ctx.moveTo(-2.4, 3.5); ctx.quadraticCurveTo(-2.4, 1, 0, 1);
-    ctx.quadraticCurveTo(2.4, 1, 2.4, 3.5); ctx.lineTo(2.4, 5.5); ctx.lineTo(-2.4, 5.5);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(90,60,45,0.55)'; ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(4.4, 16); ctx.lineTo(9, 16.5);
-    ctx.moveTo(4.4, 20.5); ctx.lineTo(12.8, 21);
-    ctx.moveTo(-4.4, 22); ctx.lineTo(-9.5, 22.5);
-    ctx.stroke();
+    // 底座矩形（与参考图一致的独立横条）
+    roundedRect(ctx, -5, 74, 34, 12, 3);
+    ctx.fill(); ctx.stroke();
     ctx.restore();
 }
 /** 第 1 页：动画演示「手图标点屏幕 → 出现圆点和导航线 → 龙头沿路走到点击处」。 */
