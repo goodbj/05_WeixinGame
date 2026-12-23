@@ -808,16 +808,16 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(game.fruits.length === before, '场上已有果时不应再刷第二颗');
 });
 
-ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向展示）逐页渲染不崩', () => {
+ok('帮助页：语言按钮旁 ? 按钮打开，6 页（点击操作+摇杆移动+吃果+开火+撞红龙+撞黄龙）逐页渲染不崩', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
     assert(src.indexOf('const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }') >= 0, '语言按钮旁应有帮助按钮常量');
     assert(src.indexOf('const nearHelpButton =') >= 0, '应有帮助按钮命中判定');
     assert(src.indexOf("if (nearHelpButton(x, y)) { app.helpOpen = true;") >= 0, '点 ? 应打开帮助页');
-    assert(src.indexOf('const HELP_COUNT = 7;') >= 0 && src.indexOf('if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2)') >= 0, '点「下一个」/上方右半应翻页（7页循环）');
+    assert(src.indexOf('const HELP_COUNT = 6;') >= 0 && src.indexOf('if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2)') >= 0, '点「下一提示」/上方右半应翻页（6页循环）');
     assert(src.indexOf('const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方左键）');
-    assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0, '关闭按钮旁应有「下一个」按钮常量');
+    assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0 && src.indexOf('下一提示 →') >= 0, '关闭按钮旁应有「下一提示」按钮');
     assert(src.indexOf('if (app.helpOpen) drawHelpPage(ctx, app);') >= 0, '帮助页应画在最上层');
     assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }') >= 0,
         '帮助页动画应逐帧推进并驱动独立演示局（第1页点击操作动画走 tapHelpStep）');
@@ -830,7 +830,7 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
         '演示页应由真 Game 逻辑推进（移动/吃果/开火/对撞），不另造假动画');
     assert(src.indexOf('const demoCreature =') < 0 && src.indexOf('demoDragon(') < 0, '不应残留旧版自绘示例龙');
     assert(typeof t.drawHelpPage === 'function', '应暴露 drawHelpPage 供测试');
-    // 动态：7 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作；第 7 页应画点击引导示意与细轨迹线。
+    // 动态：6 页逐页渲染，用记录调用的假 ctx，不抛错且有绘制动作
     const calls = [];
     const hctx = new Proxy({}, {
         get(tg, k) {
@@ -840,15 +840,17 @@ ok('帮助页：语言按钮旁 ? 按钮打开，7 页（含点击操作方向�
         },
         set(tg, k, v) { calls.push('set:' + k); return true; },
     });
-    for (let p = 0; p < 7; p++) {
+    for (let p = 0; p < 6; p++) {
         app.helpOpen = true; app.helpPage = p; app.helpAnim = 0.5 + p * 0.3;
         calls.length = 0;
         t.drawHelpPage(hctx, app);
         assert(calls.filter(c => c === 'fill' || c === 'stroke' || c === 'arc').length >= 3,
             '第 ' + (p + 1) + ' 页应有图形动画绘制（fill/stroke/arc）');
         if (p === 0) {
-            assert(calls.includes('lineTo') && calls.filter(c => c === 'stroke').length >= 2,
-                '第 1 页应画点击引导细轨迹线与目标光圈');
+            assert(calls.filter(c => c === 'stroke').length >= 2,
+                '第 1 页应画目标圆点与手图标（不画导航连线）');
+            assert(!src.includes('drawTapSteerHelp') || !src.slice(src.indexOf('function drawTapSteerHelp'), src.indexOf('function drawHelpHeader') > src.indexOf('function drawTapSteerHelp') ? src.indexOf('function drawHelpHeader') : src.indexOf('function drawHelpPage')).includes('ctx.lineTo((d.path[i].x'),
+                '第 1 页不应画导航点连线');
         }
     }
     app.helpOpen = false; // 收尾不影响后续
