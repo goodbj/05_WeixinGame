@@ -1019,11 +1019,11 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（
     assert(src.indexOf('e.rageTimer = 10 + this.rng.next() * 10') >= 0, '预警结束后狂暴应持续 10~20 秒随机');
     assert(src.indexOf('speedForLength(c.cells.length) * (c.rageTimer > 0 ? TUNING.rageSpeedMul : 1)') >= 0,
         '狂暴行走倍率应走 TUNING.rageSpeedMul，子弹逻辑不动');
-    assert(t.TUNING.rageSpeedMul === 1.8, '狂暴倍率默认 1.8（仅 1 节超子弹）');
-    // 动态：验证「仅 1 节(2节以下)狂暴速度超过子弹，2 节及以上均慢于子弹」
+    assert(t.TUNING.rageSpeedMul === 1.95, '狂暴倍率默认 1.95（1 节/2 节超子弹，3 节及以上不超弹）');
+    // 动态：验证「1 节 / 2 节狂暴速度超过子弹，3 节及以上均慢于子弹」
     for (const len of [1, 2, 3, 8]) {
         const rageSpeed = t.speedForLength(len) * t.TUNING.rageSpeedMul;
-        assert(len === 1 ? rageSpeed > t.TUNING.bulletSpeed : rageSpeed < t.TUNING.bulletSpeed,
+        assert(len <= 2 ? rageSpeed > t.TUNING.bulletSpeed : rageSpeed < t.TUNING.bulletSpeed,
             '长度 ' + len + ' 节狂暴速度 ' + rageSpeed.toFixed(2) + ' 与弹速 ' + t.TUNING.bulletSpeed.toFixed(2) + ' 的大小关系不符');
     }
     assert(src.indexOf("this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走'") >= 0, 'AI 状态应标注狂暴暴走');

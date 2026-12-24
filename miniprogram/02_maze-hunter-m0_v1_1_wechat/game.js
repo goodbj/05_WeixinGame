@@ -3208,7 +3208,7 @@ const TUNING = {
     enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
-    rageSpeedMul: 1.8,       // 狂暴行走倍率（仅 1 节时超子弹；tuning.env 可调）
+    rageSpeedMul: 1.95,      // 狂暴行走倍率（1节/2节超子弹，3节及以上慢于子弹；tuning.env 可调）
     // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
     beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
@@ -3256,7 +3256,7 @@ const TUNING = {
         beaconRedBoost: 1,
         beaconAvoidDeadEnd: 1,
         rageWarnSeconds: 3,
-        rageSpeedMul: 1.8,
+        rageSpeedMul: 1.95,
         ringInnerExitChance: 0.8,
         ringStayWeight: 0.06,
         ringEscapeAfter: 0.6,
