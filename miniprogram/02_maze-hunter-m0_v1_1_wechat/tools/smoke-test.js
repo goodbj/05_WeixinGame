@@ -814,13 +814,13 @@ ok('帮助页：首页「玩法帮助」打开，6 页（点击操作+摇杆移�
     // 静态：按钮常量/命中/开关/翻页/绘制全到位
     assert(src.indexOf('const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };') >= 0, '首页应有玩法帮助问号图标热区');
     assert(src.indexOf("if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }") >= 0, '点首页问号应打开帮助页');
-    assert(src.indexOf('const HELP_COUNT = 6;') >= 0 && src.indexOf('if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2)') >= 0, '点「下一提示」/上方右半应翻页（6页循环）');
+    assert(src.indexOf('const HELP_COUNT = 6;') >= 0 && src.indexOf('if (nearHelpNext(x, y)) {') >= 0, '点「下一提示」按钮才翻页（6页循环）');
     assert(src.indexOf('const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };') >= 0, '帮助页应有明确的关闭按钮常量（帮助提示卡下方左键）');
     assert(src.indexOf('const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };') >= 0 && src.indexOf('下一提示 →') >= 0, '关闭按钮旁应有「下一提示」按钮');
     assert(src.indexOf("if (app.homePanel === 'help') drawHelpPage(ctx, app);") >= 0, '帮助页应画在首页最上层');
     assert(src.indexOf('if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }') >= 0,
         '帮助页动画应逐帧推进并驱动独立演示局（第1页点击操作动画走 tapHelpStep）');
-    assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y) || x < VIEW_W * 0.28)') >= 0, '点 ✕ 应关闭帮助页');
+    assert(src.indexOf('const nearHelpClose =') >= 0 && src.indexOf('if (nearHelpClose(x, y)) { closeHomePanel(); return true; }') >= 0, '点 ✕ 关闭按钮应关闭帮助页');
     assert(src.indexOf('drawMaze(ctx, g.maze, g.elapsed, 1);') >= 0 && src.indexOf('drawHud(ctx, d);') >= 0 && src.indexOf('drawTouchControls(ctx, d);') >= 0,
         '演示页应直接复刻游戏整屏场景：真迷宫 + 真 HUD + 真摇杆/开火控件');
     assert(src.indexOf('drawFruit(ctx, f, g.elapsed);') >= 0 && src.indexOf('drawCorpse(ctx, corpse);') >= 0 && src.indexOf('drawCreature(ctx, g.player, g.elapsed, false);') >= 0,
@@ -1432,16 +1432,20 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     tapAt(T.HOME_START.x, T.HOME_START.y); // 重玩后点主界面「开始游戏」应能正常从 1-1 开跑
     assert(app.started === true && app.paused === false && app.level === 1 && app.round === 1,
         '重玩后点主界面「开始游戏」应正常从 1-1 开跑（闭包 started/paused 已同步）');
-    // 战绩面板打开时点面板内任意处只关面板，不误触首页按钮
+    // 战绩面板：点关闭按钮才关面板，点面板别处既不关也不穿透首页
     app.setScreen('home'); app.openHomePanel('records');
     tapAt(T.SET_MUSIC.x, T.SET_MUSIC.y);
+    assert(app.homePanel === 'records' && app.screen === 'home',
+        '战绩面板点非按钮处不关面板、不穿透首页');
+    tapAt(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     assert(app.homePanel === null && app.screen === 'home',
-        '战绩面板打开时点任意处只关面板，不穿透首页');
-    // 战绩面板打开时点开始页战绩入口热区，也只关面板不穿透开跑
+        '战绩面板点关闭按钮才关面板');
+    // 战绩面板打开时点开始页战绩入口热区，也不穿透关面板
     app.openHomePanel('records');
     tapAt(T.HOME_BEST.x, T.HOME_BEST.y);
-    assert(app.homePanel === null && app.screen === 'home',
-        '开始页点最高分卡片只关面板，不误触开跑');
+    assert(app.homePanel === 'records' && app.screen === 'home',
+        '开始页点最高分卡片不误触关面板、不穿透开跑');
+    tapAt(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
 });
 
 ok('首页上色龙头：包内 PNG 资源 + drawImage 绘制，未就绪走矢量兜底', () => {
@@ -1614,6 +1618,18 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
            c.a[1] === 64 + (endCell.y + 0.5) * 24), '轨迹线终点应落在点击目标格心');
     assert(!calls.some(c => c.k === 'setLineDash'), '轨迹线不应有虚线动画');
     app.navGuide = null;
+});
+
+ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开', () => {
+    const T = sandbox.__mazeTest;
+    assert(typeof T.OVERLAY_MAIN === 'object' && T.OVERLAY_MAIN.w === 168, '结算页主按钮热区应存在');
+    assert(src.includes('if (nearRect(OVERLAY_MAIN, x, y)) {'), '结算页应只认主按钮推进');
+    assert(!/return true;\s*if \(app\.game\.phase === 'victory'\) app\.nextLevel\(\); else restart\(\);/.test(src),
+        '结算页不应再有「点任意处直接下一关/重开」兜底');
+    assert(T.I18N.zh.tapRestart === '点击上方按钮继续' && !T.I18N.zh.tapRestart.includes('任意处'),
+        '结算页文案不应再提示点任意处重开');
+    assert(src.includes("if (nearHome(HOME_START, x, y)) { app.setScreen('playing'); bgm.play(app.level); return true; }"),
+        '首页仍须点「开始游戏」按钮进入');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

@@ -3110,7 +3110,7 @@ const I18N = {
         startTitle: '蛟龙大战', startHint: '点按 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
         paused: '已暂停',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
-        playAgain: '再来一局 (R)', tapRestart: '手机端点按任意处重开',
+        playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
@@ -3139,7 +3139,7 @@ const I18N = {
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
         paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
-        playAgain: 'Play Again (R)', tapRestart: 'Tap anywhere to restart',
+        playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
@@ -7730,6 +7730,7 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const SET_MUSIC = { x: 156, y: 220, w: 236, h: 44 };
     const SET_SFX = { x: 156, y: 272, w: 236, h: 44 };
     const SET_LANG = { x: 156, y: 324, w: 236, h: 44 };
+    const OVERLAY_MAIN = { x: 156, y: 307, w: 168, h: 38 };
     const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };
     const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
@@ -7820,7 +7821,7 @@ function drawOverlay(ctx, app) {
         roundedRect(ctx, cx - 83.5, cy + 98.5, 167, 31, 10); ctx.stroke();
         text(ctx, t('reviveAd'), cx, cy + 114, 12, '#d2c4ff', 'center', '700');
     }
-    text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
+        text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
 function render(ctx, app, options = {}) {
@@ -8347,18 +8348,17 @@ function boot() {
     const handleTap = (x, y) => {
         // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个
         if (app.homePanel === 'help') {
-            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { closeHomePanel(); return true; }
-            if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2) {
+            // 只认按钮：关闭 / 下一页，点屏幕别处不翻页、不关面板
+            if (nearHelpClose(x, y)) { closeHomePanel(); return true; }
+            if (nearHelpNext(x, y)) {
                 app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0;
                 app.helpDemo = null; app.tapHelpDemo = null;
             }
             return true;
         }
         if (app.homePanel === 'records' || app.homePanel === 'settings') {
-            // 战绩面板：点任意处只关面板（列表无交互项，避免穿透首页）
-            if (app.homePanel === 'records') { closeHomePanel(); return true; }
-            // 设置面板：只响应开关行与关闭按钮，点别处吞掉不关
-            if (nearRect(PANEL_CLOSE, x, y) || y < 80) { closeHomePanel(); return true; }
+            // 只认关闭按钮（战绩面板与设置面板），点屏幕别处吞掉不关
+            if (nearRect(PANEL_CLOSE, x, y)) { closeHomePanel(); return true; }
             if (nearRect(SET_MUSIC, x, y)) {
                 MUSIC_ON = !MUSIC_ON;
                 saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');
@@ -8389,14 +8389,17 @@ function boot() {
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
-        // ④ 结算页：返回首页 / 广告续命 / 主按钮（下一关 或 重打本关）
+        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、看广告续命），点屏幕其他位置一律吞掉
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
+            if (nearRect(OVERLAY_MAIN, x, y)) {
+                if (app.game.phase === 'victory') app.nextLevel(); else restart();
+                return true;
+            }
             if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
             if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {
                 app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
                 return true;
             }
-            if (app.game.phase === 'victory') app.nextLevel(); else restart();
             return true;
         }
         // victory_delay 阶段不拦截：与战斗中一样支持点格引导与开火，玩家可自由吃果子。
@@ -8622,6 +8625,7 @@ globalThis.__mazeTest.SET_MUSIC = SET_MUSIC;
 globalThis.__mazeTest.SET_SFX = SET_SFX;
 globalThis.__mazeTest.SET_LANG = SET_LANG;
 globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;
+globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;
 globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;
 globalThis.__mazeTest.OVERLAY_AD = OVERLAY_AD;
 globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;

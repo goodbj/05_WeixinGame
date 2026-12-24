@@ -1766,7 +1766,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         roundedRect(ctx, cx - 83.5, cy + 98.5, 167, 31, 10); ctx.stroke();
         text(ctx, t('reviveAd'), cx, cy + 114, 12, '#d2c4ff', 'center', '700');
     }
-    text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
+        text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
 }`;
     js = replaceFunction(js, 'drawOverlay', overlayNew);
 
@@ -3912,6 +3912,7 @@ function drawSettingsPanel(ctx, app) {
         '    const SET_MUSIC = { x: 156, y: 220, w: 236, h: 44 };\r\n' +
         '    const SET_SFX = { x: 156, y: 272, w: 236, h: 44 };\r\n' +
         '    const SET_LANG = { x: 156, y: 324, w: 236, h: 44 };\r\n' +
+        '    const OVERLAY_MAIN = { x: 156, y: 307, w: 168, h: 38 };\r\n' +
         '    const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };\r\n' +
         '    const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };\r\n' +
         '    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };\r\n' +
@@ -3969,18 +3970,17 @@ function drawSettingsPanel(ctx, app) {
     const handleTapNew = `    const handleTap = (x, y) => {
         // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个
         if (app.homePanel === 'help') {
-            if (nearHelpClose(x, y) || x < VIEW_W * 0.28) { closeHomePanel(); return true; }
-            if (nearHelpNext(x, y) || y < HELP_NEXT.y - HELP_NEXT.h / 2) {
+            // 只认按钮：关闭 / 下一页，点屏幕别处不翻页、不关面板
+            if (nearHelpClose(x, y)) { closeHomePanel(); return true; }
+            if (nearHelpNext(x, y)) {
                 app.helpPage = (app.helpPage + 1) % HELP_COUNT; app.helpAnim = 0;
                 app.helpDemo = null; app.tapHelpDemo = null;
             }
             return true;
         }
         if (app.homePanel === 'records' || app.homePanel === 'settings') {
-            // 战绩面板：点任意处只关面板（列表无交互项，避免穿透首页）
-            if (app.homePanel === 'records') { closeHomePanel(); return true; }
-            // 设置面板：只响应开关行与关闭按钮，点别处吞掉不关
-            if (nearRect(PANEL_CLOSE, x, y) || y < 80) { closeHomePanel(); return true; }
+            // 只认关闭按钮（战绩面板与设置面板），点屏幕别处吞掉不关
+            if (nearRect(PANEL_CLOSE, x, y)) { closeHomePanel(); return true; }
             if (nearRect(SET_MUSIC, x, y)) {
                 MUSIC_ON = !MUSIC_ON;
                 saveString('maze-hunter-music', MUSIC_ON ? 'on' : 'off');
@@ -4011,14 +4011,17 @@ function drawSettingsPanel(ctx, app) {
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
-        // ④ 结算页：返回首页 / 广告续命 / 主按钮（下一关 或 重打本关）
+        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、看广告续命），点屏幕其他位置一律吞掉
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
+            if (nearRect(OVERLAY_MAIN, x, y)) {
+                if (app.game.phase === 'victory') app.nextLevel(); else restart();
+                return true;
+            }
             if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
             if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {
                 app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
                 return true;
             }
-            if (app.game.phase === 'victory') app.nextLevel(); else restart();
             return true;
         }
         // victory_delay 阶段不拦截：与战斗中一样支持点格引导与开火，玩家可自由吃果子。
@@ -4274,6 +4277,7 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.SET_SFX = SET_SFX;\r\n' +
         'globalThis.__mazeTest.SET_LANG = SET_LANG;\r\n' +
         'globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\r\n' +
+        'globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;\r\n' +
         'globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;\r\n' +
         'globalThis.__mazeTest.OVERLAY_AD = OVERLAY_AD;\r\n' +
         'globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;\r\n' +
