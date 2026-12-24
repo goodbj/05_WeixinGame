@@ -2790,14 +2790,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const rerollAnchor = '        if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6 / TUNING.timeScale)\r\n            this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);';
         const rerollLf = rerollAnchor.replace(/\r\n/g, '\n');
         if (!js.includes(rerollAnchor) && !js.includes(rerollLf)) die('NPC 随机换向锚点未找到');
-        const rerollNew = `        // 已到死端等爆头的自尽龙（selfDestructArrived）：完全冻结——不追 beacon、不走 AI、不移动。
-        // 只等上面死端自爆检查（10秒）到期后 retireEnemy → 本关结束。
-        if (e.selfDestructArrived) {
-            e.beaconBoost = false;
-            this.aiStates[index] = '死端等爆头';
-            return;
-        }
-        // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
+        const rerollNew = `        // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
         // 光靠每次决策独立掷骰子压不住连续绕圈，用时间上界保证偶发而非常态。
         const onRingNow = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
         e.ringStay = (onRingNow && chase <= 0 && !tailChaser) ? (e.ringStay || 0) + dt : 0;
@@ -2806,13 +2799,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget、已到死端等爆头者 selfDestructArrived 除外，不掉头）。
-        const toBeacon = this.beacon && !e.selfDestructTarget && !e.selfDestructArrived;
+        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget 除外，不掉头）。
+        const toBeacon = this.beacon && !e.selfDestructTarget;
         if (toBeacon) {
             e.beaconBoost = e.cells.length > this.player.cells.length; // 红龙（节数比玩家多）优先奔 beacon，速度更快
             const step = this.navStepTowards(head, this.beacon);
-            if (step) e.desiredDir = this.guardTurn(e, step); // 禁突然 180° 掉头
-            else this.beacon = null; // 不可达则撤销定位点
+            // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
+            const t = step && this.guardTurn(e, step);
+            if (t) e.desiredDir = t;
+            else if (!step) this.beacon = null; // 不可达才撤销定位点（掉头无效不撤销，下帧再试）
         } else {
             e.beaconBoost = false;
         }
@@ -3056,12 +3051,13 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         }
         return null;
     }
-    /** 沿路径走一步：把 NPC 的 desiredDir 设为下一格方向（禁突然 180° 掉头）。 */
+    /** 沿路径走一步：把 NPC 的 desiredDir 设为下一格方向（180° 掉头的调用无效，保持原方向）。 */
     stepAlongPath(e, path) {
         if (!path || path.length < 2) return;
         const head = e.cells[0];
         const next = path[1]; // path[0] 是当前格
-        e.desiredDir = this.guardTurn(e, { x: next.x - head.x, y: next.y - head.y });
+        const t = this.guardTurn(e, { x: next.x - head.x, y: next.y - head.y });
+        if (t) e.desiredDir = t;
     }
     /** 寻路一步：从 from 出发朝 goal 的下一步方向；不可达返回 null。 */
     navStepTowards(from, goal) {
@@ -3069,15 +3065,16 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (!path || path.length < 2) return null;
         return { x: path[1].x - from.x, y: path[1].y - from.y };
     }
-    /** 第4条：NPC 任何时候不允许突然 180° 掉头。
+    /** 第4条：NPC 任何时候禁止突然 180° 掉头——违反这条的任何转向调用一律无效。
      *  wantDir 若与当前行进方向 e.dir 完全反向：从可行方向里挑一个与 wantDir 夹角最小的非反向方向，
-     *  让 NPC 先拐弯绕行；仅当反向是唯一出路（严格死胡同）才允许掉头逃生。 */
+     *  让 NPC 先拐弯绕行；若一个非反向可行方向都没有（死端唯一出路就是反向），返回 null，调用处保持原方向。
+     *  死端 NPC 因此自然冻结：不掉头出死端、不奔定位点，只等死端自爆。 */
     guardTurn(e, wantDir) {
         const head = e.cells[0];
         const backX = -e.dir.x, backY = -e.dir.y;
         if (!(wantDir.x === backX && wantDir.y === backY)) return wantDir;
         const open = DIRECTIONS.filter((d) => this.maze.canStep(head.x, head.y, d.x, d.y) && !(d.x === backX && d.y === backY));
-        if (!open.length) return wantDir; // 只剩反向一条出路（死胡同），允许掉头逃生
+        if (!open.length) return null; // 180° 掉头调用无效：无非反向可行方向，保持原方向
         let best = open[0], bestScore = Infinity;
         for (const d of open) {
             const score = Math.abs(d.x - wantDir.x) + Math.abs(d.y - wantDir.y);

@@ -1041,7 +1041,7 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
     // ① guardTurn 存在且被调用
     assert(src.includes('guardTurn(e, wantDir)'), '应有 guardTurn 函数定义');
     assert(src.includes('this.guardTurn(e, step)'), 'beacon 分支应调用 guardTurn');
-    assert(src.includes('e.desiredDir = this.guardTurn(e, { x: next.x - head.x'), 'stepAlongPath 应调用 guardTurn');
+    assert(src.includes('this.guardTurn(e, { x: next.x - head.x'), 'stepAlongPath 应调用 guardTurn');
     // ② 红龙奔定位点加成（beaconBoost）在 updateCreature 乘上
     assert(src.includes('c.beaconBoost ? TUNING.beaconRedBoost : 1'), 'updateCreature 应叠加 beaconRedBoost');
     assert(src.includes('e.beaconBoost = e.cells.length > this.player.cells.length'), '红龙判定应比玩家节数多');
@@ -1068,29 +1068,36 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
 
 ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实测 bug）', () => {
     const t = sandbox.__mazeTest;
-    // 静态：toBeacon 排除 selfDestructArrived，站桩龙在 AI 里冻结
-    assert(src.includes('this.beacon && !e.selfDestructTarget && !e.selfDestructArrived'),
-        'toBeacon 应排除已到死端等爆头的自尽龙');
-    assert(src.includes("this.aiStates[index] = '死端等爆头';"), '站桩自尽龙状态应标注死端等爆头');
+    // 静态：toBeacon 只排除去死端途中者（selfDestructTarget）。NPC 到死端等爆头不是 selfDestructTarget，
+    // 而是靠 guardTurn 返回 null 自然冻结——掉头调用无效，顶墙不动。
+    assert(src.includes('const toBeacon = this.beacon && !e.selfDestructTarget;'),
+        'toBeacon 只排除去死端途中者，不再把 selfDestructArrived 也挡在 beacon 之外');
     assert(src.includes('e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived'),
         '最后一只超时自尽统计应排除已到死端的站桩龙');
-    // 动态：构造站桩龙 + 身后 beacon，跑 updateAi 验证它不动、不被钩走
+    // 动态：把 NPC 挪到死端，定位点立在唯一出口方向（必须 180° 掉头才能去），验证 guardTurn 拦截
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(7), 7);
     const e = g.enemies[0];
     g.enemies = [e];
     e.warning = 0; e.firstStepPending = false;
-    e.selfDestructArrived = true;
-    e.dir = { x: 1, y: 0 };
-    e.desiredDir = { x: 1, y: 0 };
+    const deadEnd = g.findNearestDeadEnd(e.cells[0]);
+    assert(deadEnd, '测试迷宫应存在死端格');
+    let exitDir = null;
+    for (const d of [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}]) {
+        if (g.maze.canStep(deadEnd.x, deadEnd.y, d.x, d.y)) { exitDir = d; break; }
+    }
+    assert(exitDir, '死端应恰有一个出口方向');
+    e.cells = [{ x: deadEnd.x, y: deadEnd.y }]; // 长度1，保证 beaconBoost 为 false
+    e.dir = { x: -exitDir.x, y: -exitDir.y };   // 面向墙壁，出口在身后
+    e.desiredDir = { x: -exitDir.x, y: -exitDir.y };
     const h0 = { x: e.cells[0].x, y: e.cells[0].y };
-    g.beacon = { x: h0.x - 1, y: h0.y }; // 定位点立在正后方，正好会「掉头」的方向
+    g.beacon = { x: h0.x + exitDir.x, y: h0.y + exitDir.y }; // 出口处，需 180° 掉头
     for (let i = 0; i < 30; i++) g.updateAi(e, 0, 1 / 30);
     assert(e.cells[0].x === h0.x && e.cells[0].y === h0.y,
-        '站桩自尽龙被定位点钩走后不应移动一格');
-    assert(e.desiredDir.x === 1 && e.desiredDir.y === 0,
-        '站桩自尽龙 desiredDir 不应被定位点覆盖成反向');
-    assert(e.beaconBoost === false, '站桩自尽龙不应有定位点加速');
+        '死端 NPC 被定位点钩走后不应移动一格');
+    assert(e.desiredDir.x === -exitDir.x && e.desiredDir.y === -exitDir.y,
+        '死端 NPC desiredDir 不应被定位点覆盖成反向（180° 掉头无效）');
+    assert(e.beaconBoost === false, '死端 NPC 不应有定位点加速');
 });
 
 ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常立', () => {
