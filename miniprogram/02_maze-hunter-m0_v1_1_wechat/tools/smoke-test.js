@@ -1199,9 +1199,10 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
     assert(src.indexOf('app.records = appendRecord({') >= 0 && src.indexOf("saveString('maze-hunter-best', String(best));") >= 0,
         '结算落定应与最高分同处一次性记一条战绩');
     // 动态①：坏数据兜底为空
-    wxStub._store[t.RECORDS_KEY] = '{bad json';
+    wxStub._store[t.RECORDS_KEY] = '{"v":1,"list":['; // 真机 Unexpected end of JSON input 实案
     const empty = t.loadRecords();
-    assert(empty.totalGames === 0 && empty.list.length === 0, '损坏的本地战绩应安全兜底为空');
+    assert(empty.totalGames === 0 && empty.list.length === 0, '截断的本地战绩应安全兜底为空');
+    assert(wxStub._store[t.RECORDS_KEY] === '', '读坏缓存应顺手清空，避免每次启动都抛 JSON.parse');
     // 动态②：写入 15 条，按分数降序、只留前 10 条、总场次与通关次数照实累计
     for (let i = 1; i <= 15; i++) {
         t.appendRecord({ score: i * 100, level: 1 + (i % 5), round: 1, kills: i, win: i === 15, ts: 1700000000000 + i });
