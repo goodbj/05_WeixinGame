@@ -3088,6 +3088,9 @@
  */
 (function () {
 'use strict';
+    // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
+    const NET_ENABLED = false;
+    const NET_DEV = !!(typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_DEV);
     // 手机端整体难度降维系数（老泡儿 2026-12-22 定策：0.6=降40%，1.0=电脑原速）
     // 只作用于难度相关参数；与难度无关的死后重生2s/出生预警3s/复活免疫1.6s/视觉脉冲保持原样
     const GAME_TIME_SCALE = 0.6;
@@ -4506,11 +4509,9 @@ class Game {
         this.cause = '';
         this.deathCause = '';
         this.lastSnapshots = []; // 撞杀判定用上一帧头部位置
-        this.aiStates = [];
-        this.aiStalls = [];
-        this.chaseTimers = []; // 与 enemies 平行：每条敌蛇剩余追随秒数
+        // 网络版架构：AI 状态、卡墙记忆、追随倒计时、开火倒计时一律挂在 NPC 实体上，
+        // 不再用与 enemies 平行的数组，避免多人房增删实体时下标错位。
         this.bulletSeq = 0;
-        this.enemyFireTimers = []; // 与 enemies 平行：每条敌蛇的开火倒计时
         this.tailChaseTimer = TUNING.tailChaseInterval; // 玩家满长时 NPC 追尾开火检查倒计时
         this.tailChaseTarget = null; // 当前被选中追尾的 NPC
         this.tailChaseRemain = 0; // 追尾剩余秒数
@@ -4592,10 +4593,10 @@ class Game {
         enemy.desiredDir = { x: enemy.spawnDir.x, y: enemy.spawnDir.y };
         enemy.firstStepPending = true; // 落地后首步沿用 spawnDir，保证预警朝向与实走一致
         this.enemies.push(enemy);
-        this.aiStates.push('预警');
-        this.aiStalls.push({ key: '', time: 0 });
-        this.chaseTimers.push(0);
-        this.enemyFireTimers.push((3 + this.rng.next() * 2) * TUNING.timeScale);
+        enemy.aiState = '预警';
+        enemy.aiStall = { key: '', time: 0 };
+        enemy.chaseTimer = 0;
+        enemy.fireTimer = (3 + this.rng.next() * 2) * TUNING.timeScale;
         this.spawnedCount++;
         if (this.events && this.events.onWarn) this.events.onWarn(enemy);
     }
@@ -4685,7 +4686,7 @@ class Game {
             bulletCount: this.bullets.length,
             fruits: this.fruits.length,
             aliveEnemies: this.enemies.filter((e) => e.alive).length,
-            behaviorStates: this.enemies.map((e, i) => ({ behavior: e.behavior, state: this.aiStates[i] })),
+            behaviorStates: this.enemies.map((e) => ({ behavior: e.behavior, state: e.aiState })),
             speed: speedForLength(this.player.cells.length),
         };
     }
@@ -4720,6 +4721,10 @@ class Game {
             x: sx, y: sy,
             dir, owner: 'player', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,
         });
+    }
+    /** 网络版架构：固定步长权威推进入口（渲染帧率与逻辑步进解耦；单机默认沿用可变 dt，不破手感）。 */
+    step(fixedDt) {
+        this.update(fixedDt);
     }
     update(dt) {
         var _a, _b;
@@ -4808,15 +4813,9 @@ class Game {
         this.updateFloatTexts(dt);
         this.updateEnemyColors();
         this.resolveHeadCollisions();
-        // 清理已死 NPC（保留索引平行数组同步；先收存活索引再重建，避免连续多死时 splice 错位）。
+        // 清理已死 NPC：状态随实体走，直接过滤即可，无需平行数组重建。
         if (this.enemies.some((e) => !e.alive)) {
-            const keepIdx = [];
-            this.enemies.forEach((e, i) => { if (e.alive) keepIdx.push(i); });
-            this.enemies = keepIdx.map((i) => this.enemies[i]);
-            this.aiStates = keepIdx.map((i) => this.aiStates[i]);
-            this.aiStalls = keepIdx.map((i) => this.aiStalls[i]);
-            this.chaseTimers = keepIdx.map((i) => this.chaseTimers[i]);
-            this.enemyFireTimers = keepIdx.map((i) => this.enemyFireTimers[i]);
+            this.enemies = this.enemies.filter((e) => e.alive);
             if (this.tailChaseTarget && !this.tailChaseTarget.alive) {
                 this.tailChaseTarget = null;
                 this.tailChaseRemain = 0;
@@ -5130,7 +5129,8 @@ class Game {
         }
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。
         const stallKey = keyOf(head.x, head.y);
-        const stall = this.aiStalls[index];
+        if (!e.aiStall) e.aiStall = { key: '', time: 0 };
+        const stall = e.aiStall;
         if (stall.key === stallKey)
             stall.time += dt;
         else {
@@ -5150,7 +5150,7 @@ class Game {
         // 随机追随：头离玩家≤chaseRange格时，每秒 chaseChance 概率触发追逐；其余随机游走。
         // 尾巴追踪目标（tailChaseTarget）：该条 NPC 强制追玩家尾巴，不等随机触发。
         const tailChaser = this.tailChaseTarget === e && this.tailChaseRemain > 0;
-        let chase = this.chaseTimers[index] || 0;
+        let chase = e.chaseTimer || 0;
         if (chase > 0) {
             chase -= dt;
             if (chase <= 0) chase = 0;
@@ -5165,8 +5165,8 @@ class Game {
                 }
             }
         }
-        this.chaseTimers[index] = chase;
-        this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');
+        e.chaseTimer = chase;
+        e.aiState = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');
         // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
         // 光靠每次决策独立掷骰子压不住连续绕圈，用时间上界保证偶发而非常态。
         const onRingNow = this.maze.isEdge(head.x, head.y);
@@ -5522,16 +5522,16 @@ class Game {
                     if (this.events && this.events.onTailChase) this.events.onTailChase(e);
                 }
             }
-            this.enemyFireTimers[i] -= dt;
+            e.fireTimer = (e.fireTimer || 0) - dt;
             e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
             if (this.tailChaseTarget === e && this.tailChaseRemain > 0)
-                this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);
-            if (this.enemyFireTimers[i] > 0)
+                e.fireTimer = Math.min(e.fireTimer, 0.6 * TUNING.timeScale);
+            if (e.fireTimer > 0)
                 continue;
             // 随机抖动间隔：总频率不变（均值仍是 enemyFireMin~Max 区间），但每次间隔波动更大、无规律
             const baseGap = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
-            this.enemyFireTimers[i] = Math.max(TUNING.enemyFireMin * 0.45, Math.min(TUNING.enemyFireMax * 1.75, baseGap * (0.45 + this.rng.next() * 1.30)));
+            e.fireTimer = Math.max(TUNING.enemyFireMin * 0.45, Math.min(TUNING.enemyFireMax * 1.75, baseGap * (0.45 + this.rng.next() * 1.30)));
             this.enemyShoot(e);
         }
     }
@@ -6859,7 +6859,7 @@ function helpDemoCreate(page) {
     // 演示局不靠游戏内刷果，逐页脚本精准投放真星果、真 NPC。
     game.fruitTimer = 999999;
     for (const e of game.enemies) { e.alive = false; e.warning = 0; }
-    game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
+    game.enemies = [];
     game.spawnedCount = 999;
     game.player.cells = Array.from({ length: demoIdx === 2 ? 2 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
     game.syncTrail(game.player);
@@ -6884,12 +6884,12 @@ function helpDemoNpc(game, cell, dir, len, color, accent) {
     e.color = color; e.accent = accent; e.warning = 0;
     e.shootFlash = 0; e.label = '';
     game.enemies.push(e);
-    game.aiStates.push('游走中'); game.aiStalls.push({ key: '', time: 0 });
-    game.chaseTimers.push(0); game.enemyFireTimers.push(999);
+    e.aiState = '游走中'; e.aiStall = { key: '', time: 0 };
+    e.chaseTimer = 0; e.fireTimer = 999;
     return e;
 }
 function helpDemoClear(game) {
-    game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
+    game.enemies = [];
     game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = [];
     game.phase = 'playing'; game.kills = 0;
 }
@@ -7177,7 +7177,7 @@ function tapHelpCreate() {
     d.page = 0;
     d.game.maze = maze;
     d.game.fruits = []; d.game.bullets = []; d.game.particles = []; d.game.corpses = []; d.game.floatTexts = [];
-    d.game.enemies = []; d.game.aiStates = []; d.game.aiStalls = []; d.game.chaseTimers = []; d.game.enemyFireTimers = [];
+    d.game.enemies = [];
     d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
     d.game.syncTrail(d.game.player);
     const first = path[1] || from;
@@ -8640,6 +8640,74 @@ globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;
 globalThis.__mazeTest.getSfxOn = () => SFX_ON;
 globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;
 globalThis.__mazeTest.getRunActive = () => app.runActive;
+globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
+globalThis.__mazeTest.NET_DEV = NET_DEV;
+
+    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
+    class LocalNetClient {
+        constructor(roomId, onSnapshot) {
+            this.roomId = roomId;
+            this.onSnapshot = onSnapshot;
+            this.ws = null;
+            this.playerId = null;
+            this.seq = 0;
+            this.seqAck = 0;
+            this.pingTimer = 0;
+            this.lastSnapshotTs = 0;
+            this.state = 'closed';
+        }
+        connect() {
+            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_HOST) || '';
+            if (!host) return false;
+            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
+            this.state = 'connecting';
+            try {
+                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
+            } catch (e) { this.state = 'closed'; return false; }
+            if (this.ws && typeof this.ws.onOpen === 'function') {
+                this.ws.onOpen(() => {
+                    this.state = 'open';
+                    this.send({ t: 'hello', roomId: this.roomId });
+                });
+            }
+            if (this.ws && typeof this.ws.onMessage === 'function') {
+                this.ws.onMessage((res) => {
+                    let msg;
+                    try { msg = JSON.parse(res.data); } catch (e) { return; }
+                    if (msg.t === 'welcome') this.playerId = msg.playerId;
+                    else if (msg.t === 'snapshot') { this.lastSnapshotTs = nowMs(); this.onSnapshot(msg); }
+                });
+            }
+            if (this.ws && typeof this.ws.onClose === 'function') {
+                this.ws.onClose(() => { this.state = 'closed'; });
+            }
+            if (this.ws && typeof this.ws.onError === 'function') {
+                this.ws.onError(() => { this.state = 'closed'; });
+            }
+            return true;
+        }
+        send(obj) {
+            if (!this.ws || this.state !== 'open') return false;
+            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
+        }
+        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
+        sendIntent(intent) {
+            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
+        }
+        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
+        tick(dt) {
+            if (this.state !== 'open') return;
+            this.pingTimer += dt;
+            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
+        }
+        close() {
+            if (this.ws && typeof this.ws.close === 'function') {
+                try { this.ws.close({}); } catch (e) {}
+            }
+            this.state = 'closed';
+        }
+    }
+globalThis.__mazeTest.LocalNetClient = LocalNetClient;
 
 })();
 

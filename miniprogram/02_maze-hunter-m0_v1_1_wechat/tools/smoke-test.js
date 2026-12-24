@@ -613,8 +613,8 @@ ok('头头虚拟碰撞点：迎面还差一格不判死，真靠上才判，并�
         game.player = mkSnake(pCur, pPrev, prog, 2);
         game.player.kind = 'player';
         const e = mkSnake(eCur, ePrev, prog, 5);
-        game.enemies = [e]; game.aiStates = [{}]; game.aiStalls = [{}];
-        game.chaseTimers = [0]; game.enemyFireTimers = [0];
+        game.enemies = [e];
+        e.aiState = '游走中'; e.aiStall = { key: '', time: 0 }; e.chaseTimer = 0; e.fireTimer = 0;
         game.lives = 1; game.headLives = 0; game.phase = 'playing';
         game.resolveHeadCollisions();
         return game.lives === 0; // 短玩家是否判死
@@ -1005,7 +1005,7 @@ ok('NPC 开火随机化：间隔抖动打乱固定节奏，总频率不变', () 
     assert(src.indexOf('baseGap * (0.45 + this.rng.next() * 1.30)') >= 0, '应叠随机乘子打乱节奏');
     assert(src.indexOf('TUNING.enemyFireMin * 0.45') >= 0 && src.indexOf('TUNING.enemyFireMax * 1.75') >= 0,
         '应有上下限夹逼，防止极端连发或哑火');
-    assert(src.indexOf('Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale)') >= 0, '追尾目标频率设定不动');
+    assert(src.indexOf('Math.min(e.fireTimer, 0.6 * TUNING.timeScale)') >= 0, '追尾目标频率设定不动');
 });
 
 ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（不要字幕）、再进入10~20秒随机狂暴，只提速行走不提速子弹', () => {
@@ -1026,7 +1026,7 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（
         assert(len <= 2 ? rageSpeed > t.TUNING.bulletSpeed : rageSpeed < t.TUNING.bulletSpeed,
             '长度 ' + len + ' 节狂暴速度 ' + rageSpeed.toFixed(2) + ' 与弹速 ' + t.TUNING.bulletSpeed.toFixed(2) + ' 的大小关系不符');
     }
-    assert(src.indexOf("this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走'") >= 0, 'AI 状态应标注狂暴暴走');
+    assert(src.indexOf("e.aiState = e.rageTimer > 0 ? '狂暴暴走'") >= 0, 'AI 状态应标注狂暴暴走');
     assert(src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '应有中文狂暴横幅提示');
     assert(src.indexOf("rageOn: '⚠ {0} ENRAGED!',") >= 0, '英文横幅也不应报秒数');
     assert(src.indexOf('秒！') < 0 || src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '狂暴横幅不写倒计时');
@@ -1295,7 +1295,7 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
             for (let k = 0; k < g.enemies.length; k++) {
                 const e = g.enemies[k];
                 e.warning = 0; e.invincible = 99999;
-                g.aiStalls[k] = { key: '', time: 0 }; g.chaseTimers[k] = 0;
+                e.aiStall = { key: '', time: 0 }; e.chaseTimer = 0;
             }
             for (let i = 0; i < 1800; i++) g.update(1 / 60);
         }
@@ -1339,7 +1339,7 @@ ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计�
         const g = t.createGame(t.generateMaze(seed), seed);
         const e = g.enemies[0];
         e.warning = 0; e.firstStepPending = false;
-        g.chaseTimers[0] = 0;
+        e.chaseTimer = 0;
         g.beacon = null;
         // 找一个边格，且其可行方向里有内格出口（一律问 Maze 的 edge 属性）
         const cols = g.maze.cols, rows = g.maze.rows;

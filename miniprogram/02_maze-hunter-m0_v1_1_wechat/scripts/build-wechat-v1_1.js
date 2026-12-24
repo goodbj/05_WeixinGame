@@ -1008,8 +1008,8 @@ function __respawnDir(maze,spot){
     const enemyFlashAnchor = /(            dir, owner: 'enemy',[^\r\n]*\r?\n        \}\);\r?\n        \(_b = \(_a = this\.events\)\.onShoot\))/;
     if (!enemyFlashAnchor.test(js)) die('吐弹嘴部：enemyShoot flash 锚点未找到');
     js = js.replace(enemyFlashAnchor, (m0, a) => a.replace(/\r?\n        \(_b/, '\r\n        e.shootFlash = 0.18; // 敌人吐弹张嘴\r\n        (_b'));
-    // NPC 递减：updateEnemyFire 循环里每只敌蛇都减（在 enemyFireTimers[i] -= dt 后）
-    const enemyDecAnchor = /(            this\.enemyFireTimers\[i\] -= dt;)/;
+    // NPC 递减：updateEnemyFire 循环里每只敌蛇都减（在 e.fireTimer 递减后）
+    const enemyDecAnchor = /(            e\.fireTimer = \(e\.fireTimer \|\| 0\) - dt;)/;
     if (!enemyDecAnchor.test(js)) die('吐弹嘴部：NPC 递减锚点未找到');
     js = js.replace(enemyDecAnchor, (m0, a) => a + `\r\n            e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);`);
 
@@ -2508,11 +2508,11 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
 //      再叠随机乘子 0.45~1.75 并夹在 [min*0.45, max*1.75]，打乱"固定间隔"的节奏感；
 //      追尾目标 0.6s 一枪不动，预警/死胡同禁射不变。
 {
-    const fireAnchor = '            this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);';
+    const fireAnchor = '            e.fireTimer = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);';
     if (!js.includes(fireAnchor)) die('NPC开火随机化锚点未找到');
     js = js.replace(fireAnchor, `            // 随机抖动间隔：总频率不变（均值仍是 enemyFireMin~Max 区间），但每次间隔波动更大、无规律
             const baseGap = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
-            this.enemyFireTimers[i] = Math.max(TUNING.enemyFireMin * 0.45, Math.min(TUNING.enemyFireMax * 1.75, baseGap * (0.45 + this.rng.next() * 1.30)));`);
+            e.fireTimer = Math.max(TUNING.enemyFireMin * 0.45, Math.min(TUNING.enemyFireMax * 1.75, baseGap * (0.45 + this.rng.next() * 1.30)));`);
 }
 
 // 4b. performance.now() → nowMs()：微信真机 JSCore 没有 performance 全局（模拟器 V8 有），
@@ -2574,8 +2574,8 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const subs = [
         ['const stuck = stall.time > 1.2;', 'const stuck = stall.time > 1.2 * TUNING.timeScale;'],
         ['if (e.deadEndTime >= 10) {', 'if (e.deadEndTime >= 10 * TUNING.timeScale) {'],
-        ['this.enemyFireTimers.push(3 + this.rng.next() * 2);', 'this.enemyFireTimers.push((3 + this.rng.next() * 2) * TUNING.timeScale);'],
-        ['this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);', 'this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6 * TUNING.timeScale);'],
+        ['enemy.fireTimer = 3 + this.rng.next() * 2;', 'enemy.fireTimer = (3 + this.rng.next() * 2) * TUNING.timeScale;'],
+        ['e.fireTimer = Math.min(e.fireTimer, 0.6);', 'e.fireTimer = Math.min(e.fireTimer, 0.6 * TUNING.timeScale);'],
         ['this.victoryDelayTimer = 5;', 'this.victoryDelayTimer = 5 * TUNING.timeScale;'],
         ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场第一颗 30~90 秒后随机出现',
          'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(TUNING.initialLength); // 开场第一颗按初始节数调频'],
@@ -3127,9 +3127,9 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     }`;
         js = js.replace(ucAnchor, ucNew).replace(ucLf, ucNew.replace(/\r\n/g, '\n'));
 
-        const stAnchor = "        this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';";
-        if (!js.includes(stAnchor)) die('狂暴机制：aiStates 锚点未找到');
-        js = js.replace(stAnchor, "        this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');");
+        const stAnchor = "        e.aiState = (chase > 0 || tailChaser) ? '追踪中' : '游走中';";
+        if (!js.includes(stAnchor)) die('狂暴机制：aiState 锚点未找到');
+        js = js.replace(stAnchor, "        e.aiState = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');");
 
         // 狂暴视觉：龙头外一圈脉动红光 + 速度尾迹，红龙暴走一眼看出压迫感；无 emoji，真机稳。
         const dcAnchor = 'function drawCreature(ctx, c, time, debug) {\r\n    if (!c.alive || c.cells.length === 0) return;';
@@ -3278,7 +3278,7 @@ function helpDemoCreate(page) {
     // 演示局不靠游戏内刷果，逐页脚本精准投放真星果、真 NPC。
     game.fruitTimer = 999999;
     for (const e of game.enemies) { e.alive = false; e.warning = 0; }
-    game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
+    game.enemies = [];
     game.spawnedCount = 999;
     game.player.cells = Array.from({ length: demoIdx === 2 ? 2 : 3 }, () => ({ x: template.playerSpawn[0], y: template.playerSpawn[1] }));
     game.syncTrail(game.player);
@@ -3303,12 +3303,12 @@ function helpDemoNpc(game, cell, dir, len, color, accent) {
     e.color = color; e.accent = accent; e.warning = 0;
     e.shootFlash = 0; e.label = '';
     game.enemies.push(e);
-    game.aiStates.push('游走中'); game.aiStalls.push({ key: '', time: 0 });
-    game.chaseTimers.push(0); game.enemyFireTimers.push(999);
+    e.aiState = '游走中'; e.aiStall = { key: '', time: 0 };
+    e.chaseTimer = 0; e.fireTimer = 999;
     return e;
 }
 function helpDemoClear(game) {
-    game.enemies = []; game.aiStates = []; game.aiStalls = []; game.chaseTimers = []; game.enemyFireTimers = [];
+    game.enemies = [];
     game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = [];
     game.phase = 'playing'; game.kills = 0;
 }
@@ -3600,7 +3600,7 @@ function tapHelpCreate() {
     d.page = 0;
     d.game.maze = maze;
     d.game.fruits = []; d.game.bullets = []; d.game.particles = []; d.game.corpses = []; d.game.floatTexts = [];
-    d.game.enemies = []; d.game.aiStates = []; d.game.aiStalls = []; d.game.chaseTimers = []; d.game.enemyFireTimers = [];
+    d.game.enemies = [];
     d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
     d.game.syncTrail(d.game.player);
     const first = path[1] || from;
@@ -4270,6 +4270,99 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.navFindPath = navFindPath;\r\n' +
         'globalThis.__mazeTest.drawNavGuide = drawNavGuide;\r\n' +
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
+}
+
+// 4x8. 单机 / 网络同代码库 · 联机特性开关（默认关，发布版仅单机；本地联调开 dev 开关）
+//   老泡儿 2026-12-24 拍板：先推单机攒粉丝，但单机所有架构按网络版口径写；
+//   网络版能力与单机版同库，发布版不露出任何联机入口、不连任何服务器。
+//   本地联调方式：
+//     1) 起本地权威中继：node server/local-relay.js 8787
+//     2) 用本地 dev 开关打开（微信开发者工具 / 测试脚本里设 globalThis.__MAZE_NET_DEV = true，
+//        或 tuning.env 里 NET_DEV = 1 后重新构建），再连 ws://<本机局域网IP>:8787/ws
+//   生产上线前：FEATURE_ONLINE 永远保持 false，NET_DEV 永远不写进发布包。
+{
+    const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
+    if (!iifeAnchor.test(js)) die('联机开关：IIFE 锚点未找到');
+    js = js.replace(iifeAnchor, (m0) => m0 + `
+    // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
+    const NET_ENABLED = false;
+    const NET_DEV = !!(typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_DEV);`);
+
+    // 面向本地联调的最小 WebSocket 意图客户端（仅在 NET_DEV 打开时实例化；发布版完全不触发）
+    const netClientCode = `
+    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
+    class LocalNetClient {
+        constructor(roomId, onSnapshot) {
+            this.roomId = roomId;
+            this.onSnapshot = onSnapshot;
+            this.ws = null;
+            this.playerId = null;
+            this.seq = 0;
+            this.seqAck = 0;
+            this.pingTimer = 0;
+            this.lastSnapshotTs = 0;
+            this.state = 'closed';
+        }
+        connect() {
+            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_HOST) || '';
+            if (!host) return false;
+            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
+            this.state = 'connecting';
+            try {
+                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
+            } catch (e) { this.state = 'closed'; return false; }
+            if (this.ws && typeof this.ws.onOpen === 'function') {
+                this.ws.onOpen(() => {
+                    this.state = 'open';
+                    this.send({ t: 'hello', roomId: this.roomId });
+                });
+            }
+            if (this.ws && typeof this.ws.onMessage === 'function') {
+                this.ws.onMessage((res) => {
+                    let msg;
+                    try { msg = JSON.parse(res.data); } catch (e) { return; }
+                    if (msg.t === 'welcome') this.playerId = msg.playerId;
+                    else if (msg.t === 'snapshot') { this.lastSnapshotTs = nowMs(); this.onSnapshot(msg); }
+                });
+            }
+            if (this.ws && typeof this.ws.onClose === 'function') {
+                this.ws.onClose(() => { this.state = 'closed'; });
+            }
+            if (this.ws && typeof this.ws.onError === 'function') {
+                this.ws.onError(() => { this.state = 'closed'; });
+            }
+            return true;
+        }
+        send(obj) {
+            if (!this.ws || this.state !== 'open') return false;
+            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
+        }
+        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
+        sendIntent(intent) {
+            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
+        }
+        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
+        tick(dt) {
+            if (this.state !== 'open') return;
+            this.pingTimer += dt;
+            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
+        }
+        close() {
+            if (this.ws && typeof this.ws.close === 'function') {
+                try { this.ws.close({}); } catch (e) {}
+            }
+            this.state = 'closed';
+        }
+    }
+`;
+    const probeAnchor = 'globalThis.__mazeTest.tapHelpStep = tapHelpStep;';
+    if (!js.includes(probeAnchor)) die('联机开关：探针锚点未找到');
+    js = js.replace(probeAnchor, probeAnchor + '\r\n' +
+        'globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;\r\n' +
+        'globalThis.__mazeTest.NET_DEV = NET_DEV;\r\n' +
+        netClientCode.replace(/\n/g, '\r\n') +
+        'globalThis.__mazeTest.LocalNetClient = LocalNetClient;');
+    // 发布版首页不新增任何联机按钮；网络客户端仅测试钩子暴露，须 NET_DEV + __MAZE_NET_HOST 才连服务器。
 }
 
 // 4x9. 页面体系常量探针统一补齐（冒烟测试用）

@@ -3956,11 +3956,9 @@ class Game {
         this.cause = '';
         this.deathCause = '';
         this.lastSnapshots = []; // 撞杀判定用上一帧头部位置
-        this.aiStates = [];
-        this.aiStalls = [];
-        this.chaseTimers = []; // 与 enemies 平行：每条敌蛇剩余追随秒数
+        // 网络版架构：AI 状态、卡墙记忆、追随倒计时、开火倒计时一律挂在 NPC 实体上，
+        // 不再用与 enemies 平行的数组，避免多人房增删实体时下标错位。
         this.bulletSeq = 0;
-        this.enemyFireTimers = []; // 与 enemies 平行：每条敌蛇的开火倒计时
         this.tailChaseTimer = TUNING.tailChaseInterval; // 玩家满长时 NPC 追尾开火检查倒计时
         this.tailChaseTarget = null; // 当前被选中追尾的 NPC
         this.tailChaseRemain = 0; // 追尾剩余秒数
@@ -4033,10 +4031,10 @@ class Game {
         enemy.accent = meta.accent;
         enemy.warning = TUNING.npcSpawnWarning; // >0 = 预警中（不可打、不可碰、不移动）
         this.enemies.push(enemy);
-        this.aiStates.push('预警');
-        this.aiStalls.push({ key: '', time: 0 });
-        this.chaseTimers.push(0);
-        this.enemyFireTimers.push(3 + this.rng.next() * 2);
+        enemy.aiState = '预警';
+        enemy.aiStall = { key: '', time: 0 };
+        enemy.chaseTimer = 0;
+        enemy.fireTimer = 3 + this.rng.next() * 2;
         this.spawnedCount++;
         if (this.events && this.events.onWarn) this.events.onWarn(enemy);
     }
@@ -4114,7 +4112,7 @@ class Game {
             bulletCount: this.bullets.length,
             fruits: this.fruits.length,
             aliveEnemies: this.enemies.filter((e) => e.alive).length,
-            behaviorStates: this.enemies.map((e, i) => ({ behavior: e.behavior, state: this.aiStates[i] })),
+            behaviorStates: this.enemies.map((e) => ({ behavior: e.behavior, state: e.aiState })),
             speed: speedForLength(this.player.cells.length),
         };
     }
@@ -4147,6 +4145,10 @@ class Game {
             x: sx, y: sy,
             dir, owner: 'player', life: 1.6,
         });
+    }
+    /** 网络版架构：固定步长权威推进入口（渲染帧率与逻辑步进解耦；单机默认沿用可变 dt，不破手感）。 */
+    step(fixedDt) {
+        this.update(fixedDt);
     }
     update(dt) {
         var _a, _b;
@@ -4218,15 +4220,9 @@ class Game {
         this.updateFloatTexts(dt);
         this.updateEnemyColors();
         this.resolveHeadCollisions();
-        // 清理已死 NPC（保留索引平行数组同步；先收存活索引再重建，避免连续多死时 splice 错位）。
+        // 清理已死 NPC：状态随实体走，直接过滤即可，无需平行数组重建。
         if (this.enemies.some((e) => !e.alive)) {
-            const keepIdx = [];
-            this.enemies.forEach((e, i) => { if (e.alive) keepIdx.push(i); });
-            this.enemies = keepIdx.map((i) => this.enemies[i]);
-            this.aiStates = keepIdx.map((i) => this.aiStates[i]);
-            this.aiStalls = keepIdx.map((i) => this.aiStalls[i]);
-            this.chaseTimers = keepIdx.map((i) => this.chaseTimers[i]);
-            this.enemyFireTimers = keepIdx.map((i) => this.enemyFireTimers[i]);
+            this.enemies = this.enemies.filter((e) => e.alive);
             if (this.tailChaseTarget && !this.tailChaseTarget.alive) {
                 this.tailChaseTarget = null;
                 this.tailChaseRemain = 0;
@@ -4324,7 +4320,8 @@ class Game {
         const head = e.cells[0];
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。
         const stallKey = keyOf(head.x, head.y);
-        const stall = this.aiStalls[index];
+        if (!e.aiStall) e.aiStall = { key: '', time: 0 };
+        const stall = e.aiStall;
         if (stall.key === stallKey)
             stall.time += dt;
         else {
@@ -4344,7 +4341,7 @@ class Game {
         // 随机追随：头离玩家≤chaseRange格时，每秒 chaseChance 概率触发追逐；其余随机游走。
         // 尾巴追踪目标（tailChaseTarget）：该条 NPC 强制追玩家尾巴，不等随机触发。
         const tailChaser = this.tailChaseTarget === e && this.tailChaseRemain > 0;
-        let chase = this.chaseTimers[index] || 0;
+        let chase = e.chaseTimer || 0;
         if (chase > 0) {
             chase -= dt;
             if (chase <= 0) chase = 0;
@@ -4359,8 +4356,8 @@ class Game {
                 }
             }
         }
-        this.chaseTimers[index] = chase;
-        this.aiStates[index] = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
+        e.chaseTimer = chase;
+        e.aiState = (chase > 0 || tailChaser) ? '追踪中' : '游走中';
         if (!this.canContinue(e) || stuck || this.rng.next() < dt * 0.6)
             this.pickAiDirection(e, index, chase > 0 || tailChaser, tailChaser);
         this.updateCreature(e, dt);
@@ -4604,13 +4601,13 @@ class Game {
                     if (this.events && this.events.onTailChase) this.events.onTailChase(e);
                 }
             }
-            this.enemyFireTimers[i] -= dt;
+            e.fireTimer = (e.fireTimer || 0) - dt;
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
             if (this.tailChaseTarget === e && this.tailChaseRemain > 0)
-                this.enemyFireTimers[i] = Math.min(this.enemyFireTimers[i], 0.6);
-            if (this.enemyFireTimers[i] > 0)
+                e.fireTimer = Math.min(e.fireTimer, 0.6);
+            if (e.fireTimer > 0)
                 continue;
-            this.enemyFireTimers[i] = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
+            e.fireTimer = TUNING.enemyFireMin + this.rng.next() * (TUNING.enemyFireMax - TUNING.enemyFireMin);
             this.enemyShoot(e);
         }
     }
