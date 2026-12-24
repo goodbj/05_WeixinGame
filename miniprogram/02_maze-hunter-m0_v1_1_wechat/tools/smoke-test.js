@@ -1093,6 +1093,42 @@ ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实
     assert(e.beaconBoost === false, '站桩自尽龙不应有定位点加速');
 });
 
+ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常立', () => {
+    const t = sandbox.__mazeTest;
+    assert(src.includes('if (TUNING.beaconAvoidDeadEnd)'), '应有死端屏蔽开关 beaconAvoidDeadEnd');
+    assert(src.includes('this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y }'),
+        '玩家在死端（可走方向≤1）时本轮应跳过立定位点');
+    t.applyLevel(1, 1);
+    const g = t.createGame(t.generateMaze(7), 7);
+    const ph0 = g.player.cells[0];
+    const deadEnd = g.findNearestDeadEnd(ph0);
+    assert(deadEnd, '测试迷宫应存在死端格');
+    const next0 = g.rng.next.bind(g.rng);
+    g.rng.next = () => 0; // 强制每轮都掷中 0
+    // 玩家挪到死端：本轮不应立 beacon
+    g.player.cells[0] = { x: deadEnd.x, y: deadEnd.y };
+    g.beaconRollTimer = 0;
+    g.updateBeacon(0.1);
+    assert(g.beacon === null, '玩家在死端时定位点不应产生');
+    // 玩家挪到非死端开阔格：正常立在玩家脚下
+    let open = null;
+    for (let y = 0; y < g.maze.rows && !open; y++) {
+        for (let x = 0; x < g.maze.cols; x++) {
+            if (g.maze.isWall(x, y)) continue;
+            let ex = 0;
+            for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g.maze.canStep(x, y, d[0], d[1])) ex++;
+            if (ex >= 2) { open = { x, y }; break; }
+        }
+    }
+    assert(open, '测试迷宫应存在开阔格');
+    g.player.cells[0] = { x: open.x, y: open.y };
+    g.beaconRollTimer = 0;
+    g.updateBeacon(0.1);
+    assert(g.beacon && g.beacon.x === open.x && g.beacon.y === open.y,
+        '玩家在开阔格时定位点应立在玩家脚下');
+    g.rng.next = next0;
+});
+
 ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展示、面板渲染、点击不误触、结算落盘', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;

@@ -3213,6 +3213,7 @@ const TUNING = {
     beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
     beaconRedBoost: 1.25,    // 红龙（节数比玩家多的敌龙）奔定位点的速度加成倍率
+    beaconAvoidDeadEnd: 1,   // 玩家窝在死端（可走方向≤1）时禁止在死端格范围内立定位点（1开 0关）
     maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
@@ -3252,6 +3253,7 @@ const TUNING = {
         beaconRollInterval: 1,
         beaconMax: 10,
         beaconRedBoost: 1.25,
+        beaconAvoidDeadEnd: 1,
         rageWarnSeconds: 3,
         lastNpcTimeoutMin: 60,
         lastNpcTimeoutMax: 120,
@@ -5085,7 +5087,15 @@ class Game {
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
                 const ph = this.player.cells[0];
-                this.beacon = { x: ph.x, y: ph.y };
+                // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
+                // NPC 全涌过来把唯一出口一堵，玩家必死。本轮跳过，等下一轮再掷。
+                if (TUNING.beaconAvoidDeadEnd) {
+                    let exits = 0;
+                    for (const d of DIRECTIONS) if (this.maze.canStep(ph.x, ph.y, d.x, d.y)) exits++;
+                    this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y };
+                } else {
+                    this.beacon = { x: ph.x, y: ph.y };
+                }
             }
         }
         if (this.beacon) {

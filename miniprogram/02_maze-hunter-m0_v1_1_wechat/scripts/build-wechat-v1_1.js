@@ -2838,7 +2838,8 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。\n' +
             '    beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷\n' +
             '    beaconMax: 10,\n' +
-            '    beaconRedBoost: 1.25,    // 红龙（节数比玩家多的敌龙）奔定位点的速度加成倍率');
+            '    beaconRedBoost: 1.25,    // 红龙（节数比玩家多的敌龙）奔定位点的速度加成倍率\n' +
+            '    beaconAvoidDeadEnd: 1,   // 玩家窝在死端（可走方向≤1）时禁止在死端格范围内立定位点（1开 0关）');
 
         // 集中难度配置（tuning.env）：改一个文件即可全局调难度。
         // 常量插在 TUNING_DEFAULTS 前；每关 applyLevel 算完关卡/轮次倍率后，再压一遍 env 用户设定。
@@ -3093,7 +3094,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
                 const ph = this.player.cells[0];
-                this.beacon = { x: ph.x, y: ph.y };
+                // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
+                // NPC 全涌过来把唯一出口一堵，玩家必死。本轮跳过，等下一轮再掷。
+                if (TUNING.beaconAvoidDeadEnd) {
+                    let exits = 0;
+                    for (const d of DIRECTIONS) if (this.maze.canStep(ph.x, ph.y, d.x, d.y)) exits++;
+                    this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y };
+                } else {
+                    this.beacon = { x: ph.x, y: ph.y };
+                }
             }
         }
         if (this.beacon) {
