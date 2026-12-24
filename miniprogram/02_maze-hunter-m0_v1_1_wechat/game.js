@@ -4811,8 +4811,9 @@ class Game {
                 this.tailChaseTimer = TUNING.tailChaseInterval;
             }
         }
-        // 第 3 条：杀满 10 个才赢；时间到算失败（超时未清场）。
-        if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
+        // 第 3 条：杀满 10 个且场上无存活敌龙才赢（补位常驻 3 条时杀够 10 条场上仍有龙，需补清场）。
+        const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length;
+        if (this.phase === 'playing' && this.kills >= TUNING.killsToWin && aliveCount === 0) {
             this.phase = 'victory_delay';
             this.victoryDelayTimer = 5 * TUNING.timeScale;
             (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
