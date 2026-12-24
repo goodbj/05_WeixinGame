@@ -508,7 +508,7 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(src.indexOf('this.respawnTimer=2.0;') >= 0, '重生倒计时应为 2 秒');
     assert(src.indexOf('__respawnDir(this.maze,spot)') >= 0, '重生方向应随机选可行方向');
     // 倒计时期间玩家不推进：advance 玩家前有 alive && 非预告期 gate
-    assert(src.indexOf('if(this.getLocalPlayer().alive && !(this.respawnTimer>0))') >= 0, '预告期玩家应冻结不 advance');
+    assert(/for \(const p of this\.getPlayers\(\)\) if \(p\.alive && !\(this\.respawnTimer>0\)\) this\.advance\(p/.test(src), '预告期玩家应冻结不 advance');
     // 绘制：出生点闪龙头（复用 drawHeadShape）
     const drawPart = src.slice(src.indexOf('if(game.respawnTimer>0 && game.respawnSpot)'));
     assert(drawPart.indexOf('drawHeadShape(ctx, CELL*0.42') >= 0, '重生预告应画闪龙头');

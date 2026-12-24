@@ -270,9 +270,12 @@ const RECORDS_KEY = 'maze-hunter-records';
 const RECORDS_MAX = 10;
 function loadRecords() {
     const empty = { v: 1, totalGames: 0, clearCount: 0, list: [] };
+    // 容错：真机本地缓存一旦被写坏/截断，JSON.parse 会抛 Unexpected end of JSON input
+    // 并让整个 game.js 顶层启动失败；坏数据一律放回空战绩并清掉缓存，绝不阻断开局。
+    let raw = '';
+    try { raw = loadString(RECORDS_KEY); } catch (e) { return empty; }
+    if (!raw || !/^\s*[\{\[]/.test(raw)) { try { saveString(RECORDS_KEY, ''); } catch (e) {} return empty; }
     try {
-        const raw = loadString(RECORDS_KEY);
-        if (!raw) return empty;
         const d = JSON.parse(raw);
         if (!d || typeof d !== 'object' || !Array.isArray(d.list)) return empty;
         const list = d.list.filter(r => r && typeof r.score === 'number' && isFinite(r.score))
@@ -293,7 +296,10 @@ function loadRecords() {
             clearCount: Math.max(0, Math.floor(d.clearCount) || 0),
             list,
         };
-    } catch (e) { return empty; }
+    } catch (e) {
+        try { saveString(RECORDS_KEY, ''); } catch (e2) {}
+        return empty;
+    }
 }
 function saveRecords(records) {
     try {
@@ -919,7 +925,7 @@ function __respawnDir(maze,spot){
     // 免疫 2 秒（原来已有 p.invincible=2.0，保留）
 
     // (d) update：倒计时推进，期间玩家冻结；到期真复活
-    const updAnchor = /(        this\.elapsed \+= dt;\r?\n        this\.getLocalPlayer\(\)\.invincible = Math\.max\(0, this\.getLocalPlayer\(\)\.invincible - dt\);)/;
+    const updAnchor = /(        this\.elapsed \+= dt;\r?\n        for \(const p of this\.getPlayers\(\)\) p\.invincible = Math\.max\(0, p\.invincible - dt\);)/;
     if (!updAnchor.test(js)) die('重生缓冲：update 锚点未找到');
     js = js.replace(updAnchor, (m0, a) => a + `
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
@@ -932,9 +938,9 @@ function __respawnDir(maze,spot){
             }
         }`);
     // advance 玩家：仅 alive 且不在预告期才推进
-    const advAnchor = /(        this\.advance\(this\.getLocalPlayer\(\), dt, speedForLength\(this\.getLocalPlayer\(\)\.cells\.length\) \* TUNING\.playerSpeedBonus\);)/;
+    const advAnchor = /(        for \(const p of this\.getPlayers\(\)\) this\.advance\(p, dt, speedForLength\(p\.cells\.length\) \* TUNING\.playerSpeedBonus\);)/;
     if (!advAnchor.test(js)) die('重生缓冲：advance 玩家锚点未找到');
-    js = js.replace(advAnchor, `        if(this.getLocalPlayer().alive && !(this.respawnTimer>0)) $1`);
+    js = js.replace(advAnchor, `        for (const p of this.getPlayers()) if (p.alive && !(this.respawnTimer>0)) this.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);`);
 
     // 重生缓冲碰撞闸 + 头头虚拟碰撞点判定（老泡儿 2026-12-22 定稿）：
     // 不用逻辑格 cells[0] 判死（迎面时逻辑头已互换但视觉头还差一格，会提前判死短的一方）。
@@ -4366,34 +4372,81 @@ function drawNavGuide(ctx, app) {
     // 把联调客户端接进 boot：仅 NET_DEV 时创建，默认单机完全不走这段
     const appAnchor = '    /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */';
     if (!js.includes(appAnchor)) die('联机开关：makeGame 锚点未找到');
-    js = js.replace(appAnchor, `    // 本地联调：收到服务端权威快照后，把远端玩家写进 players 集合供 AI 与渲染读取
+    js = js.replace(appAnchor, `    // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
+    // 绝不在本机推进 Game.update，避免双权威打架。
     const devNet = NET_DEV ? new LocalNetClient(DEV_NET.roomId || '7788', (snap) => {
         if (!app.game) return;
+        const g = app.game;
+        // 迷宫也由服务器下发，保证两端碰撞/渲染的墙完全一致
+        if (snap.mazeRows) {
+            const tpl = { id: 'net-' + snap.mazeSeed, name: 'net', rows: snap.mazeRows,
+                playerSpawn: [snap.players[0].x, snap.players[0].y], enemySpawns: [] };
+            g.maze = new Maze(tpl);
+        }
+        g.phase = snap.phase || 'playing';
+        g.elapsed = snap.elapsed || 0;
+        g.score = snap.score || 0;
+        g.kills = snap.kills || 0;
+        g.lives = snap.lives === undefined ? g.lives : snap.lives;
+        g.headLives = snap.headLives === undefined ? g.headLives : snap.headLives;
+        g.enemiesRemaining = snap.enemiesRemaining === undefined ? g.enemiesRemaining : snap.enemiesRemaining;
+        g.respawnTimer = snap.respawnTimer || 0;
+        g.respawnSpot = snap.respawnSpot || null;
+        g.respawnDir = snap.respawnDir || null;
+        g.fruits = (snap.fruits || []).map((f) => ({ x: f.x, y: f.y }));
+        g.bullets = (snap.bullets || []).map((b) => ({
+            id: b.id, x: b.x, y: b.y, dir: b.dir,
+            owner: b.owner, life: b.life,
+        }));
+        g.beacons = (snap.beacons || []).map((b) => ({ x: b.x, y: b.y, ownerId: b.ownerId }));
         const seen = new Set();
         for (const rp of snap.players || []) {
-            if (rp.id === devNet.playerId) {
-                const me = app.game.getLocalPlayer();
-                if (me && me.cells && me.cells.length) {
-                    me.cells[0].x = rp.x; me.cells[0].y = rp.y;
-                    me.dir = rp.dir; me.desiredDir = rp.dir;
-                    me.score = rp.score; me.alive = rp.alive;
-                }
-                continue;
-            }
             seen.add(rp.id);
-            let other = app.game.players.get(rp.id);
+            let other = g.players.get(rp.id);
             if (!other) {
-                other = app.game.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir, 3);
-                other.id = rp.id; other.label = rp.name || rp.id; other.color = rp.color || '#ffe27a';
-                app.game.players.set(rp.id, other);
+                other = g.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir || { x: 1, y: 0 }, 3);
+                other.id = rp.id; other.label = rp.name || rp.id;
+                g.players.set(rp.id, other);
             }
-            other.cells[0].x = rp.x; other.cells[0].y = rp.y;
-            other.dir = rp.dir; other.desiredDir = rp.dir;
-            other.alive = rp.alive; other.color = rp.color || other.color;
+            other.cells = (rp.cells && rp.cells.length ? rp.cells : [{ x: rp.x, y: rp.y }]).map((q) => ({ x: q.x, y: q.y }));
+            other.trail = (rp.trail || other.cells).map((q) => ({ x: q.x, y: q.y }));
+            other.dir = rp.dir || other.dir;
+            other.desiredDir = rp.dir || other.dir;
+            other.moveProgress = rp.moveProgress || 0;
+            other.shootFlash = rp.shootFlash || 0;
+            other.invincible = rp.invincible || 0;
+            other.alive = rp.alive;
+            other.color = rp.color || other.color;
+            other.accent = rp.color || other.accent;
+            if (rp.id === devNet.playerId) g.players.set('local', other);
         }
-        for (const key of Array.from(app.game.players.keys())) {
-            if (key !== 'local' && !seen.has(key)) app.game.players.delete(key);
+        for (const key of Array.from(g.players.keys())) {
+            if (key !== 'local' && !seen.has(key)) g.players.delete(key);
         }
+        // 服务端权威 NPC 快照：按 id 对齐复用，不丢预警/狂暴/AI 状态
+        const oldEnemies = new Map(g.enemies.map((e, i) => [e.id || ('e' + i), e]));
+        g.enemies = (snap.enemies || []).map((se, i) => {
+            const key = se.id || ('e' + i);
+            const e = oldEnemies.get(key) || g.makeCreature('enemy', se.cells[0], se.dir || { x: 1, y: 0 }, se.cells.length);
+            e.id = key;
+            e.cells = se.cells.map((q) => ({ x: q.x, y: q.y }));
+            e.trail = (se.trail && se.trail.length ? se.trail : e.cells).map((q) => ({ x: q.x, y: q.y }));
+            e.dir = se.dir || e.dir;
+            e.desiredDir = se.dir || e.desiredDir;
+            e.color = se.color || e.color;
+            e.accent = se.accent || e.accent;
+            e.alive = se.alive;
+            e.warning = se.warning || 0;
+            e.invincible = se.invincible || 0;
+            e.shootFlash = se.shootFlash || 0;
+            e.behavior = se.behavior || e.behavior;
+            e.aiState = se.aiState || e.aiState;
+            e.rageTimer = se.rageTimer || 0;
+            e.rageWarnTimer = se.rageWarnTimer || 0;
+            e.spawnDir = se.spawnDir || null;
+            e.moveProgress = se.moveProgress || 0;
+            return e;
+        });
     }) : null;
     if (devNet) devNet.connect();
 ` + appAnchor);
@@ -4410,10 +4463,11 @@ function drawNavGuide(ctx, app) {
     const fireAnchor = "            app.game.shoot(); control.fire = true;\r\n            setTimeout(() => { control.fire = false; }, 100);";
     if (js.includes(fireAnchor)) js = js.replace(fireAnchor, "            app.game.shoot(); control.fire = true;\r\n            if (devNet) devNet.sendIntent({ shoot: true });\r\n            setTimeout(() => { control.fire = false; }, 100);");
 
-    // 主循环心跳；远端玩家绘制（单机时 g.getPlayers() 只有本机，渲染零变化）
+    // 主循环心跳；devNet 态禁止本地推进权威 Game（服务器裁决 NPC/子弹/碰撞）
     const loopAnchor = "        if (app.screen === 'playing' && !generating)\r\n            app.game.update(dt);";
     if (!js.includes(loopAnchor)) die('联机开关：主循环锚点未找到');
-    js = js.replace(loopAnchor, loopAnchor + '\r\n        if (devNet) devNet.tick(dt);');
+    js = js.replace(loopAnchor,
+        "        if (app.screen === 'playing' && !generating && !devNet)\r\n            app.game.update(dt);\r\n        if (devNet) devNet.tick(dt);");
     const drawAnchor = '    drawCreature(ctx, g.player, g.elapsed, false);';
     if (!js.includes(drawAnchor)) die('联机开关：绘制锚点未找到');
     js = js.replace(drawAnchor, '    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);\r\n' + drawAnchor);
@@ -4424,6 +4478,24 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;\r\n' +
         'globalThis.__mazeTest.NET_DEV = NET_DEV;\r\n' +
         'globalThis.__mazeTest.LocalNetClient = LocalNetClient;');
+}
+
+// 4x8b. 服务端复用同一套权威逻辑内核：game.js 在 Node 下 require 时只导出内核，不 boot、不碰 wx/DOM。
+//       服务器直接 new ServerGame(master) 跑 Game 原版 update()，NPC/子弹/碰撞/计分全服务端裁决。
+{
+    const tailAnchor = "globalThis.__mazeTest.LocalNetClient = LocalNetClient;";
+    if (!js.includes(tailAnchor)) die('权威内核导出：探针锚点未找到');
+    const exportBlock = `
+// 服务端权威内核导出（仅 Node require 时生效；微信/浏览器不进此分支）
+if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined' && typeof document === 'undefined') {
+    module.exports = {
+        TUNING, LEVELS, applyLevel, Maze, Rng, Game, createGame, generateMaze,
+        speedForLength, DIRECTIONS, keyOf,
+        GAME_TIME_SCALE, fruitLengthScale, BEHAVIOR_META,
+    };
+}
+`;
+    js = js.replace(tailAnchor, tailAnchor + '\r\n' + exportBlock);
 }
 
 // 4x9. 页面体系常量探针统一补齐（冒烟测试用）

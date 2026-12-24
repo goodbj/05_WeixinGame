@@ -4099,6 +4099,35 @@ class Game {
             accent: '#ffffff',
         };
     }
+    /** 多玩家房间管理：服务端按 playerId 增删，原版权威逻辑照跑，无需改玩法代码。 */
+    addPlayer(id, spawnCell, dir, length) {
+        const p = this.makeCreature('player', spawnCell, dir || { x: 1, y: 0 }, length || TUNING.initialLength);
+        p.id = id;
+        p.label = t('enemyPlayer');
+        p.color = '#ffffff';
+        p.accent = '#ffffff';
+        this.players.set(id, p);
+        return p;
+    }
+    removePlayer(id) {
+        this.players.delete(id);
+    }
+    /** 服务端权威：只接受输入意图，不信任客户端坐标/分数。 */
+    applyIntent(id, intent) {
+        const p = this.players.get(id);
+        if (!p || !p.alive || !intent) return;
+        const d = intent.turn;
+        if (d && typeof d.x === 'number' && typeof d.y === 'number' && (d.x || d.y)) {
+            p.desiredDir = { x: d.x, y: d.y };
+        }
+        if (intent.shoot) {
+            const prev = this.getLocalPlayer();
+            this.players.set('local', p);
+            this.shoot();
+            if (prev) this.players.set('local', prev);
+            else this.players.delete('local');
+        }
+    }
     /** 本机玩家（单机就是 players.get('local')；网络版换成自己的 playerId 即可）。 */
     getLocalPlayer() {
         return this.players.get('local') || null;
@@ -4186,8 +4215,10 @@ class Game {
         if (this.phase === 'victory_delay') {
             this.victoryDelayTimer -= dt;
             this.elapsed += dt;
-            this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
-            this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
+            for (const p of this.getPlayers()) {
+                p.invincible = Math.max(0, p.invincible - dt);
+                this.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
+            }
             this.updateFruits(dt);
             this.updateBullets(dt);
             this.updateParticles(dt);
@@ -4203,7 +4234,7 @@ class Game {
             return;
         }
         this.elapsed += dt;
-        this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
+        for (const p of this.getPlayers()) p.invincible = Math.max(0, p.invincible - dt);
         // 预警倒计时 → 落地；落地后尾巴逐节跟进（头先入场）。
         for (const e of this.enemies) {
             if (!e.alive) continue;
@@ -4228,8 +4259,10 @@ class Game {
         }
         // 记录上一帧头部位置（交叉碰撞判定用；每个生物自带，清理数组不错位）。
         this.lastSnapshots = [];
-        this.lastSnapshots.push({ x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y });
-        this.getLocalPlayer().lastHead = { x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y };
+        for (const p of this.getPlayers()) {
+            p.lastHead = { x: p.cells[0].x, y: p.cells[0].y };
+            this.lastSnapshots.push({ x: p.cells[0].x, y: p.cells[0].y });
+        }
         for (const e of this.enemies) {
             if (e.alive) {
                 e.lastHead = { x: e.cells[0].x, y: e.cells[0].y };
@@ -4237,7 +4270,7 @@ class Game {
             }
         }
         // 第 1 条：玩家同长度速度 ×1.08（NPC 走标准曲线）。
-        this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
+        for (const p of this.getPlayers()) this.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateEnemyFire(dt);

@@ -1,11 +1,12 @@
 /**
- * 蛟龙大战 · 本地联调服务器（零依赖、零成本、仅局域网测试用）
+ * 蛟龙大战 · 本地联调权威服务器（零 npm 依赖、零成本、仅局域网测试用）
  *
- * 作用：两台手机/模拟器在同一 WiFi 下连本机 IP:8787，做双人同房间权威状态同步联调。
+ * 直接 require('../game.js') 复用与单机完全一致的服务端权威内核 Game：
+ * 迷宫、NPC AI、子弹、碰撞、果子、计分、命数全在服务端 20Hz step() 里裁决，
+ * 客户端只上报 {t:'input', turn, shoot} 意图，只收快照渲染，不再自己推进权威世界。
+ *
  * 微信真机走「局域网通信」规则：基础库 2.4.0+ 允许 wx.connectSocket('ws://<同网段非本机IP>:<PORT>/ws')，
  * 同网段不做域名校验、不要求 wss；本机局域网 IP 192.168.1.5，手机连同一 WiFi 即可。
- *
- * 严守网络版架构口径：服务端权威 20Hz tick、客户端只发输入意图、广播快照，不信任客户端坐标/分数。
  * 本文件是「本地测试服务器」，不是生产后端；生产部署见 docs/蛟龙大战-独立Web联机版部署策划.md。
  *
  * 启动：node server/local-relay.js [port]   默认 8787
@@ -13,12 +14,16 @@
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
+const path = require('path');
+const kernel = require(path.join(__dirname, '..', 'game.js'));
+const { TUNING, applyLevel, Game, createGame, generateMaze } = kernel;
 
 const PORT = Number(process.argv[2] || 8787);
 const TICK_MS = 50; // 20Hz 权威 tick，与网络版策划一致
 const SNAPSHOT_EVERY = 2; // 每 2 tick 广播一次快照（10Hz），足够本地联调
+const FIXED_DT = TICK_MS / 1000;
 
-const rooms = new Map(); // roomId -> { id, seed, players: Map, tick, createdAt }
+const rooms = new Map(); // roomId -> { id, seed, game, players: Map, tick, createdAt }
 let connSeq = 0;
 
 function send(ws, obj) {
@@ -33,50 +38,107 @@ function broadcast(room, obj) {
 function makeRoomId() {
     return String(1000 + Math.floor(Math.random() * 9000));
 }
+let enemySeq = 0;
+function packCreature(c) {
+    if (!c.snapshotId) c.snapshotId = 'e' + (++enemySeq);
+    return {
+        id: c.snapshotId,
+        cells: c.cells.map((p) => ({ x: p.x, y: p.y })),
+        dir: c.dir,
+        length: c.cells.length,
+        color: c.color,
+        accent: c.accent,
+        alive: c.alive,
+        warning: c.warning || 0,
+        invincible: c.invincible || 0,
+        shootFlash: c.shootFlash || 0,
+        behavior: c.behavior || '',
+        aiState: c.aiState || '',
+        rageTimer: c.rageTimer || 0,
+        rageWarnTimer: c.rageWarnTimer || 0,
+        spawnDir: c.spawnDir || null,
+        moveProgress: c.moveProgress || 0,
+        trail: (c.trail || []).map((p) => ({ x: p.x, y: p.y })),
+    };
+}
 function roomSnapshot(room) {
+    const g = room.game;
+    const players = [];
+    for (const [id, p] of g.players.entries()) {
+        const member = room.players.get(id);
+        if (!member) continue;
+        players.push({
+            id,
+            name: member.name,
+            x: p.cells[0].x, y: p.cells[0].y,
+            dir: p.dir,
+            desiredDir: p.desiredDir,
+            score: g.score,
+            alive: p.alive,
+            color: member.color,
+            cells: p.cells.map((q) => ({ x: q.x, y: q.y })),
+            trail: (p.trail || []).map((q) => ({ x: q.x, y: q.y })),
+            moveProgress: p.moveProgress || 0,
+            shootFlash: p.shootFlash || 0,
+            invincible: p.invincible || 0,
+        });
+    }
     return {
         t: 'snapshot',
         seq: room.tick,
         serverTs: Date.now(),
-        players: Array.from(room.players.values()).map((p) => ({
-            id: p.id,
-            name: p.name,
-            x: p.x, y: p.y,
-            dir: p.dir,
-            score: p.score,
-            alive: p.alive,
-            color: p.color,
+        phase: g.phase,
+        elapsed: g.elapsed,
+        score: g.score,
+        kills: g.kills,
+        lives: g.lives,
+        headLives: g.headLives,
+        enemiesRemaining: g.enemiesRemaining,
+        playerBulletLoad: g.playerBulletLoad,
+        respawnTimer: g.respawnTimer || 0,
+        respawnSpot: g.respawnSpot || null,
+        respawnDir: g.respawnDir || null,
+        mazeSeed: room.seed,
+        mazeRows: room.template.rows,
+        players,
+        enemies: g.enemies.filter((e) => e.alive).map(packCreature),
+        bullets: g.bullets.map((b) => ({
+            id: b.id, x: b.x, y: b.y,
+            dir: { x: b.dir.x, y: b.dir.y },
+            owner: b.owner, life: b.life,
         })),
+        fruits: g.fruits.map((f) => ({ x: f.x, y: f.y })),
+        beacons: g.getBeacons().map((b) => ({ x: b.x, y: b.y, ownerId: b.ownerId })),
     };
 }
-/** 20Hz 权威推进：只按客户端上报的输入意图移动，不信任客户端坐标。 */
+/** 20Hz 权威推进：服务端跑完整 Game，不信任客户端坐标/分数。 */
 function stepRoom(room) {
     room.tick++;
-    for (const p of room.players.values()) {
-        if (!p.alive) continue;
-        if (p.pendingTurn) {
-            // 禁止 180° 掉头（与本机 Game.guardTurn 同口径）
-            const d = p.pendingTurn;
-            if (!(d.x === -p.dir.x && d.y === -p.dir.y)) p.dir = d;
-            p.pendingTurn = null;
-        }
-        p.moveProgress += 0.05; // 固定步长 50ms
-        if (p.moveProgress >= 1) {
-            p.moveProgress -= 1;
-            p.x += p.dir.x;
-            p.y += p.dir.y;
-            // 边界回绕仅作本地联调可视化，生产版用 Maze.canStep 权威碰撞
-            if (p.x < 0) p.x = 12; if (p.x > 12) p.x = 0;
-            if (p.y < 0) p.y = 16; if (p.y > 16) p.y = 0;
-        }
+    try {
+        room.game.step(FIXED_DT);
+    } catch (e) {
+        console.error('[蛟龙大战] 房间 ' + room.id + ' 权威步进异常:', e.message);
     }
     if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room, roomSnapshot(room));
 }
+function createRoom(roomId, seed) {
+    applyLevel(1, 1);
+    const template = generateMaze(seed);
+    const g = createGame(template, seed, {});
+    // 服务端权威内核里的单机锚点 'local' 绑定到首个加入者；
+    // 其余多玩家通过 players Map 参与 AI/碰撞/定位点，render 快照按 id 拆给各客户端。
+    const room = { id: roomId, seed, template, game: g, players: new Map(), tick: 0, createdAt: Date.now() };
+    rooms.set(roomId, room);
+    return room;
+}
+const SPAWNS = [
+    { x: 2, y: 8 }, { x: 10, y: 8 }, { x: 2, y: 14 }, { x: 10, y: 14 },
+];
 
 const server = http.createServer((req, res) => {
     if (req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, rooms: rooms.size, tickMs: TICK_MS }));
+        res.end(JSON.stringify({ ok: true, rooms: rooms.size, tickMs: TICK_MS, authoritative: 'game' }));
         return;
     }
     res.writeHead(404); res.end('not found');
@@ -107,9 +169,18 @@ server.on('upgrade', (req, socket) => {
         if (ws.readyState !== 1) return;
         ws.readyState = 3;
         if (player && player.room) {
-            player.room.players.delete(player.id);
-            broadcast(player.room, { t: 'leave', id: player.id });
-            if (player.room.players.size === 0) rooms.delete(player.room.id);
+            const room = player.room;
+            room.players.delete(player.id);
+            const wasAnchor = room.game.getLocalPlayer() === player.entity;
+            room.game.removePlayer(player.id);
+            // 首个锚点掉线时，把 'local' 指向仍在房内的玩家，保证权威内核不空转
+            if (wasAnchor) {
+                room.game.players.delete('local');
+                const next = room.players.keys().next().value;
+                if (next) room.game.players.set('local', room.game.players.get(next));
+            }
+            broadcast(room, { t: 'leave', id: player.id });
+            if (room.players.size === 0) rooms.delete(room.id);
         }
     };
     socket.on('data', (chunk) => {
@@ -130,18 +201,29 @@ server.on('upgrade', (req, socket) => {
             if (msg.t === 'hello') {
                 const roomId = String(msg.roomId || makeRoomId());
                 let room = rooms.get(roomId);
-                if (!room) { room = { id: roomId, seed: Date.now(), players: new Map(), tick: 0, createdAt: Date.now() }; rooms.set(roomId, room); }
+                if (!room) room = createRoom(roomId, (Date.now() + Math.floor(Math.random() * 100000)) >>> 0);
                 const id = 'p' + (++connSeq);
                 const color = ['#9dffe4', '#ffe27a', '#ff9fb0', '#8fc8e8'][room.players.size % 4];
-                player = { id, ws, room, name: msg.name || id, x: 2 + room.players.size, y: 8,
-                    dir: { x: 1, y: 0 }, pendingTurn: null, moveProgress: 0, score: 0, alive: true, color };
+                const spawn = SPAWNS[room.players.size % SPAWNS.length];
+                let entity;
+                if (room.players.size === 0) {
+                    // 首位玩家直接接管内核自带的 'local' 实体，保证单机计分/命数/复活逻辑原样跑
+                    entity = room.game.makeCreature('player', spawn, { x: 1, y: 0 }, TUNING.initialLength);
+                } else {
+                    entity = room.game.addPlayer(id, spawn, { x: 1, y: 0 }, TUNING.initialLength);
+                }
+                entity.id = id;
+                entity.color = color;
+                entity.accent = color;
+                room.game.players.set(id, entity);
+                if (room.players.size === 0) room.game.players.set('local', entity);
+                player = { id, ws, room, name: msg.name || id, color, entity };
                 room.players.set(id, player);
                 send(ws, { t: 'welcome', playerId: id, roomId, seed: room.seed, tickMs: TICK_MS });
                 broadcast(room, { t: 'join', id, roomId });
+                send(ws, roomSnapshot(room));
             } else if (player && msg.t === 'input') {
-                if (msg.turn && typeof msg.turn.x === 'number' && typeof msg.turn.y === 'number') {
-                    player.pendingTurn = { x: msg.turn.x, y: msg.turn.y };
-                }
+                player.room.game.applyIntent(player.id, { turn: msg.turn, shoot: msg.shoot });
             } else if (player && msg.t === 'ping') {
                 send(ws, { t: 'pong', ts: msg.ts, serverTs: Date.now() });
             }
@@ -154,6 +236,6 @@ server.on('upgrade', (req, socket) => {
 
 setInterval(() => { for (const room of rooms.values()) stepRoom(room); }, TICK_MS);
 server.listen(PORT, '0.0.0.0', () => {
-    console.log('[蛟龙大战] 本地联调服务器已启动: ws://<本机局域网IP>:' + PORT + '/ws');
+    console.log('[蛟龙大战] 本地权威联调服务器已启动: ws://<本机局域网IP>:' + PORT + '/ws');
     console.log('[蛟龙大战] 健康检查: http://127.0.0.1:' + PORT + '/health');
 });

@@ -1,9 +1,10 @@
 /**
- * 蛟龙大战 · 本地联调服务器自检（零依赖）
+ * 蛟龙大战 · 本地联调权威服务器自检（零依赖）
  *
  * 用法：node tools/local-relay-test.js
  * 自动拉起 server/local-relay.js（随机空闲端口），用两个最小 WS 客户端同房连接，
- * 验证：/health、握手、welcome、join、10Hz 权威 snapshot、输入意图转向、断开广播 leave。
+ * 验证：/health、握手、welcome、join、10Hz 权威快照（含 NPC/子弹/果子）、
+ * 输入意图转向与开火、服务端 NPC 与子弹随权威 tick 推进、断开广播 leave。
  * 这是本地联调服务器的回归测试，不是生产后端测试。
  */
 'use strict';
@@ -26,6 +27,7 @@ function connectWs(port, onOpen, onMsg) {
         sock.write('GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n' +
             'Connection: Upgrade\r\nSec-WebSocket-Key: ' + key + '\r\nSec-WebSocket-Version: 13\r\n\r\n');
     });
+    sock.on('error', () => {}); // 主动断开时忽略 ECONNRESET，测试断言统一由 leave/超时收口
     let buf = Buffer.alloc(0), opened = false;
     sock.on('data', (chunk) => {
         buf = Buffer.concat([buf, chunk]);
@@ -80,7 +82,8 @@ setTimeout(() => {
         res.on('end', () => {
             let health = null;
             try { health = JSON.parse(body); } catch (e) {}
-            assert(health && health.ok === true && health.tickMs === 50, '/health 返回 20Hz 权威 tick');
+            assert(health && health.ok === true && health.tickMs === 50 && health.authoritative === 'game',
+                '/health 返回 20Hz 权威 Game 内核');
             testClients();
         });
     }).on('error', (e) => { assert(false, '/health 可访问: ' + e.message); done(1); });
@@ -89,30 +92,51 @@ setTimeout(() => {
 function testClients() {
     const ROOM = '7788';
     const seenA = [], seenB = [];
-    let sendA = null, sendB = null, gotSnapshot = false, gotTurn = false, gotLeave = false;
+    let sendA = null, sendB = null;
+    let gotFullSnap = false, gotTurn = false, gotBullet = false, gotNpcMove = false, gotLeave = false;
+    let prevEnemyPos = null, playerBId = null;
     const a = connectWs(PORT, (send) => { sendA = send; send({ t: 'hello', roomId: ROOM, name: '龙A' }); }, (m) => {
         seenA.push(m.t);
         if (m.t === 'welcome') assert(m.playerId && m.roomId === ROOM && m.tickMs === 50, '客户端 A 收到 welcome');
         if (m.t === 'join' && m.id !== 'p1') assert(true, '客户端 A 收到 B 的 join');
-        if (m.t === 'snapshot' && !gotSnapshot) {
-            gotSnapshot = true;
-            assert(m.players.length === 2, '同房快照含 2 名玩家（权威状态）');
+        if (m.t === 'snapshot' && m.players.length === 2 && !gotFullSnap) {
+            gotFullSnap = true;
             assert(m.players.every((p) => typeof p.x === 'number' && typeof p.y === 'number'), '快照只广播服务端权威坐标');
+            assert(m.phase === 'playing' && typeof m.score === 'number', '快照含服务端权威局状态');
+            assert(Array.isArray(m.enemies) && m.enemies.length > 0 && m.enemies[0].cells.length > 0, '快照含服务端权威 NPC');
+            assert(Array.isArray(m.bullets) && Array.isArray(m.fruits), '快照含服务端权威子弹与果子');
         }
         if (m.t === 'leave') gotLeave = true;
     });
     const b = connectWs(PORT, (send) => { sendB = send; send({ t: 'hello', roomId: ROOM, name: '龙B' }); }, (m) => {
         seenB.push(m.t);
         if (m.t === 'welcome') {
+            playerBId = m.playerId;
             assert(m.roomId === ROOM, '客户端 B 收到 welcome');
-            // 上报转向意图：测试服务端权威输入处理（禁止 180° 掉头同口径）
-            setTimeout(() => { if (sendB) sendB({ t: 'input', seq: 1, turn: { x: 0, y: 1 } }); }, 120);
+            // 上报转向 + 开火意图：测试服务端权威输入处理（禁止 180° 掉头同口径）
+            setTimeout(() => {
+                if (sendB) sendB({ t: 'input', seq: 1, turn: { x: 0, y: 1 }, shoot: true });
+            }, 120);
         }
-        if (m.t === 'snapshot' && m.players.length === 2 && !gotTurn) {
-            const pb = m.players.find((p) => p.name === '龙B');
-            if (pb && pb.dir.y === 1) {
+        if (m.t === 'snapshot' && m.players.length === 2) {
+            const pb = m.players.find((p) => p.id === playerBId);
+            if (pb && pb.desiredDir.y === 1 && !gotTurn) {
                 gotTurn = true;
                 assert(true, '服务端按输入意图推进并广播新朝向');
+            }
+            if (m.bullets.some((bul) => bul.owner === 'player') && !gotBullet) {
+                gotBullet = true;
+                assert(true, '服务端权威开火并广播玩家子弹');
+            }
+            const en = m.enemies.length ? m.enemies[0] : null;
+            const ep = en ? en.cells[0] : null;
+            // NPC 落地前有 3 秒预警倒计时，同样属于服务端权威推进
+            if (ep && prevEnemyPos && (ep.x !== prevEnemyPos.x || ep.y !== prevEnemyPos.y || en.warning < prevEnemyPos.warning) && !gotNpcMove) {
+                gotNpcMove = true;
+                assert(true, 'NPC 在服务端权威 tick 中自主推进（预警/位移）');
+            }
+            if (ep) prevEnemyPos = { x: ep.x, y: ep.y, warning: en.warning };
+            if (gotTurn && gotBullet && gotNpcMove) {
                 a.end();
                 setTimeout(() => {
                     assert(seenB.indexOf('leave') >= 0, '掉线后同房另一客户端收到 leave');
@@ -123,10 +147,12 @@ function testClients() {
         }
     });
     setTimeout(() => {
-        if (!gotSnapshot || !gotTurn) {
-            assert(gotSnapshot, '收到 10Hz 权威快照');
+        if (!gotFullSnap || !gotTurn || !gotBullet || !gotNpcMove) {
+            assert(gotFullSnap, '收到含 NPC/子弹/果子的权威快照');
             assert(gotTurn, '收到转向后权威快照');
-            a.end(); b.end(); done(1);
+            assert(gotBullet, '收到服务端权威玩家子弹');
+            assert(gotNpcMove, '收到服务端权威 NPC 推进');
+            if (a) a.end(); if (b) b.end(); done(1);
         }
-    }, 3000);
+    }, 4000);
 }

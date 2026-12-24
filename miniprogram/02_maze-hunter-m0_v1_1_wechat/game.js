@@ -4743,6 +4743,35 @@ class Game {
             accent: '#ffffff',
         };
     }
+    /** 多玩家房间管理：服务端按 playerId 增删，原版权威逻辑照跑，无需改玩法代码。 */
+    addPlayer(id, spawnCell, dir, length) {
+        const p = this.makeCreature('player', spawnCell, dir || { x: 1, y: 0 }, length || TUNING.initialLength);
+        p.id = id;
+        p.label = t('enemyPlayer');
+        p.color = '#ffffff';
+        p.accent = '#ffffff';
+        this.players.set(id, p);
+        return p;
+    }
+    removePlayer(id) {
+        this.players.delete(id);
+    }
+    /** 服务端权威：只接受输入意图，不信任客户端坐标/分数。 */
+    applyIntent(id, intent) {
+        const p = this.players.get(id);
+        if (!p || !p.alive || !intent) return;
+        const d = intent.turn;
+        if (d && typeof d.x === 'number' && typeof d.y === 'number' && (d.x || d.y)) {
+            p.desiredDir = { x: d.x, y: d.y };
+        }
+        if (intent.shoot) {
+            const prev = this.getLocalPlayer();
+            this.players.set('local', p);
+            this.shoot();
+            if (prev) this.players.set('local', prev);
+            else this.players.delete('local');
+        }
+    }
     /** 本机玩家（单机就是 players.get('local')；网络版换成自己的 playerId 即可）。 */
     getLocalPlayer() {
         return this.players.get('local') || null;
@@ -4834,8 +4863,10 @@ class Game {
             this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
         this.getLocalPlayer().shootFlash = Math.max(0, (this.getLocalPlayer().shootFlash || 0) - dt);
-            this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
-            if(this.getLocalPlayer().alive && !(this.respawnTimer>0))         this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
+            for (const p of this.getPlayers()) {
+                p.invincible = Math.max(0, p.invincible - dt);
+                this.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
+            }
             this.updateFruits(dt);
             this.updateBullets(dt);
             this.updateParticles(dt);
@@ -4853,7 +4884,7 @@ class Game {
         this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
         this.getLocalPlayer().shootFlash = Math.max(0, (this.getLocalPlayer().shootFlash || 0) - dt);
-        this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
+        for (const p of this.getPlayers()) p.invincible = Math.max(0, p.invincible - dt);
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
         if(this.respawnTimer>0){
             this.respawnTimer=Math.max(0,this.respawnTimer-dt);
@@ -4889,8 +4920,10 @@ class Game {
         }
         // 记录上一帧头部位置（交叉碰撞判定用；每个生物自带，清理数组不错位）。
         this.lastSnapshots = [];
-        this.lastSnapshots.push({ x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y });
-        this.getLocalPlayer().lastHead = { x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y };
+        for (const p of this.getPlayers()) {
+            p.lastHead = { x: p.cells[0].x, y: p.cells[0].y };
+            this.lastSnapshots.push({ x: p.cells[0].x, y: p.cells[0].y });
+        }
         for (const e of this.enemies) {
             if (e.alive) {
                 e.lastHead = { x: e.cells[0].x, y: e.cells[0].y };
@@ -4898,7 +4931,7 @@ class Game {
             }
         }
         // 第 1 条：玩家同长度速度 ×1.08（NPC 走标准曲线）。
-        this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
+        for (const p of this.getPlayers()) if (p.alive && !(this.respawnTimer>0)) this.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus);
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
@@ -5977,9 +6010,12 @@ const RECORDS_KEY = 'maze-hunter-records';
 const RECORDS_MAX = 10;
 function loadRecords() {
     const empty = { v: 1, totalGames: 0, clearCount: 0, list: [] };
+    // 容错：真机本地缓存一旦被写坏/截断，JSON.parse 会抛 Unexpected end of JSON input
+    // 并让整个 game.js 顶层启动失败；坏数据一律放回空战绩并清掉缓存，绝不阻断开局。
+    let raw = '';
+    try { raw = loadString(RECORDS_KEY); } catch (e) { return empty; }
+    if (!raw || !/^s*[{[]/.test(raw)) { try { saveString(RECORDS_KEY, ''); } catch (e) {} return empty; }
     try {
-        const raw = loadString(RECORDS_KEY);
-        if (!raw) return empty;
         const d = JSON.parse(raw);
         if (!d || typeof d !== 'object' || !Array.isArray(d.list)) return empty;
         const list = d.list.filter(r => r && typeof r.score === 'number' && isFinite(r.score))
@@ -6000,7 +6036,10 @@ function loadRecords() {
             clearCount: Math.max(0, Math.floor(d.clearCount) || 0),
             list,
         };
-    } catch (e) { return empty; }
+    } catch (e) {
+        try { saveString(RECORDS_KEY, ''); } catch (e2) {}
+        return empty;
+    }
 }
 function saveRecords(records) {
     try {
@@ -8204,34 +8243,81 @@ function boot() {
         // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
         provideRevive: (done) => { setBanner(t('adSoon')); done(false); },
     };
-    // 本地联调：收到服务端权威快照后，把远端玩家写进 players 集合供 AI 与渲染读取
+    // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
+    // 绝不在本机推进 Game.update，避免双权威打架。
     const devNet = NET_DEV ? new LocalNetClient(DEV_NET.roomId || '7788', (snap) => {
         if (!app.game) return;
+        const g = app.game;
+        // 迷宫也由服务器下发，保证两端碰撞/渲染的墙完全一致
+        if (snap.mazeRows) {
+            const tpl = { id: 'net-' + snap.mazeSeed, name: 'net', rows: snap.mazeRows,
+                playerSpawn: [snap.players[0].x, snap.players[0].y], enemySpawns: [] };
+            g.maze = new Maze(tpl);
+        }
+        g.phase = snap.phase || 'playing';
+        g.elapsed = snap.elapsed || 0;
+        g.score = snap.score || 0;
+        g.kills = snap.kills || 0;
+        g.lives = snap.lives === undefined ? g.lives : snap.lives;
+        g.headLives = snap.headLives === undefined ? g.headLives : snap.headLives;
+        g.enemiesRemaining = snap.enemiesRemaining === undefined ? g.enemiesRemaining : snap.enemiesRemaining;
+        g.respawnTimer = snap.respawnTimer || 0;
+        g.respawnSpot = snap.respawnSpot || null;
+        g.respawnDir = snap.respawnDir || null;
+        g.fruits = (snap.fruits || []).map((f) => ({ x: f.x, y: f.y }));
+        g.bullets = (snap.bullets || []).map((b) => ({
+            id: b.id, x: b.x, y: b.y, dir: b.dir,
+            owner: b.owner, life: b.life,
+        }));
+        g.beacons = (snap.beacons || []).map((b) => ({ x: b.x, y: b.y, ownerId: b.ownerId }));
         const seen = new Set();
         for (const rp of snap.players || []) {
-            if (rp.id === devNet.playerId) {
-                const me = app.game.getLocalPlayer();
-                if (me && me.cells && me.cells.length) {
-                    me.cells[0].x = rp.x; me.cells[0].y = rp.y;
-                    me.dir = rp.dir; me.desiredDir = rp.dir;
-                    me.score = rp.score; me.alive = rp.alive;
-                }
-                continue;
-            }
             seen.add(rp.id);
-            let other = app.game.players.get(rp.id);
+            let other = g.players.get(rp.id);
             if (!other) {
-                other = app.game.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir, 3);
-                other.id = rp.id; other.label = rp.name || rp.id; other.color = rp.color || '#ffe27a';
-                app.game.players.set(rp.id, other);
+                other = g.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir || { x: 1, y: 0 }, 3);
+                other.id = rp.id; other.label = rp.name || rp.id;
+                g.players.set(rp.id, other);
             }
-            other.cells[0].x = rp.x; other.cells[0].y = rp.y;
-            other.dir = rp.dir; other.desiredDir = rp.dir;
-            other.alive = rp.alive; other.color = rp.color || other.color;
+            other.cells = (rp.cells && rp.cells.length ? rp.cells : [{ x: rp.x, y: rp.y }]).map((q) => ({ x: q.x, y: q.y }));
+            other.trail = (rp.trail || other.cells).map((q) => ({ x: q.x, y: q.y }));
+            other.dir = rp.dir || other.dir;
+            other.desiredDir = rp.dir || other.dir;
+            other.moveProgress = rp.moveProgress || 0;
+            other.shootFlash = rp.shootFlash || 0;
+            other.invincible = rp.invincible || 0;
+            other.alive = rp.alive;
+            other.color = rp.color || other.color;
+            other.accent = rp.color || other.accent;
+            if (rp.id === devNet.playerId) g.players.set('local', other);
         }
-        for (const key of Array.from(app.game.players.keys())) {
-            if (key !== 'local' && !seen.has(key)) app.game.players.delete(key);
+        for (const key of Array.from(g.players.keys())) {
+            if (key !== 'local' && !seen.has(key)) g.players.delete(key);
         }
+        // 服务端权威 NPC 快照：按 id 对齐复用，不丢预警/狂暴/AI 状态
+        const oldEnemies = new Map(g.enemies.map((e, i) => [e.id || ('e' + i), e]));
+        g.enemies = (snap.enemies || []).map((se, i) => {
+            const key = se.id || ('e' + i);
+            const e = oldEnemies.get(key) || g.makeCreature('enemy', se.cells[0], se.dir || { x: 1, y: 0 }, se.cells.length);
+            e.id = key;
+            e.cells = se.cells.map((q) => ({ x: q.x, y: q.y }));
+            e.trail = (se.trail && se.trail.length ? se.trail : e.cells).map((q) => ({ x: q.x, y: q.y }));
+            e.dir = se.dir || e.dir;
+            e.desiredDir = se.dir || e.desiredDir;
+            e.color = se.color || e.color;
+            e.accent = se.accent || e.accent;
+            e.alive = se.alive;
+            e.warning = se.warning || 0;
+            e.invincible = se.invincible || 0;
+            e.shootFlash = se.shootFlash || 0;
+            e.behavior = se.behavior || e.behavior;
+            e.aiState = se.aiState || e.aiState;
+            e.rageTimer = se.rageTimer || 0;
+            e.rageWarnTimer = se.rageWarnTimer || 0;
+            e.spawnDir = se.spawnDir || null;
+            e.moveProgress = se.moveProgress || 0;
+            return e;
+        });
     }) : null;
     if (devNet) devNet.connect();
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
@@ -8649,7 +8735,7 @@ function boot() {
     const loop = (now) => {
         const dt = Math.min((now - last) / 1000, 0.05);
         last = now;
-        if (app.screen === 'playing' && !generating)
+        if (app.screen === 'playing' && !generating && !devNet)
             app.game.update(dt);
         if (devNet) devNet.tick(dt);
         if (app.navGuide && app.screen === 'playing') {
@@ -8779,6 +8865,16 @@ globalThis.__mazeTest.getRunActive = () => app.runActive;
 globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
 globalThis.__mazeTest.NET_DEV = NET_DEV;
 globalThis.__mazeTest.LocalNetClient = LocalNetClient;
+
+// 服务端权威内核导出（仅 Node require 时生效；微信/浏览器不进此分支）
+if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined' && typeof document === 'undefined') {
+    module.exports = {
+        TUNING, LEVELS, applyLevel, Maze, Rng, Game, createGame, generateMaze,
+        speedForLength, DIRECTIONS, keyOf,
+        GAME_TIME_SCALE, fruitLengthScale, BEHAVIOR_META,
+    };
+}
+
 
 })();
 
