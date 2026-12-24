@@ -13,6 +13,14 @@
       {
         "value": "node_modules",
         "type": "folder"
+      },
+      {
+        "value": "server",
+        "type": "folder"
+      },
+      {
+        "value": "dev-net.js",
+        "type": "file"
       }
     ],
     "include": []

@@ -4280,24 +4280,24 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 
-// 4x8. 单机 / 网络同代码库 · 联机特性开关（默认关，发布版仅单机；本地联调开 dev 开关）
+// 4x8. 单机 / 网络同代码库 · 联机特性开关（默认关，发布版仅单机；本地联调走 dev-net.js）
 //   老泡儿 2026-12-24 拍板：先推单机攒粉丝，但单机所有架构按网络版口径写；
 //   网络版能力与单机版同库，发布版不露出任何联机入口、不连任何服务器。
-//   本地联调方式：
+//   本地联调（两台手机同 WiFi，零成本）：
 //     1) 起本地权威中继：node server/local-relay.js 8787
-//     2) 用本地 dev 开关打开（微信开发者工具 / 测试脚本里设 globalThis.__MAZE_NET_DEV = true，
-//        或 tuning.env 里 NET_DEV = 1 后重新构建），再连 ws://<本机局域网IP>:8787/ws
-//   生产上线前：FEATURE_ONLINE 永远保持 false，NET_DEV 永远不写进发布包。
+//     2) 在 dev-net.js 填 ws://<本机局域网IP>:8787/ws 和房间号；微信开发者工具
+//        勾「不校验合法域名」→ 预览/真机调试 → 两台手机扫码进同一房间。
+//     3) 发布构建：MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js（或删 dev-net.js），
+//        产物纯单机，不含任何联机代码与入口。
 {
     const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
     if (!iifeAnchor.test(js)) die('联机开关：IIFE 锚点未找到');
     js = js.replace(iifeAnchor, (m0) => m0 + `
     // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
     const NET_ENABLED = false;
-    const NET_DEV = !!(typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_DEV);`);
-
-    // 面向本地联调的最小 WebSocket 意图客户端（仅在 NET_DEV 打开时实例化；发布版完全不触发）
-    const netClientCode = `
+    // 本地联调配置：仅开发态内联 dev-net.js 时存在；发布包不带该文件
+    const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
+    const NET_DEV = !!(DEV_NET && DEV_NET.host && NET_ENABLED === false);
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
     class LocalNetClient {
         constructor(roomId, onSnapshot) {
@@ -4306,13 +4306,13 @@ function drawNavGuide(ctx, app) {
             this.ws = null;
             this.playerId = null;
             this.seq = 0;
-            this.seqAck = 0;
             this.pingTimer = 0;
             this.lastSnapshotTs = 0;
             this.state = 'closed';
+            this.latest = null;
         }
         connect() {
-            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_HOST) || '';
+            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET && globalThis.__MAZE_DEV_NET.host) || '';
             if (!host) return false;
             if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
             this.state = 'connecting';
@@ -4330,15 +4330,15 @@ function drawNavGuide(ctx, app) {
                     let msg;
                     try { msg = JSON.parse(res.data); } catch (e) { return; }
                     if (msg.t === 'welcome') this.playerId = msg.playerId;
-                    else if (msg.t === 'snapshot') { this.lastSnapshotTs = nowMs(); this.onSnapshot(msg); }
+                    else if (msg.t === 'snapshot') {
+                        this.latest = msg;
+                        this.lastSnapshotTs = nowMs();
+                        if (this.onSnapshot) this.onSnapshot(msg);
+                    }
                 });
             }
-            if (this.ws && typeof this.ws.onClose === 'function') {
-                this.ws.onClose(() => { this.state = 'closed'; });
-            }
-            if (this.ws && typeof this.ws.onError === 'function') {
-                this.ws.onError(() => { this.state = 'closed'; });
-            }
+            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this.state = 'closed'; });
+            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this.state = 'closed'; });
             return true;
         }
         send(obj) {
@@ -4361,16 +4361,69 @@ function drawNavGuide(ctx, app) {
             }
             this.state = 'closed';
         }
-    }
-`;
+    }`);
+
+    // 把联调客户端接进 boot：仅 NET_DEV 时创建，默认单机完全不走这段
+    const appAnchor = '    /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */';
+    if (!js.includes(appAnchor)) die('联机开关：makeGame 锚点未找到');
+    js = js.replace(appAnchor, `    // 本地联调：收到服务端权威快照后，把远端玩家写进 players 集合供 AI 与渲染读取
+    const devNet = NET_DEV ? new LocalNetClient(DEV_NET.roomId || '7788', (snap) => {
+        if (!app.game) return;
+        const seen = new Set();
+        for (const rp of snap.players || []) {
+            if (rp.id === devNet.playerId) {
+                const me = app.game.getLocalPlayer();
+                if (me && me.cells && me.cells.length) {
+                    me.cells[0].x = rp.x; me.cells[0].y = rp.y;
+                    me.dir = rp.dir; me.desiredDir = rp.dir;
+                    me.score = rp.score; me.alive = rp.alive;
+                }
+                continue;
+            }
+            seen.add(rp.id);
+            let other = app.game.players.get(rp.id);
+            if (!other) {
+                other = app.game.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir, 3);
+                other.id = rp.id; other.label = rp.name || rp.id; other.color = rp.color || '#ffe27a';
+                app.game.players.set(rp.id, other);
+            }
+            other.cells[0].x = rp.x; other.cells[0].y = rp.y;
+            other.dir = rp.dir; other.desiredDir = rp.dir;
+            other.alive = rp.alive; other.color = rp.color || other.color;
+        }
+        for (const key of Array.from(app.game.players.keys())) {
+            if (key !== 'local' && !seen.has(key)) app.game.players.delete(key);
+        }
+    }) : null;
+    if (devNet) devNet.connect();
+` + appAnchor);
+
+    // 输入意图上报：键盘 + 摇杆两处 setDirection，以及开火
+    const kbdAnchor = "        if (dir)\r\n            app.game.setDirection(dir);\r\n    });";
+    if (!js.includes(kbdAnchor)) die('联机开关：键盘转向锚点未找到');
+    js = js.replace(kbdAnchor, "        if (dir) {\r\n            app.game.setDirection(dir);\r\n            if (devNet) devNet.sendIntent({ turn: dir });\r\n        }\r\n    });");
+    const joyAnchor = "        if (Math.abs(dx) > Math.abs(dy))\r\n            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });\r\n        else\r\n            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });";
+    if (!js.includes(joyAnchor)) die('联机开关：摇杆转向锚点未找到');
+    js = js.replace(joyAnchor, "        let devTurn;\r\n        if (Math.abs(dx) > Math.abs(dy)) {\r\n            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };\r\n            app.game.setDirection(devTurn);\r\n        } else {\r\n            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };\r\n            app.game.setDirection(devTurn);\r\n        }\r\n        if (devNet) devNet.sendIntent({ turn: devTurn });");
+    const shootAnchor = "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();";
+    if (js.includes(shootAnchor)) js = js.replace(shootAnchor, "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();\r\n            if (devNet) devNet.sendIntent({ shoot: true });");
+    const fireAnchor = "            app.game.shoot(); control.fire = true;\r\n            setTimeout(() => { control.fire = false; }, 100);";
+    if (js.includes(fireAnchor)) js = js.replace(fireAnchor, "            app.game.shoot(); control.fire = true;\r\n            if (devNet) devNet.sendIntent({ shoot: true });\r\n            setTimeout(() => { control.fire = false; }, 100);");
+
+    // 主循环心跳；远端玩家绘制（单机时 g.getPlayers() 只有本机，渲染零变化）
+    const loopAnchor = "        if (app.screen === 'playing' && !generating)\r\n            app.game.update(dt);";
+    if (!js.includes(loopAnchor)) die('联机开关：主循环锚点未找到');
+    js = js.replace(loopAnchor, loopAnchor + '\r\n        if (devNet) devNet.tick(dt);');
+    const drawAnchor = '    drawCreature(ctx, g.player, g.elapsed, false);';
+    if (!js.includes(drawAnchor)) die('联机开关：绘制锚点未找到');
+    js = js.replace(drawAnchor, '    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);\r\n' + drawAnchor);
+
     const probeAnchor = 'globalThis.__mazeTest.tapHelpStep = tapHelpStep;';
     if (!js.includes(probeAnchor)) die('联机开关：探针锚点未找到');
     js = js.replace(probeAnchor, probeAnchor + '\r\n' +
         'globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;\r\n' +
         'globalThis.__mazeTest.NET_DEV = NET_DEV;\r\n' +
-        netClientCode.replace(/\n/g, '\r\n') +
         'globalThis.__mazeTest.LocalNetClient = LocalNetClient;');
-    // 发布版首页不新增任何联机按钮；网络客户端仅测试钩子暴露，须 NET_DEV + __MAZE_NET_HOST 才连服务器。
 }
 
 // 4x9. 页面体系常量探针统一补齐（冒烟测试用）
@@ -4438,6 +4491,13 @@ const header = `/**
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 `;
-fs.writeFileSync(OUT_JS, (header + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');
+// 本地联调 dev-net.js：开发态内联进 game.js（小游戏无需 require；发布包忽略本文件即纯单机）
+const DEV_NET_FILE = path.join(__dirname, '..', 'dev-net.js');
+const IS_RELEASE = process.env.MAZE_RELEASE === '1';
+let devNetCode = '';
+if (!IS_RELEASE && fs.existsSync(DEV_NET_FILE)) {
+    devNetCode = fs.readFileSync(DEV_NET_FILE, 'utf8').replace(/^\s*\/\*[\s\S]*?\*\//, '').trim();
+}
+fs.writeFileSync(OUT_JS, (header + (devNetCode ? devNetCode + '\r\n' : '') + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');
 console.log(`构建完成: ${OUT_JS}`);
 console.log(`  HTML script ${beforeLen} → game.js ${(header + js).length} 字节`);

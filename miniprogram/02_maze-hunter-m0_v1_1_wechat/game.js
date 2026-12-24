@@ -4,6 +4,10 @@
  * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（画布铺满+等比居中、触摸逆变换、存储、音频降级）。
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
+globalThis.__MAZE_DEV_NET = {
+    host: 'ws://192.168.1.5:8787/ws',
+    roomId: '7788',
+};
 
 
 
@@ -3090,7 +3094,73 @@
 'use strict';
     // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
     const NET_ENABLED = false;
-    const NET_DEV = !!(typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_DEV);
+    // 本地联调配置：仅开发态内联 dev-net.js 时存在；发布包不带该文件
+    const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
+    const NET_DEV = !!(DEV_NET && DEV_NET.host && NET_ENABLED === false);
+    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
+    class LocalNetClient {
+        constructor(roomId, onSnapshot) {
+            this.roomId = roomId;
+            this.onSnapshot = onSnapshot;
+            this.ws = null;
+            this.playerId = null;
+            this.seq = 0;
+            this.pingTimer = 0;
+            this.lastSnapshotTs = 0;
+            this.state = 'closed';
+            this.latest = null;
+        }
+        connect() {
+            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET && globalThis.__MAZE_DEV_NET.host) || '';
+            if (!host) return false;
+            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
+            this.state = 'connecting';
+            try {
+                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
+            } catch (e) { this.state = 'closed'; return false; }
+            if (this.ws && typeof this.ws.onOpen === 'function') {
+                this.ws.onOpen(() => {
+                    this.state = 'open';
+                    this.send({ t: 'hello', roomId: this.roomId });
+                });
+            }
+            if (this.ws && typeof this.ws.onMessage === 'function') {
+                this.ws.onMessage((res) => {
+                    let msg;
+                    try { msg = JSON.parse(res.data); } catch (e) { return; }
+                    if (msg.t === 'welcome') this.playerId = msg.playerId;
+                    else if (msg.t === 'snapshot') {
+                        this.latest = msg;
+                        this.lastSnapshotTs = nowMs();
+                        if (this.onSnapshot) this.onSnapshot(msg);
+                    }
+                });
+            }
+            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this.state = 'closed'; });
+            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this.state = 'closed'; });
+            return true;
+        }
+        send(obj) {
+            if (!this.ws || this.state !== 'open') return false;
+            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
+        }
+        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
+        sendIntent(intent) {
+            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
+        }
+        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
+        tick(dt) {
+            if (this.state !== 'open') return;
+            this.pingTimer += dt;
+            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
+        }
+        close() {
+            if (this.ws && typeof this.ws.close === 'function') {
+                try { this.ws.close({}); } catch (e) {}
+            }
+            this.state = 'closed';
+        }
+    }
     // 手机端整体难度降维系数（老泡儿 2026-12-22 定策：0.6=降40%，1.0=电脑原速）
     // 只作用于难度相关参数；与难度无关的死后重生2s/出生预警3s/复活免疫1.6s/视觉脉冲保持原样
     const GAME_TIME_SCALE = 0.6;
@@ -7137,6 +7207,7 @@ function drawDemoScene(ctx, d) {
     clearShadow(ctx);
     for (const corpse of g.corpses) drawCorpse(ctx, corpse);
     for (const e of g.enemies) drawCreature(ctx, e, g.elapsed, false);
+    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);
     drawCreature(ctx, g.player, g.elapsed, false);
     clearShadow(ctx);
     ctx.restore();
@@ -8133,6 +8204,36 @@ function boot() {
         // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
         provideRevive: (done) => { setBanner(t('adSoon')); done(false); },
     };
+    // 本地联调：收到服务端权威快照后，把远端玩家写进 players 集合供 AI 与渲染读取
+    const devNet = NET_DEV ? new LocalNetClient(DEV_NET.roomId || '7788', (snap) => {
+        if (!app.game) return;
+        const seen = new Set();
+        for (const rp of snap.players || []) {
+            if (rp.id === devNet.playerId) {
+                const me = app.game.getLocalPlayer();
+                if (me && me.cells && me.cells.length) {
+                    me.cells[0].x = rp.x; me.cells[0].y = rp.y;
+                    me.dir = rp.dir; me.desiredDir = rp.dir;
+                    me.score = rp.score; me.alive = rp.alive;
+                }
+                continue;
+            }
+            seen.add(rp.id);
+            let other = app.game.players.get(rp.id);
+            if (!other) {
+                other = app.game.makeCreature('player', { x: rp.x, y: rp.y }, rp.dir, 3);
+                other.id = rp.id; other.label = rp.name || rp.id; other.color = rp.color || '#ffe27a';
+                app.game.players.set(rp.id, other);
+            }
+            other.cells[0].x = rp.x; other.cells[0].y = rp.y;
+            other.dir = rp.dir; other.desiredDir = rp.dir;
+            other.alive = rp.alive; other.color = rp.color || other.color;
+        }
+        for (const key of Array.from(app.game.players.keys())) {
+            if (key !== 'local' && !seen.has(key)) app.game.players.delete(key);
+        }
+    }) : null;
+    if (devNet) devNet.connect();
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
@@ -8321,11 +8422,14 @@ function boot() {
         if (key === ' ' || key === 'j') {
             control.fire = true;
             app.game.shoot();
+            if (devNet) devNet.sendIntent({ shoot: true });
             return;
         }
         const dir = DIRS[key];
-        if (dir)
+        if (dir) {
             app.game.setDirection(dir);
+            if (devNet) devNet.sendIntent({ turn: dir });
+        }
     });
     surface.onKeyUp((key) => {
         if (key === ' ' || key === 'j')
@@ -8511,10 +8615,15 @@ function boot() {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 14)
             return;
         app.navGuide = null;
-        if (Math.abs(dx) > Math.abs(dy))
-            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
-        else
-            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });
+        let devTurn;
+        if (Math.abs(dx) > Math.abs(dy)) {
+            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+            app.game.setDirection(devTurn);
+        } else {
+            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+            app.game.setDirection(devTurn);
+        }
+        if (devNet) devNet.sendIntent({ turn: devTurn });
         touchOrigin = { x, y };
     });
     surface.onTouchEnd((id) => {
@@ -8542,6 +8651,7 @@ function boot() {
         last = now;
         if (app.screen === 'playing' && !generating)
             app.game.update(dt);
+        if (devNet) devNet.tick(dt);
         if (app.navGuide && app.screen === 'playing') {
             const nh = app.game.player.cells[0], np = app.navGuide.path;
             while (np.length > 1 && nh.x === np[1].x && nh.y === np[1].y) np.shift();
@@ -8668,71 +8778,6 @@ globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;
 globalThis.__mazeTest.getRunActive = () => app.runActive;
 globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
 globalThis.__mazeTest.NET_DEV = NET_DEV;
-
-    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
-    class LocalNetClient {
-        constructor(roomId, onSnapshot) {
-            this.roomId = roomId;
-            this.onSnapshot = onSnapshot;
-            this.ws = null;
-            this.playerId = null;
-            this.seq = 0;
-            this.seqAck = 0;
-            this.pingTimer = 0;
-            this.lastSnapshotTs = 0;
-            this.state = 'closed';
-        }
-        connect() {
-            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_NET_HOST) || '';
-            if (!host) return false;
-            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
-            this.state = 'connecting';
-            try {
-                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
-            } catch (e) { this.state = 'closed'; return false; }
-            if (this.ws && typeof this.ws.onOpen === 'function') {
-                this.ws.onOpen(() => {
-                    this.state = 'open';
-                    this.send({ t: 'hello', roomId: this.roomId });
-                });
-            }
-            if (this.ws && typeof this.ws.onMessage === 'function') {
-                this.ws.onMessage((res) => {
-                    let msg;
-                    try { msg = JSON.parse(res.data); } catch (e) { return; }
-                    if (msg.t === 'welcome') this.playerId = msg.playerId;
-                    else if (msg.t === 'snapshot') { this.lastSnapshotTs = nowMs(); this.onSnapshot(msg); }
-                });
-            }
-            if (this.ws && typeof this.ws.onClose === 'function') {
-                this.ws.onClose(() => { this.state = 'closed'; });
-            }
-            if (this.ws && typeof this.ws.onError === 'function') {
-                this.ws.onError(() => { this.state = 'closed'; });
-            }
-            return true;
-        }
-        send(obj) {
-            if (!this.ws || this.state !== 'open') return false;
-            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
-        }
-        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
-        sendIntent(intent) {
-            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
-        }
-        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
-        tick(dt) {
-            if (this.state !== 'open') return;
-            this.pingTimer += dt;
-            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
-        }
-        close() {
-            if (this.ws && typeof this.ws.close === 'function') {
-                try { this.ws.close({}); } catch (e) {}
-            }
-            this.state = 'closed';
-        }
-    }
 globalThis.__mazeTest.LocalNetClient = LocalNetClient;
 
 })();
