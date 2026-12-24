@@ -1,4 +1,4 @@
-﻿# 蛟龙大战 V1.1 · 微信小游戏（网页版抽 JS 直改）
+# 蛟龙大战 V1.1 · 微信小游戏（网页版抽 JS 直改）
 
 > **微信小游戏版本：V1.2**（2026-12-24 定版：计数/补位/绕墙/格子属性/多目标搜索/胜利期自由活动/按钮化交互/狂暴速度/出生朝向全链路收口；下一阶段启动网络版开发）
 > **V1.2 相对 v1.0 的变更**：拆掉站桩自尽龙旁路让所有死亡统一减 `enemiesRemaining`；补位上限挂 `min(enemiesOnField, enemiesRemaining)`、HUD 统一读计数器，场上常驻 `enemiesOnField=3`；追尾改每 NPC 独立倒计时（10/20/0.5）、红龙不参与；绕墙超 `ringMaxCells=30` 强制转内格并清零，边格/内格改由 `Maze.edge`/`isEdge` 固有属性判定，与地图尺寸脱钩；加多目标搜索层 `getPlayers()`/`getBeacons()`/`nearestPlayer()`/`nearestBeacon()`/`targetSearchRange`（网络版多玩家预留）；`victory_delay` 期间玩家自由活动；取消所有「点屏幕任意处推进」，全改按钮；狂暴倍率 `rageSpeedMul=1.95`（1/2 节超弹、3 节及以上慢于弹）；出生预警龙头与落地首步统一：首格真正迈入下一格才解锁 AI。

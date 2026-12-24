@@ -30,7 +30,7 @@ function check(name, fn) {
   catch (err) { checks.push({ name, ok: false, err: String(err) }); console.error(`  [FAIL] ${name}: ${err}`); }
 }
 
-console.log('== 迷阵猎手 M0 规则自测 ==');
+console.log('== 蛟龙大战 M0 规则自测 ==');
 
 // ③ 三张地图：全连通 + 至少两条逃生路径（起点在移除任一邻格后仍可达多数区域）
 for (const tpl of MAP_TEMPLATES) {

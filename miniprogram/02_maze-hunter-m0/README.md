@@ -1,4 +1,4 @@
-# 迷阵猎手 M0 · 原生 Canvas + TypeScript 微信小游戏原型
+# 蛟龙大战 M0 · 原生 Canvas + TypeScript 微信小游戏原型
 
 > Issue #410 · 05_01 工位 · 2026-12-10；2026-12-10 按合伙人要求从薄壳 05_01 分支整体迁入剥壳仓 `05_WeixinGame/`，现位于 `05_WeixinGame/miniprogram/02_maze-hunter-m0`。
 > 磁盘绝对路径：`E:/AI/orca_workspaces/05_AI2Godot/05_WeixinGame/miniprogram/02_maze-hunter-m0/`

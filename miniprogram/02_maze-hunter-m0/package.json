@@ -2,7 +2,7 @@
   "name": "maze-hunter-m0",
   "version": "0.1.0",
   "private": true,
-  "description": "迷阵猎手 M0 — 原生 Canvas + TypeScript 微信小游戏可玩原型（只借机制，全部表达原创）",
+  "description": "蛟龙大战 M0 — 原生 Canvas + TypeScript 微信小游戏可玩原型（只借机制，全部表达原创）",
   "scripts": {
     "build": "tsc -p tsconfig.json && node ./scripts/build-wechat.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",

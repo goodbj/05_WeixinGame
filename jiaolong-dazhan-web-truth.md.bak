@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-蛟龙大战（原迷阵猎手 M0）网页版真源：`E:/AI/orca_workspaces/05_AI2Godot/05_WeixinGame/miniprogram/02_maze-hunter-m0_web/迷阵猎手-网页版V1.1.html`（单文件内联，双击 file:// 能跑）。**只改这个 web 目录，不碰微信小游戏 src/ts 目录**（合伙人 2026-12-20 明确：网页版先做对，微信版以后再说）。DeepSeek/openAI 版在 `other/`，不参与开发。
+蛟龙大战（原蛟龙大战 M0）网页版真源：`E:/AI/orca_workspaces/05_AI2Godot/05_WeixinGame/miniprogram/02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html`（单文件内联，双击 file:// 能跑）。**只改这个 web 目录，不碰微信小游戏 src/ts 目录**（合伙人 2026-12-20 明确：网页版先做对，微信版以后再说）。DeepSeek/openAI 版在 `other/`，不参与开发。
 
 玩法定稿（2026-12-20 迭代结果）：
 - 玩家蛇白色，NPC 按长度变色：比玩家长红/同长黄/比玩家短绿；同长对撞玩家赢，短撞长死，撞尾无感

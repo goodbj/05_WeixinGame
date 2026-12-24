@@ -26,7 +26,7 @@ const order = [
 ];
 
 const header = `/*
- * 迷阵猎手 M0 — 构建产物（由 scripts/build-wechat.js 生成，勿手改）
+ * 蛟龙大战 M0 — 构建产物（由 scripts/build-wechat.js 生成，勿手改）
  * 单文件入口：微信小游戏 game.js / 浏览器 game.js
  */
 (function () {

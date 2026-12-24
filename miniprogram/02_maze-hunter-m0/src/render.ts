@@ -187,7 +187,7 @@ function drawHud(ctx: CanvasRenderingContext2D, app: GameApp): void {
   ctx.fillRect(0, 0, VIEW_W, HUD_TOP);
   ctx.fillStyle = 'rgba(72,229,194,0.55)';
   ctx.fillRect(0, HUD_TOP - 2, VIEW_W, 2);
-  text(ctx, '迷阵猎手', 16, 20, 19, '#e8fff8', 'left', '700');
+  text(ctx, '蛟龙大战', 16, 20, 19, '#e8fff8', 'left', '700');
   text(ctx, hud.mapName, 16, 44, 11, '#79b9ae');
   const remain = Math.max(0, TUNING.matchSeconds - hud.time);
   text(ctx, `剩余 ${remain.toFixed(1)}s`, VIEW_W / 2, 21, 16, remain < 10 ? '#ff7d8f' : '#b9f4e6', 'center', '700');
