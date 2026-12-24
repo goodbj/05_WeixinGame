@@ -88,6 +88,34 @@ try {
   const expectVoice = expectKey ? ('audio/p' + expectKey + '.mp3') : null;
   const voicePlayed = !!expectVoice && PLAYED.indexOf(expectVoice) >= 0;
 
+  // 先把正常对局的关键值快照下来（后面失败路径测试会改 state，别污染这里的断言）
+  const playPhase = st2.phase, playNPC = st2.npcHP, playScore = st2.score, playBlocks = st2.blocks.length;
+
+  // ---- 决斗失败 → 看广告复活（无广告位兜底直通）→ 再败 → 回主页 ----
+  // 微信触摸是 clientX/clientY 的 CSS 像素，全屏拉伸下 设备坐标 = 逻辑坐标 * scx/scy
+  function tapAt(lx, ly) { global.__touchStart({ touches: [{ clientX: lx * scx, clientY: ly * scy }] }); }
+  function failUntilOver() {
+    for (let i = 0; i < 5 && st2.phase !== 'over'; i++) {
+      const wb2 = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
+      if (!wb2) break;
+      tapAt(wb2.x + wb2.size / 2, wb2.y + wb2.size / 2);
+    }
+  }
+  failUntilOver();
+  for (let i = 0; i < 10; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); } // 让结算界面真正渲染出帧
+  const overPhase = st2.phase;
+  const failUI = TEXTS.some(x => /看广告复活/.test(x)) && TEXTS.some(x => /回主页/.test(x)) && TEXTS.some(x => /决斗失败/.test(x));
+  const hpBeforeRevive = st2.playerHP, npcBefore = st2.npcHP, scoreBefore = st2.score;
+  tapAt(768, 618); // 「看广告复活」按钮（AD_UNIT_ID 未填 → showRewardAd 兜底直接给复活）
+  const revived = st2.phase === 'playing' && st2.playerHP === 100 && st2.npcHP === npcBefore &&
+    st2.score === scoreBefore && !st2.playerDown && hpBeforeRevive === 0;
+  failUntilOver();
+  for (let i = 0; i < 10; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+  const overAgain = st2.phase === 'over';
+  tapAt(512, 618); // 「回主页」按钮
+  const backMenu = st2.phase === 'menu' && st2.level === 0 && st2.playerHP === 100;
+  const reviveOK = overPhase === 'over' && failUI && revived && overAgain && backMenu;
+
   // ---- HUD 完整性断言：关键元素必须真的画出来 ----
   const HUD = [
     ['玩家血量数字', /^100$/],
@@ -112,17 +140,16 @@ try {
   const noSubtitle = !TEXTS.some(x => /^乘数 \d+~\d+ · \d+ 个方块/.test(x));
 
   const renderErr = st.renderErr || '';
-  const score = st2.score;
-  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && st2.npcHP < 100 && st2.score > 0 && voicePlayed;
+  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
     frames: 340,
     afterStart: st.phase,
-    afterTap: st2.phase,
-    blocks: st2.blocks.length,
-    npcHP: st2.npcHP,
-    score,
+    afterTap: playPhase,
+    blocks: playBlocks,
+    npcHP: playNPC,
+    score: playScore,
     renderErr: renderErr || null,
     missingHud: missing,
     questionCentered: qCentered,
@@ -132,7 +159,10 @@ try {
     expectVoice,
     played: PLAYED,
     audioSrcs: AUDIO.length,
-    hitX, hitY
+    hitX, hitY,
+    reviveFlow: {
+      overPhase, failUI, hpBeforeRevive, revived, overAgain, backMenu, reviveOK
+    }
   }));
   if (!ok) process.exit(1);
 } catch (e) {

@@ -214,7 +214,20 @@
         (m2 && Math.abs(m2[0] - 1222) < 34 && Math.abs(m2[1] - 660) < 34)) {
       musicOn = !musicOn; return;
     }
-    if (state.phase === 'menu' || state.phase === 'over') { startLevel(state.phase === 'over' && state.playerHP > 0 && state.level < LEVELS.length - 1 ? state.level + 1 : 0); return; }
+    if (state.phase === 'menu') { startLevel(0); return; }
+    if (state.phase === 'over') {
+      // 决斗失败：双按钮——回主页 / 看广告原地复活；胜利：点哪儿都进下一关
+      if (state.playerHP <= 0) {
+        for (var c2 = 0; c2 < cands.length; c2++) {
+          var m3 = cands[c2];
+          if (!m3) continue;
+          if (m3[0] >= 400 && m3[0] <= 624 && m3[1] >= 582 && m3[1] <= 654) { goToMenu(); return; }
+          if (m3[0] >= 656 && m3[0] <= 880 && m3[1] >= 582 && m3[1] <= 654) { showRewardAd(revive); return; }
+        }
+        return;
+      }
+      startLevel(state.level < LEVELS.length - 1 ? state.level + 1 : 0); return;
+    }
     if (state.phase !== 'playing' || state.frozen) return;
     for (var c = 0; c < cands.length; c++) {
       var cx = cands[c][0], cy = cands[c][1];
@@ -302,6 +315,58 @@
     state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.npcDown = false;
     state.playerRecoil = 0; state.npcRecoil = 0;
     nextQuestion();
+  }
+  function goToMenu() {
+    state.phase = 'menu';
+    state.level = 0; state.score = 0; state.kills = 0; state.combo = 0;
+    state.playerHP = 100; state.npcHP = 100;
+    state.blocks = []; state.particles = []; state.q = null;
+    state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
+    state.shakeTime = 0; state.flashTime = 0;
+    state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.npcDown = false;
+    state.playerRecoil = 0; state.npcRecoil = 0;
+    state.frozen = false; state.timeLeft = 0;
+  }
+  // 原地复活：血条拉满接着本关打（NPC 血量/得分/击败数不动），重出题、时限重置
+  function revive() {
+    if (state.phase !== 'over' || state.playerHP > 0) return;
+    state.playerHP = 100;
+    state.combo = 0;
+    state.phase = 'playing'; state.frozen = false; state.particles = [];
+    state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
+    state.shakeTime = 0; state.flashTime = 0;
+    state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.playerRecoil = 0; state.npcRecoil = 0;
+    nextQuestion();
+  }
+  // ---- 激励视频广告（失败复活位）----
+  // 广告位 ID：流量主开通后，mp 后台「流量主→广告位管理→激励视频广告」新建广告位，把 ID 填这。
+  // 没填（或环境不支持/加载失败/无填充）一律兜底直接给复活——绝不把玩家卡死在广告上。
+  var AD_UNIT_ID = ''; // TODO: 填正式激励视频广告位 ID，形如 'adunit-xxxxxxxxxxxxxxxx'
+  var videoAd = null, adOnReward = null;
+  function initVideoAd() {
+    if (videoAd || !AD_UNIT_ID) return;
+    try {
+      if (typeof wx.createRewardedVideoAd !== 'function') return;
+      videoAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
+      videoAd.onLoad(function () {});
+      videoAd.onError(function (err) { try { console.error('激励视频广告错误', err && err.errMsg); } catch (e) {} });
+      videoAd.onClose(function (res) {
+        var cb = adOnReward; adOnReward = null;
+        if (!cb) return;
+        // 老版基础库可能没 isEnded 字段：undefined 按看完算，false 才算中途退出
+        if (res && res.isEnded !== false) cb();
+      });
+    } catch (e) { videoAd = null; }
+  }
+  function showRewardAd(onReward) {
+    if (!videoAd) { onReward(); return; }
+    adOnReward = onReward;
+    videoAd.show().catch(function () {
+      // 没加载出来：拉一次再试；再不行兜底直接给，保证复活位永远可用
+      videoAd.load()
+        .then(function () { videoAd.show(); })
+        .catch(function () { adOnReward = null; onReward(); });
+    });
   }
 
   // 绘制
@@ -799,7 +864,7 @@
         ctx.fillStyle = '#5e421f'; ctx.font = '20px sans-serif';
         if (state.playerHP <= 0) {
           ctx.fillText('你倒在了「' + LEVELS[state.level].name + '」的枪口下……', 640, 274);
-          ctx.fillText('再来一次，把乘法表练得更熟！', 640, 306);
+          ctx.fillText('看广告原地复活续战，不想看就回主页重来', 640, 306);
         } else if (state.level >= LEVELS.length - 1) {
           ctx.fillText('从清晨打到黎明决战，你已经成为真正的乘法格斗王！', 640, 290);
         } else {
@@ -814,16 +879,33 @@
         drawSheriffStar(640, 470, 64, '#8a5a1a', '#5e421f');
         ctx.globalAlpha = 1;
       }
-      // 呼吸光晕按钮
+      // 按钮区：失败态双按钮（回主页 / 看广告复活），其余单呼吸按钮
       var pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
-      ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
-      roundRect(484, 574, 312, 88, 22); ctx.fill();
-      var bg2 = ctx.createLinearGradient(0, 582, 0, 654);
-      bg2.addColorStop(0, '#8a5a28'); bg2.addColorStop(1, '#5e3a14');
-      ctx.fillStyle = bg2; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
-      roundRect(500, 582, 280, 72, 16); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 30px sans-serif';
-      ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 628);
+      if (state.phase === 'over' && state.playerHP <= 0) {
+        // 回主页（左，暗棕）
+        ctx.fillStyle = '#4a3016'; ctx.strokeStyle = 'rgba(233,215,166,.6)'; ctx.lineWidth = 3;
+        roundRect(400, 582, 224, 72, 16); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e8d7ae'; ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('回主页', 512, 628);
+        // 看广告复活（右，金色呼吸主按钮）
+        ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
+        roundRect(640, 574, 256, 88, 22); ctx.fill();
+        var bg3 = ctx.createLinearGradient(0, 582, 0, 654);
+        bg3.addColorStop(0, '#8a5a28'); bg3.addColorStop(1, '#5e3a14');
+        ctx.fillStyle = bg3; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
+        roundRect(656, 582, 224, 72, 16); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('看广告复活', 768, 628);
+      } else {
+        ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
+        roundRect(484, 574, 312, 88, 22); ctx.fill();
+        var bg2 = ctx.createLinearGradient(0, 582, 0, 654);
+        bg2.addColorStop(0, '#8a5a28'); bg2.addColorStop(1, '#5e3a14');
+        ctx.fillStyle = bg2; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
+        roundRect(500, 582, 280, 72, 16); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 30px sans-serif';
+        ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 628);
+      }
       ctx.textAlign = 'left';
     }
     if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
@@ -875,6 +957,9 @@
   }
   requestAnimationFrame(frame);
 
+  // 激励视频广告（失败复活位）：启动即预创建，复活点击时零等待
+  initVideoAd();
+
   // 分享入口：右上角菜单带出分享图，零成本拉新（share_600x480.jpg 已在 promo_assets）
   // ★ menus 必须显式声明，缺了转发按钮就是灰的（微信官方口径）
   if (typeof wx.showShareMenu === 'function') {
@@ -900,5 +985,5 @@
   }
 
   // 调试句柄
-  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, canvas: canvas, SW: SW, SH: SH };
+  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, showRewardAd: showRewardAd, canvas: canvas, SW: SW, SH: SH };
 })();
