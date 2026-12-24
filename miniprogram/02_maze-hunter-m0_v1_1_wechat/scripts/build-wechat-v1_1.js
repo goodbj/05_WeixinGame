@@ -4021,7 +4021,7 @@ function drawSettingsPanel(ctx, app) {
             if (app.game.phase === 'victory') app.nextLevel(); else restart();
             return true;
         }
-        if (app.game.phase === 'victory_delay') return true;
+        // victory_delay 阶段不拦截：与战斗中一样支持点格引导与开火，玩家可自由吃果子。
         // ⑤ 暂停卡：继续 / 返回首页 / 重玩游戏
         if (app.screen === 'paused') {
             if (nearRect(PAUSE_RESUME, x, y)) { app.setScreen('playing'); return true; }

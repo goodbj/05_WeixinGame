@@ -941,6 +941,22 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
         '胜利曲应按 victoryDelayTimer 动态铺满整段等待');
     assert((src.match(/sfx\.play\('victory'\)/g) || []).length === 1, '胜利音乐全局只应播 1 次');
     assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner')); }") >= 0, '结算界面不应重复播胜利曲');
+    // 胜利音乐期间玩家可自由活动：handleTap 不再拦截 victory_delay，主循环照常 advance + updateFruits
+    assert(!src.includes("if (app.game.phase === 'victory_delay') return true;"), 'victory_delay 不应拦截点格引导与开火');
+    t.applyLevel(1, 1);
+    const vg = t.createGame(t.generateMaze(7), 7);
+    vg.phase = 'victory_delay'; vg.victoryDelayTimer = 5;
+    vg.enemies = []; vg.fruits = [];
+    const before = { x: vg.player.cells[0].x, y: vg.player.cells[0].y };
+    // 在玩家前方一格放果子，确认自由活动期能吃
+    const d = vg.player.dir;
+    const fx = before.x + d.x, fy = before.y + d.y;
+    vg.fruits.push({ x: fx, y: fy, kind: 'normal' });
+    const lenBefore = vg.player.cells.length;
+    for (let i = 0; i < 40; i++) vg.update(1 / 60);
+    assert(vg.player.cells[0].x !== before.x || vg.player.cells[0].y !== before.y,
+        'victory_delay 期间玩家应能自由移动');
+    assert(vg.player.cells.length > lenBefore, 'victory_delay 期间应能吃到果子长大');
     // ② NPC 短记忆 + 仅真路口低频换向，边道不再频繁绕圈
     assert(src.indexOf('if (!e.recentCells) e.recentCells = [];') >= 0 && src.indexOf('e.recentCells.push(hk);') >= 0,
         'NPC 应记录最近走过格');
