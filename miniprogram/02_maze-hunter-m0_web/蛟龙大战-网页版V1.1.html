@@ -4349,10 +4349,14 @@ class Game {
             chase -= dt;
             if (chase <= 0) chase = 0;
         } else if (!tailChaser) {
-            const ph = this.player.cells[0];
-            const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
-            if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
-                chase = TUNING.chaseDurationMin + this.rng.next() * (TUNING.chaseDurationMax - TUNING.chaseDurationMin);
+            // 范围内搜最近玩家（网络版多玩家自适应），超出 targetSearchRange 视为不可见
+            const near = this.nearestPlayer(head, TUNING.targetSearchRange);
+            if (near) {
+                const ph = near.cells[0];
+                const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
+                if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
+                    chase = TUNING.chaseDurationMin + this.rng.next() * (TUNING.chaseDurationMax - TUNING.chaseDurationMin);
+                }
             }
         }
         this.chaseTimers[index] = chase;
@@ -4371,11 +4375,12 @@ class Game {
         if (!options.length)
             return;
         if (chasing) {
-            // 追踪模式：选让曼哈顿距离最小的可行方向；平局随机。
-            // 尾巴追踪（tailMode）瞄玩家尾巴根，普通追击瞄玩家头。
-            const target = tailMode && this.player.cells.length > 1
-                ? this.player.cells[this.player.cells.length - 1]
-                : this.player.cells[0];
+            // 追踪模式：在 targetSearchRange 内搜最近玩家，选让其头/尾曼哈顿距离最小的可行方向；平局随机。
+            // 尾巴追踪（tailMode）瞄最近玩家尾巴根，普通追击瞄其头；无可见玩家则退回单机 player。
+            const near = this.nearestPlayer(h, TUNING.targetSearchRange) || this.player;
+            const target = tailMode && near.cells.length > 1
+                ? near.cells[near.cells.length - 1]
+                : near.cells[0];
             let best = Infinity, candidates = [];
             for (const d of options) {
                 const dist = Math.abs(h.x + d.x - target.x) + Math.abs(h.y + d.y - target.y);
@@ -4590,8 +4595,10 @@ class Game {
             e.tailChaseNext -= dt;
             if (e.tailChaseNext <= 0) {
                 e.tailChaseNext = TUNING.tailChaseInterval;
-                // 只有等长或比玩家短的 NPC 才能被选中追尾（红龙不参与）
-                if (this.rng.next() < TUNING.tailChaseChance && e.cells.length <= this.player.cells.length) {
+                // 范围内搜最近玩家：只有等长或比最近玩家短的 NPC 才能追尾（红龙不参与）；范围外不触发
+                const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
+                if (near && this.rng.next() < TUNING.tailChaseChance && e.cells.length <= near.cells.length) {
+                    e.tailChasePlayer = near; // 记住这次追的是哪个玩家（网络版多玩家自适应）
                     this.tailChaseTarget = e;
                     this.tailChaseRemain = TUNING.tailChaseDuration;
                     if (this.events && this.events.onTailChase) this.events.onTailChase(e);
@@ -4621,12 +4628,13 @@ class Game {
         });
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
-    /** NPC 按尾巴长度对玩家的关系动态变色：比玩家长=红，一样长=黄，比玩家短=绿。 */
+    /** NPC 按尾巴长度对范围内最近玩家的关系动态变色：比最近玩家长=红，一样长=黄，比最近玩家短=绿。 */
     updateEnemyColors() {
-        const plen = this.player.cells.length;
         for (const e of this.enemies) {
             if (!e.alive)
                 continue;
+            const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
+            const plen = near ? near.cells.length : this.player.cells.length;
             if (e.cells.length > plen) {
                 e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = t('enemyChase');
             }

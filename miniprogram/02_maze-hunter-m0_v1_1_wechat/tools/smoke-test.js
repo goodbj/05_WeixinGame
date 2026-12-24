@@ -1069,8 +1069,8 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
 ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实测 bug）', () => {
     const t = sandbox.__mazeTest;
     // 静态：toBeacon 只让比玩家长的红龙参与（老泡儿规定），去死端途中者 selfDestructTarget 除外，不掉头。
-    assert(src.includes('const toBeacon = this.beacon && e.cells.length > this.player.cells.length && !e.selfDestructTarget;'),
-        'toBeacon 只让比玩家长的红龙参与，不掉头');
+    assert(src.includes('const nearBeacon = this.nearestBeacon(head, TUNING.targetSearchRange);'),
+        '红龙应在 targetSearchRange 内搜最近定位点，不掉头');
     // 动态：红龙（比玩家长）在死端，定位点立在唯一出口（需 180° 掉头），验证 guardTurn 拦截不动
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(7), 7);
@@ -1096,6 +1096,30 @@ ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实
     assert(e.desiredDir.x === -exitDir.x && e.desiredDir.y === -exitDir.y,
         '死端 NPC desiredDir 不应被定位点覆盖成反向（180° 掉头无效）');
     assert(e.beaconBoost === true, '红龙参与 beacon 应有加速意图（只是被 guardTurn 拦不动）');
+});
+
+ok('多目标搜索层（网络版预留）：范围内搜最近玩家/最近定位点，半径 tuning.env 可调', () => {
+    const t = sandbox.__mazeTest;
+    assert(src.includes('targetSearchRange: 1000'), 'TUNING 应有可配置搜索半径 targetSearchRange');
+    assert(src.includes('getPlayers()') && src.includes('getBeacons()'), '应有玩家/定位点列表适配层');
+    assert(src.includes('nearestPlayer(from, maxRange)') && src.includes('nearestBeacon(from, maxRange)'),
+        '应有范围内搜最近玩家/定位点的方法');
+    assert(src.includes('this.nearestPlayer(head, TUNING.targetSearchRange)'), '追击触发应搜范围内最近玩家');
+    assert(src.includes('this.nearestPlayer(h, TUNING.targetSearchRange)'), '追击选向应搜范围内最近玩家');
+    assert(src.includes('this.nearestPlayer(e.cells[0], TUNING.targetSearchRange)'), '追尾/变色应搜范围内最近玩家');
+    assert(src.includes('this.nearestBeacon(head, TUNING.targetSearchRange)'), '红龙应搜范围内最近定位点');
+    // 动态：模拟多玩家 + 多定位点，验证搜索半径与最近目标选取
+    t.applyLevel(1, 1);
+    const g = t.createGame(t.generateMaze(7), 7);
+    g.getPlayers = () => [
+        { alive: true, cells: [{ x: 3, y: 3 }] },
+        { alive: true, cells: [{ x: 9, y: 9 }] },
+    ];
+    g.getBeacons = () => [{ x: 4, y: 3 }, { x: 10, y: 9 }];
+    assert(g.nearestPlayer({ x: 3, y: 4 }, 1000).cells[0].x === 3, '应选中最近的玩家');
+    assert(g.nearestPlayer({ x: 3, y: 4 }, 0) === null, '超搜索半径应不可见');
+    assert(g.nearestBeacon({ x: 10, y: 8 }, 1000).x === 10, '应选中最近的定位点');
+    assert(g.nearestBeacon({ x: 10, y: 8 }, 0) === null, '超半径定位点应不可见');
 });
 
 ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常立', () => {

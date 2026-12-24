@@ -3204,6 +3204,7 @@ const TUNING = {
     ringEscapeAfter: 1.2,    // 贴边滞留超过该秒数强制往内圈钻（老泡儿实测降频二次收紧）
     ringReentryWeight: 0.05, // 内圈往边道回流的权重倍率，越小越少回流（改 0.22 → 0.05）
     ringMaxCells: 30,        // 沿墙线连续走超过该格数强制转进内格，转完计数清零（tuning.env 可调）
+    targetSearchRange: 1000, // NPC 搜索最近玩家/定位点的最大格距（网络版多玩家预留，tuning.env 可调）
     enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
@@ -3259,6 +3260,7 @@ const TUNING = {
         ringEscapeAfter: 0.6,
         ringReentryWeight: 0.02,
         ringMaxCells: 30,
+        targetSearchRange: 1000,
         tailChaseInterval: 10,
         tailChaseDuration: 20,
         tailChaseChance: 0.5,
@@ -5033,6 +5035,37 @@ class Game {
         }
         return best;
     }
+    /** 多目标适配层（网络版预留）：单机返回 [this.player]，网络版替换此方法即可返回全部玩家。 */
+    getPlayers() {
+        return this.player && this.player.alive ? [this.player] : [];
+    }
+    /** 定位点列表：单机只有 this.beacon 一个，网络版可返回多玩家各自产出的定位点。 */
+    getBeacons() {
+        return this.beacon ? [this.beacon] : [];
+    }
+    /** 范围内按曼哈顿格距搜最近玩家，超 maxRange 视为不可见。 */
+    nearestPlayer(from, maxRange) {
+        const limit = maxRange === undefined ? TUNING.targetSearchRange : maxRange;
+        let best = null, bestD = Infinity;
+        for (const p of this.getPlayers()) {
+            if (!p || !p.alive || !p.cells || !p.cells.length) continue;
+            const h = p.cells[0];
+            const d = Math.abs(h.x - from.x) + Math.abs(h.y - from.y);
+            if (d <= limit && d < bestD) { bestD = d; best = p; }
+        }
+        return best;
+    }
+    /** 范围内按曼哈顿格距搜最近定位点，超 maxRange 视为不可见。 */
+    nearestBeacon(from, maxRange) {
+        const limit = maxRange === undefined ? TUNING.targetSearchRange : maxRange;
+        let best = null, bestD = Infinity;
+        for (const b of this.getBeacons()) {
+            if (!b) continue;
+            const d = Math.abs(b.x - from.x) + Math.abs(b.y - from.y);
+            if (d <= limit && d < bestD) { bestD = d; best = b; }
+        }
+        return best;
+    }
     /** 第3条：定位点机制。滚动判定（每 beaconRollInterval 秒掷 0~beaconMax，掷0则在玩家头格立 beacon）；
      *  只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），红龙到达 beacon 格则 beacon 清除，
      *  NPC 恢复自由 AI。等长/更短的龙不参与，踩过 beacon 也不清除。
@@ -5042,7 +5075,10 @@ class Game {
         if (this.beaconRollTimer <= 0) {
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
-                const ph = this.player.cells[0];
+                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.player）
+                const near = this.nearestPlayer(this.player ? this.player.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
+                if (!near) return;
+                const ph = near.cells[0];
                 // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
                 // NPC 全涌过来把唯一出口一堵，玩家必死。本轮跳过，等下一轮再掷。
                 if (TUNING.beaconAvoidDeadEnd) {
@@ -5055,9 +5091,10 @@ class Game {
             }
         }
         if (this.beacon) {
-            // 只有红龙（比玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
+            // 只有红龙（比范围内最近玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
             for (const e of this.enemies) {
-                if (e.alive && e.cells.length > this.player.cells.length &&
+                const near = this.nearestPlayer(e.cells[0] || this.beacon, TUNING.targetSearchRange);
+                if (e.alive && near && e.cells.length > near.cells.length &&
                     e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
                     this.beacon = null;
                     break;
@@ -5112,10 +5149,14 @@ class Game {
             chase -= dt;
             if (chase <= 0) chase = 0;
         } else if (!tailChaser) {
-            const ph = this.player.cells[0];
-            const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
-            if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
-                chase = TUNING.chaseDurationMin + this.rng.next() * (TUNING.chaseDurationMax - TUNING.chaseDurationMin);
+            // 范围内搜最近玩家（网络版多玩家自适应），超出 targetSearchRange 视为不可见
+            const near = this.nearestPlayer(head, TUNING.targetSearchRange);
+            if (near) {
+                const ph = near.cells[0];
+                const dist = Math.abs(head.x - ph.x) + Math.abs(head.y - ph.y);
+                if (dist <= TUNING.chaseRange && this.rng.next() < dt * TUNING.chaseChance) {
+                    chase = TUNING.chaseDurationMin + this.rng.next() * (TUNING.chaseDurationMax - TUNING.chaseDurationMin);
+                }
             }
         }
         this.chaseTimers[index] = chase;
@@ -5131,16 +5172,18 @@ class Game {
         const reroll = chase > 0 || tailChaser || ringForced
             ? (ringForced ? true : (this.rng.next() < dt * 0.6 / TUNING.timeScale))
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        // 第3条：定位点存在时，只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
+        // 第3条：范围内搜最近定位点，只有比最近玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
         // 等长/更短的龙不参与；去死端途中者 selfDestructTarget 除外，不掉头。
-        const toBeacon = this.beacon && e.cells.length > this.player.cells.length && !e.selfDestructTarget;
+        const nearBeacon = this.nearestBeacon(head, TUNING.targetSearchRange);
+        const nearPlayerForBeacon = this.nearestPlayer(head, TUNING.targetSearchRange);
+        const toBeacon = nearBeacon && nearPlayerForBeacon && e.cells.length > nearPlayerForBeacon.cells.length && !e.selfDestructTarget;
         if (toBeacon) {
             e.beaconBoost = true; // 参与即红龙（比玩家长），恒有速度加成
-            const step = this.navStepTowards(head, this.beacon);
+            const step = this.navStepTowards(head, nearBeacon);
             // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
             const t = step && this.guardTurn(e, step);
             if (t) e.desiredDir = t;
-            else if (!step) this.beacon = null; // 不可达才撤销定位点（掉头无效不撤销，下帧再试）
+            else if (!step && this.beacon === nearBeacon) this.beacon = null; // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
         } else {
             e.beaconBoost = false;
         }
@@ -5164,11 +5207,12 @@ class Game {
         if (!options.length)
             return;
         if (chasing) {
-            // 追踪模式：选让曼哈顿距离最小的可行方向；平局随机。
-            // 尾巴追踪（tailMode）瞄玩家尾巴根，普通追击瞄玩家头。
-            const target = tailMode && this.player.cells.length > 1
-                ? this.player.cells[this.player.cells.length - 1]
-                : this.player.cells[0];
+            // 追踪模式：在 targetSearchRange 内搜最近玩家，选让其头/尾曼哈顿距离最小的可行方向；平局随机。
+            // 尾巴追踪（tailMode）瞄最近玩家尾巴根，普通追击瞄其头；无可见玩家则退回单机 player。
+            const near = this.nearestPlayer(h, TUNING.targetSearchRange) || this.player;
+            const target = tailMode && near.cells.length > 1
+                ? near.cells[near.cells.length - 1]
+                : near.cells[0];
             let best = Infinity, candidates = [];
             for (const d of options) {
                 const dist = Math.abs(h.x + d.x - target.x) + Math.abs(h.y + d.y - target.y);
@@ -5463,8 +5507,10 @@ class Game {
             e.tailChaseNext -= dt;
             if (e.tailChaseNext <= 0) {
                 e.tailChaseNext = TUNING.tailChaseInterval;
-                // 只有等长或比玩家短的 NPC 才能被选中追尾（红龙不参与）
-                if (this.rng.next() < TUNING.tailChaseChance && e.cells.length <= this.player.cells.length) {
+                // 范围内搜最近玩家：只有等长或比最近玩家短的 NPC 才能追尾（红龙不参与）；范围外不触发
+                const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
+                if (near && this.rng.next() < TUNING.tailChaseChance && e.cells.length <= near.cells.length) {
+                    e.tailChasePlayer = near; // 记住这次追的是哪个玩家（网络版多玩家自适应）
                     this.tailChaseTarget = e;
                     this.tailChaseRemain = TUNING.tailChaseDuration;
                     if (this.events && this.events.onTailChase) this.events.onTailChase(e);
@@ -5498,12 +5544,13 @@ class Game {
         e.shootFlash = 0.18; // 敌人吐弹张嘴
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
-    /** NPC 按尾巴长度对玩家的关系动态变色：比玩家长=红，一样长=黄，比玩家短=绿。 */
+    /** NPC 按尾巴长度对范围内最近玩家的关系动态变色：比最近玩家长=红，一样长=黄，比最近玩家短=绿。 */
     updateEnemyColors() {
-        const plen = this.player.cells.length;
         for (const e of this.enemies) {
             if (!e.alive)
                 continue;
+            const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
+            const plen = near ? near.cells.length : this.player.cells.length;
             if (e.cells.length > plen) {
                 e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = t('enemyChase');
             }

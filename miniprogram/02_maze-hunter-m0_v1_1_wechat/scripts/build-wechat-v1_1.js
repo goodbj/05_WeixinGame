@@ -2814,16 +2814,18 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const reroll = chase > 0 || tailChaser || ringForced
             ? (ringForced ? true : (this.rng.next() < dt * 0.6 / TUNING.timeScale))
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        // 第3条：定位点存在时，只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
+        // 第3条：范围内搜最近定位点，只有比最近玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
         // 等长/更短的龙不参与；去死端途中者 selfDestructTarget 除外，不掉头。
-        const toBeacon = this.beacon && e.cells.length > this.player.cells.length && !e.selfDestructTarget;
+        const nearBeacon = this.nearestBeacon(head, TUNING.targetSearchRange);
+        const nearPlayerForBeacon = this.nearestPlayer(head, TUNING.targetSearchRange);
+        const toBeacon = nearBeacon && nearPlayerForBeacon && e.cells.length > nearPlayerForBeacon.cells.length && !e.selfDestructTarget;
         if (toBeacon) {
             e.beaconBoost = true; // 参与即红龙（比玩家长），恒有速度加成
-            const step = this.navStepTowards(head, this.beacon);
+            const step = this.navStepTowards(head, nearBeacon);
             // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
             const t = step && this.guardTurn(e, step);
             if (t) e.desiredDir = t;
-            else if (!step) this.beacon = null; // 不可达才撤销定位点（掉头无效不撤销，下帧再试）
+            else if (!step && this.beacon === nearBeacon) this.beacon = null; // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
         } else {
             e.beaconBoost = false;
         }
@@ -2841,6 +2843,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    ringEscapeAfter: 1.2,    // 贴边滞留超过该秒数强制往内圈钻（老泡儿实测降频二次收紧）\n' +
             '    ringReentryWeight: 0.05, // 内圈往边道回流的权重倍率，越小越少回流（改 0.22 → 0.05）\n' +
             '    ringMaxCells: 30,        // 沿墙线连续走超过该格数强制转进内格，转完计数清零（tuning.env 可调）\n' +
+            '    targetSearchRange: 1000, // NPC 搜索最近玩家/定位点的最大格距（网络版多玩家预留，tuning.env 可调）\n' +
             '    enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）\n' +
             '    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）\n' +
             '    rageWarnSeconds: 3,\n' +
@@ -3037,6 +3040,37 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         }
         return best;
     }
+    /** 多目标适配层（网络版预留）：单机返回 [this.player]，网络版替换此方法即可返回全部玩家。 */
+    getPlayers() {
+        return this.player && this.player.alive ? [this.player] : [];
+    }
+    /** 定位点列表：单机只有 this.beacon 一个，网络版可返回多玩家各自产出的定位点。 */
+    getBeacons() {
+        return this.beacon ? [this.beacon] : [];
+    }
+    /** 范围内按曼哈顿格距搜最近玩家，超 maxRange 视为不可见。 */
+    nearestPlayer(from, maxRange) {
+        const limit = maxRange === undefined ? TUNING.targetSearchRange : maxRange;
+        let best = null, bestD = Infinity;
+        for (const p of this.getPlayers()) {
+            if (!p || !p.alive || !p.cells || !p.cells.length) continue;
+            const h = p.cells[0];
+            const d = Math.abs(h.x - from.x) + Math.abs(h.y - from.y);
+            if (d <= limit && d < bestD) { bestD = d; best = p; }
+        }
+        return best;
+    }
+    /** 范围内按曼哈顿格距搜最近定位点，超 maxRange 视为不可见。 */
+    nearestBeacon(from, maxRange) {
+        const limit = maxRange === undefined ? TUNING.targetSearchRange : maxRange;
+        let best = null, bestD = Infinity;
+        for (const b of this.getBeacons()) {
+            if (!b) continue;
+            const d = Math.abs(b.x - from.x) + Math.abs(b.y - from.y);
+            if (d <= limit && d < bestD) { bestD = d; best = b; }
+        }
+        return best;
+    }
     /** 第3条：定位点机制。滚动判定（每 beaconRollInterval 秒掷 0~beaconMax，掷0则在玩家头格立 beacon）；
      *  只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），红龙到达 beacon 格则 beacon 清除，
      *  NPC 恢复自由 AI。等长/更短的龙不参与，踩过 beacon 也不清除。
@@ -3046,7 +3080,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (this.beaconRollTimer <= 0) {
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
-                const ph = this.player.cells[0];
+                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.player）
+                const near = this.nearestPlayer(this.player ? this.player.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
+                if (!near) return;
+                const ph = near.cells[0];
                 // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
                 // NPC 全涌过来把唯一出口一堵，玩家必死。本轮跳过，等下一轮再掷。
                 if (TUNING.beaconAvoidDeadEnd) {
@@ -3059,9 +3096,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             }
         }
         if (this.beacon) {
-            // 只有红龙（比玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
+            // 只有红龙（比范围内最近玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
             for (const e of this.enemies) {
-                if (e.alive && e.cells.length > this.player.cells.length &&
+                const near = this.nearestPlayer(e.cells[0] || this.beacon, TUNING.targetSearchRange);
+                if (e.alive && near && e.cells.length > near.cells.length &&
                     e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
                     this.beacon = null;
                     break;
