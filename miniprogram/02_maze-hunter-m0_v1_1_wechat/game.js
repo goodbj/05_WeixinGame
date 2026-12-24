@@ -6014,7 +6014,7 @@ function loadRecords() {
     // 并让整个 game.js 顶层启动失败；坏数据一律放回空战绩并清掉缓存，绝不阻断开局。
     let raw = '';
     try { raw = loadString(RECORDS_KEY); } catch (e) { return empty; }
-    if (!raw || !/^s*[{[]/.test(raw)) { try { saveString(RECORDS_KEY, ''); } catch (e) {} return empty; }
+    if (!raw || (raw.charAt(0) !== '{' && raw.charAt(0) !== '[')) { try { saveString(RECORDS_KEY, ''); } catch (e) {} return empty; }
     try {
         const d = JSON.parse(raw);
         if (!d || typeof d !== 'object' || !Array.isArray(d.list)) return empty;
