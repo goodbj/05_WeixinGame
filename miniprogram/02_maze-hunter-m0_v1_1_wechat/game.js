@@ -3206,9 +3206,6 @@ const TUNING = {
     enemiesOnField: 3,       // 场上常驻敌龙条数（补位逻辑，少了自动补；站桩等爆头的自尽龙不算）
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
-    // 第2条：最后一只 NPC 超时自尽：倒计时范围（秒），超时寻路死端消失
-    lastNpcTimeoutMin: 60,
-    lastNpcTimeoutMax: 120,
     // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
     beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
@@ -3256,8 +3253,6 @@ const TUNING = {
         beaconRedBoost: 1,
         beaconAvoidDeadEnd: 1,
         rageWarnSeconds: 3,
-        lastNpcTimeoutMin: 60,
-        lastNpcTimeoutMax: 120,
         ringInnerExitChance: 0.8,
         ringStayWeight: 0.06,
         ringEscapeAfter: 0.6,
@@ -4482,8 +4477,6 @@ class Game {
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
         this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）
-        this.lastNpcTimer = 0; // 第2条：最后一只 NPC 超时自尽倒计时（秒）
-        this.lastNpcTimeout = 0; // 第2条：本次随机超时阈值（60~120 秒）
         this.beacon = null; // 第3条：定位点 {x,y}，null 表示场上无定位点
         this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）
         this.elapsed = 0;
@@ -4762,9 +4755,9 @@ class Game {
         }
         // 维持场上常驻 3 个 NPC（含预警）：不足就逐个补，间隔 0.6s 避免瞬间全出。
         // 旧逻辑靠杀敌设一次 cooldown 只补一个——连杀时场上会掉到 1 个不回补。
-        // 第4条：场上常驻 enemiesOnField 条（站桩等爆头的自尽龙不算存活名额）。
+        // 第4条：场上常驻 enemiesOnField 条（任何死亡都算，计数器都要减 1）。
         // 旧逻辑 spawnedCount < npcSpawnTotal 卡补位：死端自爆也耗总数，杀到 10 条后场上掉到 2 条不补——去掉。
-        const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length;
+        const aliveCount = this.enemies.filter((e) => e.alive).length;
         if (aliveCount < TUNING.enemiesOnField && this.phase === 'playing') {
             if (this.spawnCooldown > 0) this.spawnCooldown -= dt;
             if (this.spawnCooldown <= 0) {
@@ -4789,7 +4782,6 @@ class Game {
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
-        this.updateLastNpcSelfDestruct(dt);
         this.updateBeacon(dt);
         this.updateEnemyFire(dt);
         this.updateBullets(dt);
@@ -4856,17 +4848,6 @@ class Game {
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     retireEnemy(e, cause) {
-        if (!e || !e.alive) return;
-        if (cause === 'deadend' && e.selfDestructArrived) {
-            this.explodeCreature(e);
-            e.alive = false;
-            e.cells = [];
-            this.syncTrail(e);
-            this.phase = 'dead';
-            this.cause = 'deadend';
-            if (this.events && this.events.onDefeat) this.events.onDefeat(e, this.player);
-            return;
-        }
 
         if (!e || !e.alive) return;
         this.explodeCreature(e);
@@ -4951,49 +4932,6 @@ class Game {
                 this.rageCheckTimer = 10;
             } else {
                 this.rageCheckTimer = 10; // 未中标：每 10 秒再掷一次 30%
-            }
-        }
-    }
-    /** 第2条：最后一只 NPC 超时自尽。只剩一只存活 NPC 时启动随机 60~120 秒倒计时，
-     *  超时未死则寻路到最近死端，到达即消失（不自爆动画、不计击杀、不补位）。
-     */
-    updateLastNpcSelfDestruct(dt) {
-        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived);
-        if (alive.length !== 1) {
-            this.lastNpcTimer = 0;
-            this.lastNpcTimeout = 0;
-            const e = alive[0];
-            if (e) e.selfDestructTarget = null;
-            return;
-        }
-        const e = alive[0];
-        if (!this.lastNpcTimer) {
-            this.lastNpcTimeout = TUNING.lastNpcTimeoutMin + this.rng.next() * (TUNING.lastNpcTimeoutMax - TUNING.lastNpcTimeoutMin);
-            this.lastNpcTimer = this.lastNpcTimeout;
-            e.selfDestructTarget = null;
-        }
-        this.lastNpcTimer = Math.max(0, this.lastNpcTimer - dt);
-        if (this.lastNpcTimer <= 0) {
-            if (!e.selfDestructTarget) {
-                const deadEnd = this.findNearestDeadEnd(e.cells[0]);
-                if (deadEnd) {
-                    e.selfDestructTarget = deadEnd;
-                    e.selfDestructPath = this.navFindPathUnlimited(e.cells[0], deadEnd);
-                }
-            }
-            if (e.selfDestructTarget && e.selfDestructPath && e.selfDestructPath.length > 0) {
-                this.stepAlongPath(e, e.selfDestructPath);
-                const head = e.cells[0];
-                const t = e.selfDestructTarget;
-                if (head.x === t.x && head.y === t.y) {
-                    // 到达死端：停在原地等玩家爆头，不自爆、不计分、不补位；
-                    // 若玩家不来，死端自爆机制（10秒）到期后本关结束。
-                    e.selfDestructArrived = true;
-                    e.selfDestructTarget = null;
-                    e.selfDestructPath = null;
-                    this.lastNpcTimer = 0;
-                    this.lastNpcTimeout = 0;
-                }
             }
         }
     }

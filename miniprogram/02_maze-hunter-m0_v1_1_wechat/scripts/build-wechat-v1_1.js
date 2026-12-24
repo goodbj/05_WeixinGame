@@ -2829,9 +2829,6 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    enemiesOnField: 3,       // 场上常驻敌龙条数（补位逻辑，少了自动补；站桩等爆头的自尽龙不算）\n' +
             '    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）\n' +
             '    rageWarnSeconds: 3,\n' +
-            '    // 第2条：最后一只 NPC 超时自尽：倒计时范围（秒），超时寻路死端消失\n' +
-            '    lastNpcTimeoutMin: 60,\n' +
-            '    lastNpcTimeoutMax: 120,\n' +
             '    // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。\n' +
             '    beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷\n' +
             '    beaconMax: 10,\n' +
@@ -2852,15 +2849,14 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
 
         // 第4条：补位逻辑 bug 修复——场上应常驻 enemiesOnField 条（默认3），不足及时补。
         // 旧逻辑被 spawnedCount < npcSpawnTotal(=10) 卡死：NPC 死端自爆也算击杀、同样消耗总数，
-        // 杀到 10 条后场上掉到 2 条不再补。改为只看存活数，npcSpawnTotal 不再限制补位；
-        // 站桩等爆头的自尽龙（selfDestructArrived）不算存活名额，照样补。
+        // 杀到 10 条后场上掉到 2 条不再补。改为只看存活数，npcSpawnTotal 不再限制补位。
         {
             const replenishAnchor = '        const aliveCount = this.enemies.filter((e) => e.alive).length;\r\n        if (aliveCount < 3 && this.spawnedCount < TUNING.npcSpawnTotal && this.phase === \'playing\') {';
             const replenishLf = replenishAnchor.replace(/\r\n/g, '\n');
             if (!js.includes(replenishAnchor) && !js.includes(replenishLf)) die('第4条：补位条件锚点未找到');
-            const replenishNew = `        // 第4条：场上常驻 enemiesOnField 条（站桩等爆头的自尽龙不算存活名额）。
+            const replenishNew = `        // 第4条：场上常驻 enemiesOnField 条（任何死亡都算，计数器都要减 1）。
         // 旧逻辑 spawnedCount < npcSpawnTotal 卡补位：死端自爆也耗总数，杀到 10 条后场上掉到 2 条不补——去掉。
-        const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length;
+        const aliveCount = this.enemies.filter((e) => e.alive).length;
         if (aliveCount < TUNING.enemiesOnField && this.phase === 'playing') {`;
             js = js.replace(replenishAnchor, replenishNew).replace(replenishLf, replenishNew.replace(/\r\n/g, '\n'));
         }
@@ -2888,8 +2884,6 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (!js.includes(ctorAnchor)) die('狂暴机制：构造函数锚点未找到');
         js = js.replace(ctorAnchor, ctorAnchor + '\n        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）\n' +
             '        this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）\n' +
-            '        this.lastNpcTimer = 0; // 第2条：最后一只 NPC 超时自尽倒计时（秒）\n' +
-            '        this.lastNpcTimeout = 0; // 第2条：本次随机超时阈值（60~120 秒）\n' +
             '        this.beacon = null; // 第3条：定位点 {x,y}，null 表示场上无定位点\n' +
             '        this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）');
 
@@ -2899,26 +2893,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const updNew = `        this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
-        this.updateLastNpcSelfDestruct(dt);
         this.updateBeacon(dt);`;
         js = js.replace(updAnchor, updNew);
 
-        // 第2条：最后一只 NPC 寻路到死端后自爆，本关结束，不计分、不补位。
+        // 第2条：最后一只 NPC 寻路到死端后，交给死端自身机制（倒计时 → 自爆 → 计入击杀与补位），
+        // 站桩等爆头的自尽龙同样是死亡，计数同样减 1（老泡儿规定：只要死亡都算，计数器都要减 1）。
         const reAnchor = '    retireEnemy(e, cause) {';
         if (!js.includes(reAnchor)) die('第2条：retireEnemy 锚点未找到');
         js = js.replace(reAnchor, `    /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     retireEnemy(e, cause) {
-        if (!e || !e.alive) return;
-        if (cause === 'deadend' && e.selfDestructArrived) {
-            this.explodeCreature(e);
-            e.alive = false;
-            e.cells = [];
-            this.syncTrail(e);
-            this.phase = 'dead';
-            this.cause = 'deadend';
-            if (this.events && this.events.onDefeat) this.events.onDefeat(e, this.player);
-            return;
-        }
 `);
 
         const aiDefAnchor = '    updateAi(e, index, dt) {';
@@ -2955,50 +2938,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         }
     }
 `;
-        js = js.replace(aiDefAnchor, rageMethod + `    /** 第2条：最后一只 NPC 超时自尽。只剩一只存活 NPC 时启动随机 60~120 秒倒计时，
-     *  超时未死则寻路到最近死端，到达即消失（不自爆动画、不计击杀、不补位）。
-     */
-    updateLastNpcSelfDestruct(dt) {
-        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived);
-        if (alive.length !== 1) {
-            this.lastNpcTimer = 0;
-            this.lastNpcTimeout = 0;
-            const e = alive[0];
-            if (e) e.selfDestructTarget = null;
-            return;
-        }
-        const e = alive[0];
-        if (!this.lastNpcTimer) {
-            this.lastNpcTimeout = TUNING.lastNpcTimeoutMin + this.rng.next() * (TUNING.lastNpcTimeoutMax - TUNING.lastNpcTimeoutMin);
-            this.lastNpcTimer = this.lastNpcTimeout;
-            e.selfDestructTarget = null;
-        }
-        this.lastNpcTimer = Math.max(0, this.lastNpcTimer - dt);
-        if (this.lastNpcTimer <= 0) {
-            if (!e.selfDestructTarget) {
-                const deadEnd = this.findNearestDeadEnd(e.cells[0]);
-                if (deadEnd) {
-                    e.selfDestructTarget = deadEnd;
-                    e.selfDestructPath = this.navFindPathUnlimited(e.cells[0], deadEnd);
-                }
-            }
-            if (e.selfDestructTarget && e.selfDestructPath && e.selfDestructPath.length > 0) {
-                this.stepAlongPath(e, e.selfDestructPath);
-                const head = e.cells[0];
-                const t = e.selfDestructTarget;
-                if (head.x === t.x && head.y === t.y) {
-                    // 到达死端：停在原地等玩家爆头，不自爆、不计分、不补位；
-                    // 若玩家不来，死端自爆机制（10秒）到期后本关结束。
-                    e.selfDestructArrived = true;
-                    e.selfDestructTarget = null;
-                    e.selfDestructPath = null;
-                    this.lastNpcTimer = 0;
-                    this.lastNpcTimeout = 0;
-                }
-            }
-        }
-    }
-    /** 无步数上限的 BFS 最短路，返回从 from 到 goal 的格数组（含终点）。 */
+        js = js.replace(aiDefAnchor, rageMethod + `    /** 无步数上限的 BFS 最短路，返回从 from 到 goal 的格数组（含终点）。 */
     navFindPathUnlimited(from, goal) {
         const key = (x, y) => x + ',' + y;
         const q = [[from.x, from.y]];

@@ -1045,9 +1045,9 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
     // ② 红龙奔定位点加成（beaconBoost）在 updateCreature 乘上
     assert(src.includes('c.beaconBoost ? TUNING.beaconRedBoost : 1'), 'updateCreature 应叠加 beaconRedBoost');
     assert(src.includes('e.beaconBoost = true'), '红龙（比玩家长）参与 beacon 即恒有加速');
-    // ③ 补位用 enemiesOnField、排除站桩、spawnedCount 不再卡上限
-    assert(src.includes('const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length'),
-        '补位条件应排除站桩等爆头的自尽龙');
+    // ③ 补位用 enemiesOnField、spawnedCount 不再卡上限；任何死亡都算，站桩龙照常算存活名额
+    assert(src.includes('const aliveCount = this.enemies.filter((e) => e.alive).length'),
+        '补位条件应只统计存活 NPC，不再排除站桩龙');
     assert(src.includes('if (aliveCount < TUNING.enemiesOnField && this.phase === \'playing\')'),
         '补位条件应使用 TUNING.enemiesOnField');
     assert(src.includes("if (this.phase !== 'playing') return;"), 'beginSpawnWarning 不应再检查 spawnedCount');
@@ -1071,8 +1071,6 @@ ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实
     // 静态：toBeacon 只让比玩家长的红龙参与（老泡儿规定），去死端途中者 selfDestructTarget 除外，不掉头。
     assert(src.includes('const toBeacon = this.beacon && e.cells.length > this.player.cells.length && !e.selfDestructTarget;'),
         'toBeacon 只让比玩家长的红龙参与，不掉头');
-    assert(src.includes('e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived'),
-        '最后一只超时自尽统计应排除已到死端的站桩龙');
     // 动态：红龙（比玩家长）在死端，定位点立在唯一出口（需 180° 掉头），验证 guardTurn 拦截不动
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(7), 7);
