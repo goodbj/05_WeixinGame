@@ -3257,6 +3257,9 @@ const TUNING = {
         ringStayWeight: 0.06,
         ringEscapeAfter: 0.6,
         ringReentryWeight: 0.02,
+        tailChaseInterval: 10,
+        tailChaseDuration: 20,
+        tailChaseChance: 0.5,
         maxLives: 3,
         respawnInvincible: 1.6,
         killLifeEvery: 3,
@@ -4802,7 +4805,6 @@ class Game {
             if (this.tailChaseTarget && !this.tailChaseTarget.alive) {
                 this.tailChaseTarget = null;
                 this.tailChaseRemain = 0;
-                this.tailChaseTimer = TUNING.tailChaseInterval;
             }
         }
         // 第 3 条：NPC 总数 10 条，死一条减 1，剩 0 时胜利。
@@ -4857,7 +4859,6 @@ class Game {
         if (this.tailChaseTarget === e) {
             this.tailChaseTarget = null;
             this.tailChaseRemain = 0;
-            this.tailChaseTimer = TUNING.tailChaseInterval;
         }
         if (e.warning > 0) return; // 预警中的不算击杀，补位仍由原预警流程管
         this.kills++;
@@ -5425,27 +5426,25 @@ class Game {
     }
     /** 敌方不定时开炮：每条敌蛇按随机间隔出一发，与玩家节奏错开。 */
     updateEnemyFire(dt) {
-        // 尾巴追踪：按 tailChaseInterval 每次检查，掷 tailChaseChance 概率触发追尾（不再只限满长）
-        this.tailChaseTimer = Math.max(0, (this.tailChaseTimer || 0) - dt);
-        const candidates = this.enemies.filter((e) => e.alive && e.warning <= 0 && (e.deadEndTime || 0) <= 0 && e.cells.length);
-        if (this.tailChaseTimer <= 0) {
-            this.tailChaseTimer = TUNING.tailChaseInterval;
-            // 有现存目标且存活就续用，死了/没了才重选；没有目标时才掷骰子触发
-            if (this.tailChaseTarget && this.tailChaseTarget.alive && candidates.indexOf(this.tailChaseTarget) >= 0) {
-                // 续用现有目标
-            } else if (candidates.length && this.rng.next() < TUNING.tailChaseChance) {
-                this.tailChaseTarget = this.rng.pick(candidates);
-                this.tailChaseRemain = TUNING.tailChaseDuration;
-                if (this.events && this.events.onTailChase) this.events.onTailChase(this.tailChaseTarget);
-            } else {
-                this.tailChaseTarget = null;
-                this.tailChaseRemain = 0;
-            }
-        }
+        // 尾巴追踪：每条 NPC 独立倒计时，到了掷 tailChaseChance 概率触发追尾（各自倒计时，不一哄而上；
+        // 红龙/节数比玩家多的 NPC 不参与追尾，只追玩家等长或更短的龙尾）。
+        this.tailChaseRemain = Math.max(0, (this.tailChaseRemain || 0) - dt);
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (!e.alive || e.warning > 0 || (e.deadEndTime || 0) > 0)
                 continue; // 预警中 / 困在死胡同即将自爆的 NPC 禁止开火
+            // per-NPC 独立追尾检查：首次随机偏移，避免所有 NPC 同一帧掷骰子
+            if (!e.tailChaseNext) e.tailChaseNext = TUNING.tailChaseInterval * (0.5 + this.rng.next());
+            e.tailChaseNext -= dt;
+            if (e.tailChaseNext <= 0) {
+                e.tailChaseNext = TUNING.tailChaseInterval;
+                // 只有等长或比玩家短的 NPC 才能被选中追尾（红龙不参与）
+                if (this.rng.next() < TUNING.tailChaseChance && e.cells.length <= this.player.cells.length) {
+                    this.tailChaseTarget = e;
+                    this.tailChaseRemain = TUNING.tailChaseDuration;
+                    if (this.events && this.events.onTailChase) this.events.onTailChase(e);
+                }
+            }
             this.enemyFireTimers[i] -= dt;
             e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
