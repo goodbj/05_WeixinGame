@@ -2847,6 +2847,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）\n' +
             '    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）\n' +
             '    rageWarnSeconds: 3,\n' +
+            '    rageSpeedMul: 1.8,       // 狂暴行走倍率（仅 1 节时超子弹；tuning.env 可调）\n' +
             '    // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。\n' +
             '    beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷\n' +
             '    beaconMax: 10,\n' +
@@ -3115,8 +3116,9 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const ucLf = ucAnchor.replace(/\r\n/g, '\n');
         if (!js.includes(ucAnchor) && !js.includes(ucLf)) die('狂暴机制：updateCreature 锚点未找到');
         const ucNew = `    updateCreature(c, dt) {
-        // 狂暴只提速行走（×5 快过子弹），子弹速度、转向规则、长度一律不变。
-        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1) * (c.beaconBoost ? TUNING.beaconRedBoost : 1));
+        // 狂暴只提速行走（倍率 tuning.env 可调，默认 1.8：仅 1 节时快过子弹，2 节及以上慢于子弹），
+        // 子弹速度、转向规则、长度一律不变。
+        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? TUNING.rageSpeedMul : 1) * (c.beaconBoost ? TUNING.beaconRedBoost : 1));
     }`;
         js = js.replace(ucAnchor, ucNew).replace(ucLf, ucNew.replace(/\r\n/g, '\n'));
 

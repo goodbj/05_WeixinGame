@@ -3208,6 +3208,7 @@ const TUNING = {
     enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
+    rageSpeedMul: 1.8,       // 狂暴行走倍率（仅 1 节时超子弹；tuning.env 可调）
     // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
     beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
@@ -3255,6 +3256,7 @@ const TUNING = {
         beaconRedBoost: 1,
         beaconAvoidDeadEnd: 1,
         rageWarnSeconds: 3,
+        rageSpeedMul: 1.8,
         ringInnerExitChance: 0.8,
         ringStayWeight: 0.06,
         ringEscapeAfter: 0.6,
@@ -4857,8 +4859,9 @@ class Game {
         }
     }
     updateCreature(c, dt) {
-        // 狂暴只提速行走（×5 快过子弹），子弹速度、转向规则、长度一律不变。
-        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1) * (c.beaconBoost ? TUNING.beaconRedBoost : 1));
+        // 狂暴只提速行走（倍率 tuning.env 可调，默认 1.8：仅 1 节时快过子弹，2 节及以上慢于子弹），
+        // 子弹速度、转向规则、长度一律不变。
+        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? TUNING.rageSpeedMul : 1) * (c.beaconBoost ? TUNING.beaconRedBoost : 1));
     }
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
