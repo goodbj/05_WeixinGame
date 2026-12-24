@@ -216,13 +216,13 @@
     }
     if (state.phase === 'menu') { startLevel(0); return; }
     if (state.phase === 'over') {
-      // 决斗失败：双按钮——回主页 / 看广告原地复活；胜利：点哪儿都进下一关
+      // 决斗失败：双按钮——回主页 / 原地复活续打；胜利：点哪儿都进下一关
       if (state.playerHP <= 0) {
         for (var c2 = 0; c2 < cands.length; c2++) {
           var m3 = cands[c2];
           if (!m3) continue;
           if (m3[0] >= 400 && m3[0] <= 624 && m3[1] >= 582 && m3[1] <= 654) { goToMenu(); return; }
-          if (m3[0] >= 656 && m3[0] <= 880 && m3[1] >= 582 && m3[1] <= 654) { showRewardAd(revive); return; }
+          if (m3[0] >= 656 && m3[0] <= 880 && m3[1] >= 582 && m3[1] <= 654) { revive(); return; /* 流量起来前用 revive() 裸复活；启用广告时改 showRewardAd(revive) */ }
         }
         return;
       }
@@ -327,7 +327,8 @@
     state.playerRecoil = 0; state.npcRecoil = 0;
     state.frozen = false; state.timeLeft = 0;
   }
-  // 原地复活：血条拉满接着本关打（NPC 血量/得分/击败数不动），重出题、时限重置
+  // 原地复活（失败免费复活，暂未接广告——老泡儿 2026-12-24 拍板：流量起来前先裸复活）：
+  // 血拉满 100 继续本关打（NPC 血量/得分/击败数不动），重出题、时限重置
   function revive() {
     if (state.phase !== 'over' || state.playerHP > 0) return;
     state.playerHP = 100;
@@ -338,9 +339,12 @@
     state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.playerRecoil = 0; state.npcRecoil = 0;
     nextQuestion();
   }
-  // ---- 激励视频广告（失败复活位）----
-  // 广告位 ID：流量主开通后，mp 后台「流量主→广告位管理→激励视频广告」新建广告位，把 ID 填这。
-  // 没填（或环境不支持/加载失败/无填充）一律兜底直接给复活——绝不把玩家卡死在广告上。
+  /* ---- 激励视频广告（失败复活位）—— 2026-12-24 老泡儿拍板：流量起来前整块注释停用，先走 revive() 裸复活 ----
+     启用三步（缺一不可）：
+     ① 解开本块注释 + 下方启动处 initVideoAd() 注释 + onTap 失败分支的 showRewardAd 注释（共三处）
+     ② AD_UNIT_ID 填正式激励视频广告位 ID（mp 后台「流量主→广告位管理→激励视频广告」新建后拿，形如 adunit-xxxx）
+     ③ verify.cjs 断言按需微调
+     兜底不变：没填 ID / 加载失败 / 无填充，一律直通给复活，绝不把玩家卡死在广告上。
   var AD_UNIT_ID = ''; // TODO: 填正式激励视频广告位 ID，形如 'adunit-xxxxxxxxxxxxxxxx'
   var videoAd = null, adOnReward = null;
   function initVideoAd() {
@@ -368,6 +372,7 @@
         .catch(function () { adOnReward = null; onReward(); });
     });
   }
+  ---- */
 
   // 绘制
   function drawBackground(t) {
@@ -864,7 +869,7 @@
         ctx.fillStyle = '#5e421f'; ctx.font = '20px sans-serif';
         if (state.playerHP <= 0) {
           ctx.fillText('你倒在了「' + LEVELS[state.level].name + '」的枪口下……', 640, 274);
-          ctx.fillText('看广告原地复活续战，不想看就回主页重来', 640, 306);
+                  ctx.fillText('原地复活续战，不想重来就回主页', 640, 306);
         } else if (state.level >= LEVELS.length - 1) {
           ctx.fillText('从清晨打到黎明决战，你已经成为真正的乘法格斗王！', 640, 290);
         } else {
@@ -879,7 +884,7 @@
         drawSheriffStar(640, 470, 64, '#8a5a1a', '#5e421f');
         ctx.globalAlpha = 1;
       }
-      // 按钮区：失败态双按钮（回主页 / 看广告复活），其余单呼吸按钮
+      // 按钮区：失败态双按钮（回主页 / 原地复活），其余单呼吸按钮
       var pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
       if (state.phase === 'over' && state.playerHP <= 0) {
         // 回主页（左，暗棕）
@@ -887,7 +892,7 @@
         roundRect(400, 582, 224, 72, 16); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#e8d7ae'; ctx.font = 'bold 28px sans-serif';
         ctx.fillText('回主页', 512, 628);
-        // 看广告复活（右，金色呼吸主按钮）
+        // 原地复活（右，金色呼吸主按钮）
         ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
         roundRect(640, 574, 256, 88, 22); ctx.fill();
         var bg3 = ctx.createLinearGradient(0, 582, 0, 654);
@@ -895,7 +900,7 @@
         ctx.fillStyle = bg3; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
         roundRect(656, 582, 224, 72, 16); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 28px sans-serif';
-        ctx.fillText('看广告复活', 768, 628);
+        ctx.fillText('原地复活', 768, 628);
       } else {
         ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
         roundRect(484, 574, 312, 88, 22); ctx.fill();
@@ -957,8 +962,8 @@
   }
   requestAnimationFrame(frame);
 
-  // 激励视频广告（失败复活位）：启动即预创建，复活点击时零等待
-  initVideoAd();
+  // 激励视频广告（失败复活位）：流量起来前整块注释停用，先走 revive() 裸复活（老泡儿 2026-12-24 拍板）
+  // initVideoAd(); // 启用广告时解开此注释，并解开上方广告块注释、onTap 失败分支的 showRewardAd 注释
 
   // 分享入口：右上角菜单带出分享图，零成本拉新（share_600x480.jpg 已在 promo_assets）
   // ★ menus 必须显式声明，缺了转发按钮就是灰的（微信官方口径）
@@ -985,5 +990,5 @@
   }
 
   // 调试句柄
-  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, showRewardAd: showRewardAd, canvas: canvas, SW: SW, SH: SH };
+  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, /* showRewardAd: showRewardAd, */ canvas: canvas, SW: SW, SH: SH };
 })();

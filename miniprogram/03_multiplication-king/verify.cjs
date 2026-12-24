@@ -104,9 +104,9 @@ try {
   failUntilOver();
   for (let i = 0; i < 10; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); } // 让结算界面真正渲染出帧
   const overPhase = st2.phase;
-  const failUI = TEXTS.some(x => /看广告复活/.test(x)) && TEXTS.some(x => /回主页/.test(x)) && TEXTS.some(x => /决斗失败/.test(x));
+  const failUI = TEXTS.some(x => /原地复活/.test(x)) && TEXTS.some(x => /回主页/.test(x)) && TEXTS.some(x => /决斗失败/.test(x));
   const hpBeforeRevive = st2.playerHP, npcBefore = st2.npcHP, scoreBefore = st2.score;
-  tapAt(768, 618); // 「看广告复活」按钮（AD_UNIT_ID 未填 → showRewardAd 兜底直接给复活）
+  tapAt(768, 618); // 「原地复活」按钮（当前裸复活，流量起来后改 showRewardAd）
   const revived = st2.phase === 'playing' && st2.playerHP === 100 && st2.npcHP === npcBefore &&
     st2.score === scoreBefore && !st2.playerDown && hpBeforeRevive === 0;
   failUntilOver();
