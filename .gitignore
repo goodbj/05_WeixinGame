@@ -46,3 +46,4 @@ credentials.json
 
 # 微信开发者工具私有配置（含本地 personal 设置，按项目可酌情保留 project.config.json）
 project.private.config.json
+/miniprogram/03_multiplication-king/03_乘法格斗王_物料
