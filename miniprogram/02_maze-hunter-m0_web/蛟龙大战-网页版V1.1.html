@@ -3973,7 +3973,7 @@ class Game {
         this.killStreak = 0;
         this.spawnCooldown = 0; // 杀敌后到下一次预警的间隔
         // 第 2 条：开场 3 个 NPC 同时从四角边框出现，各带 3 秒闪烁预警。
-        for (let i = 0; i < 3; i++) this.beginSpawnWarning();
+        for (let i = 0; i < Math.min(TUNING.enemiesOnField, this.enemiesRemaining); i++) this.beginSpawnWarning();
         // 开场第一颗 30~90 秒后随机出现，之后每颗 30~90 秒循环
     }
     /** 从模板 enemySpawns（4 个角组）补满候选池并洗牌。 */

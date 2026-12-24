@@ -2826,7 +2826,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    ringStayWeight: 0.12,    // 四周通路内继续贴边走的权重倍率，越小越不绕圈\n' +
             '    ringEscapeAfter: 1.2,    // 贴边滞留超过该秒数强制往内圈钻（老泡儿实测降频二次收紧）\n' +
             '    ringReentryWeight: 0.05, // 内圈往边道回流的权重倍率，越小越少回流（改 0.22 → 0.05）\n' +
-            '    enemiesOnField: 3,       // 场上常驻敌龙条数（补位逻辑，少了自动补；站桩等爆头的自尽龙不算）\n' +
+            '    enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）\n' +
             '    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）\n' +
             '    rageWarnSeconds: 3,\n' +
             '    // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。\n' +
