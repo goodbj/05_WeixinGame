@@ -552,16 +552,38 @@
       g.fillStyle = '#ffd76a'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
       g.globalAlpha = clamp(state.comboTime, 0, 1); g.fillText(state.comboText, 640, 188); g.globalAlpha = 1;
     }
-    // 答错后的正确答案：倒计时条下方，字更大、带衬底和描边，加强记忆
+    // 答错后的正确答案：屏幕正中大牌，暖橙金渐变 + 四角星徽 + 粗体字，童趣醒目
     if (state.msgTime > 0 && state.phase === 'reveal') {
-      var alpha = clamp(state.msgTime / 0.6, 0, 1);
+      var alpha = clamp(state.msgTime / 0.8, 0, 1);
       ctx.globalAlpha = alpha;
-      g.fillStyle = 'rgba(10,30,18,0.82)'; roundRect(400, 205, 480, 62, 14); g.fill();
-      g.strokeStyle = '#3d9c6a'; g.lineWidth = 2; g.stroke();
-      g.fillStyle = '#9dffc4'; g.font = 'bold 52px sans-serif'; g.textAlign = 'center';
-      g.lineWidth = 5; g.strokeStyle = 'rgba(8,30,16,0.9)';
-      if (typeof g.strokeText === 'function') { try { g.strokeText(state.msg, 640, 249); } catch (e) {} }
-      g.fillText(state.msg, 640, 249);
+      var mx = 640, my = 360, mw = 520, mh = 164;
+      // 背景暗角压层，让提示更突出
+      var vg2 = ctx.createRadialGradient(mx, my, 100, mx, my, 480);
+      vg2.addColorStop(0, 'rgba(0,0,0,.28)'); vg2.addColorStop(1, 'rgba(0,0,0,.72)');
+      ctx.fillStyle = vg2; ctx.fillRect(0, 0, SW, SH);
+      // 衬底：暖橙金渐变，圆角大框
+      var bg = ctx.createLinearGradient(mx - mw/2, my - mh/2, mx + mw/2, my + mh/2);
+      bg.addColorStop(0, '#ffb347'); bg.addColorStop(.5, '#ff9a3a'); bg.addColorStop(1, '#e8701a');
+      ctx.fillStyle = bg;
+      ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8;
+      roundRect(mx - mw/2, my - mh/2, mw, mh, 24); ctx.fill();
+      ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      // 双描边
+      ctx.strokeStyle = '#ffe9b0'; ctx.lineWidth = 4; roundRect(mx - mw/2 + 6, my - mh/2 + 6, mw - 12, mh - 12, 18); ctx.stroke();
+      ctx.strokeStyle = '#5e3a14'; ctx.lineWidth = 5; roundRect(mx - mw/2, my - mh/2, mw, mh, 24); ctx.stroke();
+      // 四角星徽
+      drawStar(mx - mw/2 + 24, my - mh/2 + 24, 14, '#ffd76a');
+      drawStar(mx + mw/2 - 24, my - mh/2 + 24, 14, '#ffd76a');
+      drawStar(mx - mw/2 + 24, my + mh/2 - 24, 14, '#ffd76a');
+      drawStar(mx + mw/2 - 24, my + mh/2 - 24, 14, '#ffd76a');
+      // 文字：三层渐变 + 厚描边
+      g.fillStyle = 'rgba(0,0,0,.35)'; g.font = 'bold 72px sans-serif'; g.textAlign = 'center';
+      g.fillText(state.msg, mx + 4, my + 4);
+      g.lineWidth = 8; g.strokeStyle = '#3a1f0a';
+      if (typeof g.strokeText === 'function') { try { g.strokeText(state.msg, mx, my); } catch (e) {} }
+      var tg3 = ctx.createLinearGradient(0, my - 36, 0, my + 36);
+      tg3.addColorStop(0, '#fff3c4'); tg3.addColorStop(.45, '#ffd76a'); tg3.addColorStop(1, '#e8a838');
+      g.fillStyle = tg3; g.fillText(state.msg, mx, my);
       ctx.globalAlpha = 1;
     }
     // 底部操作提示
