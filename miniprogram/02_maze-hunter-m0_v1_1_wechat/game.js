@@ -6180,8 +6180,9 @@ const CLASSIC_DRAGON_SKIN = {
             const my = -r * 0.86;
             if (flash > 0.05) {
                 // 老泡儿 2026-12-22 定稿：吐弹张 O 嘴整体再放大一倍（口腔/弹丸残影同步放大），常态小 ω 不变。
-                ctx.fillStyle = '#08131c';
-                ctx.beginPath(); ctx.ellipse(0, my, r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash), 0, 0, Math.PI * 2); ctx.fill();
+                // 2026-12-24：张嘴口腔改细线圆圈（原实心太粗），弹丸残影保留。
+                ctx.strokeStyle = '#08131c'; ctx.lineWidth = Math.max(1, r * 0.05);
+                ctx.beginPath(); ctx.ellipse(0, my, r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash), 0, 0, Math.PI * 2); ctx.stroke();
                 ctx.fillStyle = '#ff8fa8';
                 ctx.beginPath(); ctx.ellipse(0, my, r * 0.12 * flash, r * 0.14 * flash, 0, 0, Math.PI * 2); ctx.fill();
                 ctx.fillStyle = accent; ctx.globalAlpha = alpha * 0.9 * flash;
