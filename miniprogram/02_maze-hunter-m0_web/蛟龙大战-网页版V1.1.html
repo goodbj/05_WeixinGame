@@ -3940,6 +3940,7 @@ class Game {
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
+        this.enemiesRemaining = 10; // NPC 总数 10 条，死一条减 1，剩 0 时胜利
         this.lives = TUNING.maxLives; // 普通命初始 3 条（满血复活按 initialLength 节；头命独立存在 headLives）
         this.headLives = 0;  // 奖励头命：每 3 次爆头 +1 颗头，复活时只有头（跑得最快）
         this.headShots = 0;  // 子弹爆头次数（对撞不算），用于奖励头命
@@ -4222,9 +4223,8 @@ class Game {
                 this.tailChaseTimer = TUNING.tailChaseInterval;
             }
         }
-        // 第 3 条：杀满 10 个且场上无存活敌龙才赢（补位常驻 3 条时杀够 10 条场上仍有龙，需补清场）。
-        const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length;
-        if (this.phase === 'playing' && this.kills >= TUNING.killsToWin && aliveCount === 0) {
+        // 第 3 条：NPC 总数 10 条，死一条减 1，剩 0 时胜利。
+        if (this.phase === 'playing' && this.enemiesRemaining === 0) {
             this.phase = 'victory_delay';
             this.victoryDelayTimer = 5;
             (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
@@ -4276,6 +4276,7 @@ class Game {
         }
         if (e.warning > 0) return; // 预警中的不算击杀，补位仍由原预警流程管
         this.kills++;
+        this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
         this.score += cause === 'deadend' ? 5 : 10;
         this.spawnCooldown = 0.6;
         if (this.events && this.events.onKill) this.events.onKill(e, this.player);
@@ -4651,6 +4652,7 @@ class Game {
             this.syncTrail(c);
             if (c.kind !== 'player') {
                 this.kills++;
+                this.enemiesRemaining--; // 爆头也减 NPC 总数
                 this.headShots++; // 子弹爆头次数（对撞不算），每 3 次奖励 1 颗头命
                 this.score += TUNING.headShotScore; // 爆头高分
                 this.addFloatText(headCell.x, headCell.y, '+' + TUNING.headShotScore, '#ffe27a');
@@ -4742,6 +4744,7 @@ class Game {
                 e.cells = [];
                 this.syncTrail(e);
                 this.kills++;
+                this.enemiesRemaining--; // 头头对撞玩家赢，NPC 总数减 1
                 const ramScore = Math.max(1, 3 + ramDiff * 2);
                 this.score += ramScore;
                 this.addFloatText(playerHead.x, playerHead.y, '+' + ramScore, '#9bc6d8');
