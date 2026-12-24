@@ -592,6 +592,110 @@
     ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
     ctx.fillStyle = stroke; ctx.fill(); ctx.restore();
   }
+  // 悬赏通缉令：泛黄牛皮纸（毛边+折痕+斑渍+双描边+图钉）
+  function drawPosterPaper(x, y, w, h) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+    var pg = ctx.createLinearGradient(x, y, x + w, y + h);
+    pg.addColorStop(0, '#e9d7a6'); pg.addColorStop(.45, '#dfc98f'); pg.addColorStop(1, '#d2b878');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y);
+    ctx.lineTo(x + w * .3, y - 2); ctx.lineTo(x + w * .6, y + 2); ctx.lineTo(x + w - 6, y);
+    ctx.lineTo(x + w, y + h * .25); ctx.lineTo(x + w - 2, y + h * .7); ctx.lineTo(x + w, y + h - 6);
+    ctx.lineTo(x + w * .6, y + h + 2); ctx.lineTo(x + w * .3, y + h - 2); ctx.lineTo(x + 6, y + h);
+    ctx.lineTo(x, y + h * .7); ctx.lineTo(x + 2, y + h * .3); ctx.lineTo(x, y + 6);
+    ctx.closePath(); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    // 折痕
+    ctx.strokeStyle = 'rgba(120,90,40,.22)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + w / 2, y + 4); ctx.lineTo(x + w / 2, y + h - 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 4, y + h * .48); ctx.lineTo(x + w - 4, y + h * .52); ctx.stroke();
+    // 陈旧斑渍（确定性位置）
+    var stains = [[.12, .2, 26], [.85, .15, 18], [.2, .75, 22], [.78, .82, 30], [.5, .93, 16], [.08, .5, 14]];
+    for (var i = 0; i < stains.length; i++) {
+      ctx.fillStyle = 'rgba(120,84,36,' + (0.10 + (i % 3) * 0.04) + ')';
+      ctx.beginPath();
+      ctx.ellipse(x + w * stains[i][0], y + h * stains[i][1], stains[i][2], stains[i][2] * 0.7, i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 双描边
+    ctx.strokeStyle = '#5e421f'; ctx.lineWidth = 5;
+    ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+    ctx.strokeStyle = 'rgba(94,66,31,.55)'; ctx.lineWidth = 2;
+    ctx.strokeRect(x + 16, y + 16, w - 32, h - 32);
+    // 顶部图钉
+    ctx.fillStyle = 'rgba(0,0,0,.28)';
+    ctx.beginPath(); ctx.ellipse(x + w / 2 + 2, y + 26, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+    var ng = ctx.createRadialGradient(x + w / 2 - 3, y + 16, 2, x + w / 2, y + 20, 12);
+    ng.addColorStop(0, '#f4e68a'); ng.addColorStop(.5, '#d4a017'); ng.addColorStop(1, '#8a6a10');
+    ctx.fillStyle = ng;
+    ctx.beginPath(); ctx.arc(x + w / 2, y + 20, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,40,8,.8)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.beginPath(); ctx.arc(x + w / 2 - 3.5, y + 16, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // 半身警长特写：像素风、右手持枪顶住帽檐，裁切在画像框内（frameTop/frameH 逻辑像素，p = 像素粒度）
+  function drawSheriffBust(cx, frameTop, frameH, p) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(cx - 220, frameTop, 440, frameH); ctx.clip();
+    var baseY = frameTop + 6 + 148 * p; // 帽顶 unit -148，距框顶 6px
+    ctx.translate(cx, baseY);
+    var pal = PLAYER_PALETTES[0];
+    var R = function (px, py, w, h, c) { ctx.fillStyle = c; ctx.fillRect(px * p, py * p, w * p, h * p); };
+    var A = pal.A, B = pal.B, S = pal.S, E = pal.E, RN = pal.R, V = pal.V, W = pal.W, K = pal.K, Y = pal.Y;
+    // —— 躯干：衬衫 + 马甲 + 细节 ——
+    R(-26, -82, 52, 38, V);
+    R(-26, -82, 15, 36, W); R(11, -82, 15, 36, W);
+    R(-3, -78, 6, 28, 'rgba(0,0,0,.15)');
+    R(-2, -72, 4, 4, Y); R(-2, -62, 4, 4, Y); R(-2, -52, 4, 4, Y);
+    // 肩部过渡（右臂根）
+    R(22, -86, 14, 8, V);
+    // 六芒星警徽（马甲左胸，人物身上也带六芒星元素）
+    drawSheriffStar(-15 * p, -70 * p, 5 * p, '#ffd76a', '#8a5a1a');
+    // 领巾 + 结扣
+    R(-15, -94, 30, 11, RN);
+    R(-4, -84, 8, 6, B);
+    // 脖子
+    R(-6, -98, 12, 6, S);
+    // —— 头（正面特写）——
+    R(-15, -126, 30, 30, S);
+    R(-15, -126, 30, 6, 'rgba(40,20,8,.45)');
+    R(-19, -118, 4, 8, S); R(15, -118, 4, 8, S);
+    R(-10, -119, 7, 3, B); R(3, -119, 7, 3, B);
+    R(-9, -114, 5, 5, '#fff'); R(4, -114, 5, 5, '#fff');
+    R(-7, -113, 3, 4, E); R(6, -113, 3, 4, E);
+    R(-1, -108, 4, 6, '#d6a070');
+    R(-1, -103, 4, 2, 'rgba(60,30,10,.5)');
+    R(-6, -99, 12, 2, '#8a4a3a');
+    R(9, -126, 6, 24, 'rgba(90,50,20,.22)');
+    R(-15, -100, 4, 4, 'rgba(50,30,20,.3)'); R(11, -100, 4, 4, 'rgba(50,30,20,.3)');
+    // —— 帽子：帽冠 + 帽带 + 大帽檐 ——
+    R(-17, -150, 34, 22, A);
+    R(-12, -150, 24, 3, 'rgba(255,230,180,.18)');
+    R(-17, -134, 34, 6, B);
+    R(-14, -133, 6, 4, Y);
+    R(-30, -128, 60, 8, A);
+    R(-30, -128, 60, 2, 'rgba(255,230,180,.25)');
+    R(-30, -121, 60, 2, 'rgba(0,0,0,.3)');
+    // —— 左臂下垂扶枪套 ——
+    R(-36, -82, 12, 28, V);
+    R(-37, -56, 12, 14, S);
+    R(-38, -48, 13, 10, S);
+    R(-39, -56, 14, 20, '#4a2c14');
+    R(-36, -58, 7, 9, '#2a2a30');
+    // —— 右臂抬起，转轮枪顶住帽檐（画在帽子之后，枪压在檐前）——
+    R(24, -112, 12, 30, V);
+    R(16, -124, 12, 18, S);
+    R(22, -146, 7, 16, '#2a2a30');
+    R(19, -130, 11, 8, '#3c3c46');
+    R(22, -122, 7, 10, '#4a2c14');
+    R(23, -148, 5, 3, '#55555f');
+    R(16, -128, 15, 12, S);
+    R(17, -127, 5, 3, 'rgba(90,50,20,.35)');
+    ctx.restore();
+  }
   function render(t, dt) {
     ctx.save();
     // 清整屏（屏幕物理像素），再套逻辑坐标缩放
@@ -635,7 +739,7 @@
       ctx.fillStyle = q.color; ctx.fillRect(-q.size / 2, -q.size / 2, q.size, q.size); ctx.restore();
     }
     drawHUD();
-    // 覆盖层（2026-12-24 美化：暗角渐变+牛仔对峙+警长星徽+金渐变标题+呼吸按钮）
+    // 覆盖层（2026-12-24 悬赏通缉令版：牛皮纸+WANTED+半身警长枪顶帽檐特写，六芒星保留）
     if (state.phase === 'menu' || state.phase === 'over') {
       var vg = ctx.createRadialGradient(640, 360, 160, 640, 360, 780);
       vg.addColorStop(0, 'rgba(8,4,7,.52)'); vg.addColorStop(1, 'rgba(8,4,7,.92)');
@@ -648,67 +752,78 @@
         ctx.fillStyle = '#ffe9b0'; ctx.fillRect(dx, dy, 2.5, 2.5);
       }
       ctx.globalAlpha = 1;
-      // 牛仔对峙：压在蒙层上，左右护住木牌
-      var lv0 = state.level;
-      drawCowboy(150, 686, false, PLAYER_PALETTES[lv0], state.playerShoot, state.playerDown, state.playerRecoil);
-      drawCowboy(1130, 686, true, NPC_PALETTES[lv0], state.npcShoot, state.npcDown, state.npcRecoil);
-      // 木牌：双描边 + 四角星
-      ctx.fillStyle = 'rgba(64,38,20,.97)'; ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 4;
-      roundRect(270, 132, 740, 446, 24); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,242,192,.32)'; ctx.lineWidth = 2;
-      roundRect(282, 144, 716, 422, 18); ctx.stroke();
-      drawStar(302, 162, 13, '#ffd76a'); drawStar(978, 162, 13, '#ffd76a');
-      drawStar(302, 548, 13, '#ffd76a'); drawStar(978, 548, 13, '#ffd76a');
+      // 通缉令牛皮纸
+      var PX = 340, PY = 36, PW = 600, PH = 648;
+      drawPosterPaper(PX, PY, PW, PH);
+      drawStar(PX + 24, PY + 24, 11, '#c9a227'); drawStar(PX + PW - 24, PY + 24, 11, '#c9a227');
+      drawStar(PX + 24, PY + PH - 24, 11, '#c9a227'); drawStar(PX + PW - 24, PY + PH - 24, 11, '#c9a227');
       ctx.textAlign = 'center';
       if (state.phase === 'menu') {
-        // 警长星徽 + 三层金渐变标题
-        drawSheriffStar(640, 180, 26, '#ffe9a0', '#8a5a1a');
-        ctx.font = 'bold 58px sans-serif';
-        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText('乘法格斗王', 643, 271);
-        ctx.lineWidth = 7; ctx.strokeStyle = '#3a1f0a'; ctx.strokeText('乘法格斗王', 640, 268);
-        var tg = ctx.createLinearGradient(0, 212, 0, 272);
+        // WANTED 大字（衬线体 + 做旧裂纹）
+        ctx.font = 'bold 64px serif';
+        ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillText('WANTED', 643, 121);
+        ctx.fillStyle = '#33200f'; ctx.fillText('WANTED', 640, 118);
+        ctx.fillStyle = 'rgba(223,201,143,.85)';
+        ctx.fillRect(495, 90, 290, 3); ctx.fillRect(520, 108, 240, 2);
+        ctx.fillStyle = '#6a4a28'; ctx.font = 'bold 21px sans-serif';
+        ctx.fillText('悬 赏 通 缉 令', 640, 152);
+        // 六芒星徽（保留元素，纸面两角）
+        drawSheriffStar(386, 88, 15, '#ffe9a0', '#8a5a1a');
+        drawSheriffStar(894, 88, 15, '#ffe9a0', '#8a5a1a');
+        // 画像框 + 半身警长特写（枪顶帽檐）
+        ctx.fillStyle = 'rgba(70,48,20,.4)'; ctx.strokeStyle = '#4a3016'; ctx.lineWidth = 4;
+        roundRect(440, 170, 400, 280, 6); ctx.fill(); ctx.stroke();
+        drawSheriffBust(640, 170, 280, 3);
+        ctx.strokeStyle = 'rgba(255,240,200,.4)'; ctx.lineWidth = 2;
+        roundRect(446, 176, 388, 268, 4); ctx.stroke();
+        ctx.fillStyle = '#5e421f'; ctx.font = '17px sans-serif';
+        ctx.fillText('七关递进 · 从清晨打到黎明决战', 640, 474);
+        // 标题：三层金渐变
+        ctx.font = 'bold 46px sans-serif';
+        ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText('乘法格斗王', 643, 527);
+        ctx.lineWidth = 6; ctx.strokeStyle = '#3a1f0a'; ctx.strokeText('乘法格斗王', 640, 524);
+        var tg = ctx.createLinearGradient(0, 482, 0, 524);
         tg.addColorStop(0, '#fff3c4'); tg.addColorStop(.45, '#ffd76a'); tg.addColorStop(1, '#e8a838');
-        ctx.fillStyle = tg; ctx.fillText('乘法格斗王', 640, 268);
-        ctx.fillStyle = '#e8c9a0'; ctx.font = '20px sans-serif';
-        ctx.fillText('西部枪战 · 九九乘法大决斗', 640, 310);
-        ctx.fillText('七关递进，从清晨打到黎明决战', 640, 340);
-        // 分隔线夹星
-        ctx.strokeStyle = 'rgba(217,164,65,.6)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(368, 364); ctx.lineTo(604, 364);
-        ctx.moveTo(676, 364); ctx.lineTo(912, 364); ctx.stroke();
-        drawStar(640, 364, 9, '#d9a441');
+        ctx.fillStyle = tg; ctx.fillText('乘法格斗王', 640, 524);
+        ctx.fillStyle = '#5e421f'; ctx.font = '19px sans-serif';
+        ctx.fillText('西部枪战 · 九九乘法大决斗', 640, 556);
       } else {
+        drawSheriffStar(640, 124, 34, '#ffe9a0', '#8a5a1a');
         var title = state.playerHP <= 0 ? '决斗失败' : (state.level >= LEVELS.length - 1 ? '全部通关' : '决斗胜利');
-        ctx.font = 'bold 54px sans-serif';
-        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText(title, 643, 251);
-        ctx.lineWidth = 7; ctx.strokeStyle = '#3a1f0a'; ctx.strokeText(title, 640, 248);
-        var tg2 = ctx.createLinearGradient(0, 196, 0, 252);
+        ctx.font = 'bold 50px sans-serif';
+        ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(title, 643, 217);
+        ctx.lineWidth = 6; ctx.strokeStyle = '#3a1f0a'; ctx.strokeText(title, 640, 214);
+        var tg2 = ctx.createLinearGradient(0, 172, 0, 214);
         tg2.addColorStop(0, '#fff3c4'); tg2.addColorStop(.45, '#ffd76a'); tg2.addColorStop(1, '#e8a838');
-        ctx.fillStyle = tg2; ctx.fillText(title, 640, 248);
-        ctx.fillStyle = '#e8c9a0'; ctx.font = '20px sans-serif';
+        ctx.fillStyle = tg2; ctx.fillText(title, 640, 214);
+        ctx.fillStyle = '#5e421f'; ctx.font = '20px sans-serif';
         if (state.playerHP <= 0) {
-          ctx.fillText('你倒在了「' + LEVELS[state.level].name + '」的枪口下……', 640, 300);
-          ctx.fillText('再来一次，把乘法表练得更熟！', 640, 330);
+          ctx.fillText('你倒在了「' + LEVELS[state.level].name + '」的枪口下……', 640, 274);
+          ctx.fillText('再来一次，把乘法表练得更熟！', 640, 306);
         } else if (state.level >= LEVELS.length - 1) {
-          ctx.fillText('从清晨打到黎明决战，你已经成为真正的乘法格斗王！', 640, 315);
+          ctx.fillText('从清晨打到黎明决战，你已经成为真正的乘法格斗王！', 640, 290);
         } else {
           var nx = LEVELS[state.level + 1];
-          ctx.fillText('下一关：' + nx.name, 640, 300);
-          ctx.fillText('乘数 ' + nx.range[0] + '~' + nx.range[1] + ' · ' + nx.blocks + ' 个方块 · ' + nx.time.toFixed(1) + ' 秒', 640, 330);
+          ctx.fillText('下一关：' + nx.name, 640, 274);
+          ctx.fillText('乘数 ' + nx.range[0] + '~' + nx.range[1] + ' · ' + nx.blocks + ' 个方块 · ' + nx.time.toFixed(1) + ' 秒', 640, 306);
         }
-        ctx.fillStyle = '#ffdf9e'; ctx.font = 'bold 20px sans-serif';
-        ctx.fillText('得分 ' + state.score + '　·　击败 ' + state.kills + ' 名赏金猎人', 640, 372);
+        ctx.fillStyle = '#7a5a2e'; ctx.font = 'bold 22px sans-serif';
+        ctx.fillText('得分 ' + state.score + '　·　击败 ' + state.kills + ' 名赏金猎人', 640, 354);
+        // 底部大星水印
+        ctx.globalAlpha = 0.15;
+        drawSheriffStar(640, 470, 64, '#8a5a1a', '#5e421f');
+        ctx.globalAlpha = 1;
       }
       // 呼吸光晕按钮
       var pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
       ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
-      roundRect(484, 406, 312, 92, 22); ctx.fill();
-      var bg2 = ctx.createLinearGradient(0, 414, 0, 490);
+      roundRect(484, 574, 312, 88, 22); ctx.fill();
+      var bg2 = ctx.createLinearGradient(0, 582, 0, 654);
       bg2.addColorStop(0, '#8a5a28'); bg2.addColorStop(1, '#5e3a14');
       ctx.fillStyle = bg2; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
-      roundRect(500, 414, 280, 76, 16); ctx.fill(); ctx.stroke();
+      roundRect(500, 582, 280, 72, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 30px sans-serif';
-      ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 464);
+      ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 628);
       ctx.textAlign = 'left';
     }
     if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
