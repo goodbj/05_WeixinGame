@@ -2799,10 +2799,11 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget 除外，不掉头）。
-        const toBeacon = this.beacon && !e.selfDestructTarget;
+        // 第3条：定位点存在时，只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
+        // 等长/更短的龙不参与；去死端途中者 selfDestructTarget 除外，不掉头。
+        const toBeacon = this.beacon && e.cells.length > this.player.cells.length && !e.selfDestructTarget;
         if (toBeacon) {
-            e.beaconBoost = e.cells.length > this.player.cells.length; // 红龙（节数比玩家多）优先奔 beacon，速度更快
+            e.beaconBoost = true; // 参与即红龙（比玩家长），恒有速度加成
             const step = this.navStepTowards(head, this.beacon);
             // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
             const t = step && this.guardTurn(e, step);
@@ -3083,7 +3084,8 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         return best;
     }
     /** 第3条：定位点机制。滚动判定（每 beaconRollInterval 秒掷 0~beaconMax，掷0则在玩家头格立 beacon）；
-     *  beacon 存在时，场上所有 NPC（去死端途中者除外）强制奔 beacon；任意 NPC 到达 beacon 格则 beacon 清除，NPC 恢复自由 AI。
+     *  只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），红龙到达 beacon 格则 beacon 清除，
+     *  NPC 恢复自由 AI。等长/更短的龙不参与，踩过 beacon 也不清除。
      */
     updateBeacon(dt) {
         this.beaconRollTimer = Math.max(0, (this.beaconRollTimer || 0) - dt);
@@ -3103,9 +3105,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             }
         }
         if (this.beacon) {
-            // 检查任意 NPC 是否到达 beacon 格
+            // 只有红龙（比玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
             for (const e of this.enemies) {
-                if (e.alive && e.cells.length && e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
+                if (e.alive && e.cells.length > this.player.cells.length &&
+                    e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
                     this.beacon = null;
                     break;
                 }
