@@ -132,7 +132,7 @@ ok('规则：星果按玩家节数动态调频——满节慢出、节数越少�
         assert(f(len) < f(len + 1), '节数越少出果间隔倍率应越小（越勤）：' + len + ' vs ' + (len + 1));
     }
     assert(f(t.TUNING.maxLength) > f(t.TUNING.maxLength - 1), '满节应比未满明显更慢出');
-    assert(/fruitLengthScale\(this\.player\.cells\.length\)/.test(src), '循环出果必须按实时玩家节数调频');
+    assert(/fruitLengthScale\(this\.getLocalPlayer\(\)\.cells\.length\)/.test(src), '循环出果必须按实时玩家节数调频');
     assert(/fruitIntervalMin: 30,/.test(src) && /fruitIntervalMax: 90,/.test(src), '星果基础 30~90s 保持原值');
 });
 
@@ -508,11 +508,11 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(src.indexOf('this.respawnTimer=2.0;') >= 0, '重生倒计时应为 2 秒');
     assert(src.indexOf('__respawnDir(this.maze,spot)') >= 0, '重生方向应随机选可行方向');
     // 倒计时期间玩家不推进：advance 玩家前有 alive && 非预告期 gate
-    assert(src.indexOf('if(this.player.alive && !(this.respawnTimer>0))') >= 0, '预告期玩家应冻结不 advance');
+    assert(src.indexOf('if(this.getLocalPlayer().alive && !(this.respawnTimer>0))') >= 0, '预告期玩家应冻结不 advance');
     // 绘制：出生点闪龙头（复用 drawHeadShape）
     const drawPart = src.slice(src.indexOf('if(game.respawnTimer>0 && game.respawnSpot)'));
     assert(drawPart.indexOf('drawHeadShape(ctx, CELL*0.42') >= 0, '重生预告应画闪龙头');
-    assert(src.indexOf('if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞') >= 0, '预告期碰撞应直接跳过');
+    assert(src.indexOf('if (!this.getLocalPlayer().alive) return; // 重生预告期玩家不在场，不参与碰撞') >= 0, '预告期碰撞应直接跳过');
     // 动态：造 game，手动 scheduleRespawn，验证倒计时后复活 + 免疫
     const t = sandbox.__mazeTest;
     const tpl = t.generateMaze(7919);
@@ -759,7 +759,7 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(src.indexOf('r * (0.10 + 0.10 * flash)') < 0, '不应残留旧的小嘴尺寸');
     assert(src.indexOf('moveTo(-r * 0.15, my)') >= 0, '常态小 ω 嘴不变');
     // ⑦ 出果实测无效修复：吃果前记录节数 playerLenBefore，用它判断，不用吃果后已 push 的节数。
-    assert(src.indexOf('const playerLenBefore = this.player.cells.length;') >= 0, '应记录吃果前节数');
+    assert(src.indexOf('const playerLenBefore = this.getLocalPlayer().cells.length;') >= 0, '应记录吃果前节数');
     assert(src.indexOf('if (playerLenBefore <= 1) {') >= 0, '1节立刻刷应按吃果前节数判断');
     assert(src.indexOf('fruitLengthScale(playerLenBefore)') >= 0, '>=2节按表重算应用吃果前节数');
     // 动态：玩家 1 节时吃果 → 立刻刷下一颗（fruitTimer=0 且场上补 1 颗）。
@@ -781,7 +781,7 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(game.fruitTimer > 0, '2节吃果后应按表重算，不立刻刷');
     // 老泡儿定稿：刷果按剩余节数的设定，应在「玩家尾部被击中后」判定（事件驱动），不是每帧比对节数。
     assert(src.indexOf('_lastFruitLen') < 0, '不应再用 _lastFruitLen 每帧比对节数（老泡儿要求改事件驱动）');
-    assert(src.indexOf("if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); }") >= 0,
+    assert(src.indexOf("if (c.kind === 'player') if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); }") >= 0,
         'shrink() 里玩家尾巴被击中：剩1头当场刷果（场上无果才刷），>=2节按新节数重算');
     // 动态：玩家 8 节、fruitTimer 是长倒计时 999，shrink 掉一节 → 立刻按新节数重算（取更短值）。
     game.debugSetLength(game.player, 8);
@@ -1112,7 +1112,7 @@ ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实
     e.dir = { x: -exitDir.x, y: -exitDir.y };   // 面向墙壁，出口在身后
     e.desiredDir = { x: -exitDir.x, y: -exitDir.y };
     const h0 = { x: e.cells[0].x, y: e.cells[0].y };
-    g.beacon = { x: h0.x + exitDir.x, y: h0.y + exitDir.y }; // 出口处，需 180° 掉头
+    g.setBeacon({ x: h0.x + exitDir.x, y: h0.y + exitDir.y, ownerId: 'local' }); // 出口处，需 180° 掉头
     for (let i = 0; i < 30; i++) g.updateAi(e, 0, 1 / 30);
     assert(e.cells[0].x === h0.x && e.cells[0].y === h0.y,
         '红龙在死端被定位点钩走后不应移动一格（180° 掉头无效）');
@@ -1148,7 +1148,7 @@ ok('多目标搜索层（网络版预留）：范围内搜最近玩家/最近定
 ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常立', () => {
     const t = sandbox.__mazeTest;
     assert(src.includes('if (TUNING.beaconAvoidDeadEnd)'), '应有死端屏蔽开关 beaconAvoidDeadEnd');
-    assert(src.includes('this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y }'),
+    assert(src.includes('this.setBeacon({ x: ph.x, y: ph.y, ownerId: near.id || \'local\' });'),
         '玩家在死端（可走方向≤1）时本轮应跳过立定位点');
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(7), 7);
@@ -1161,7 +1161,7 @@ ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常
     g.player.cells[0] = { x: deadEnd.x, y: deadEnd.y };
     g.beaconRollTimer = 0;
     g.updateBeacon(0.1);
-    assert(g.beacon === null, '玩家在死端时定位点不应产生');
+    assert(g.getBeacons().length === 0, '玩家在死端时定位点不应产生');
     // 玩家挪到非死端开阔格：正常立在玩家脚下
     let open = null;
     for (let y = 0; y < g.maze.rows && !open; y++) {
@@ -1176,7 +1176,7 @@ ok('beacon 死端屏蔽：玩家窝在死端时不立定位点，开阔格正常
     g.player.cells[0] = { x: open.x, y: open.y };
     g.beaconRollTimer = 0;
     g.updateBeacon(0.1);
-    assert(g.beacon && g.beacon.x === open.x && g.beacon.y === open.y,
+    assert(g.beacons.length === 1 && g.beacons[0].x === open.x && g.beacons[0].y === open.y,
         '玩家在开阔格时定位点应立在玩家脚下');
     g.rng.next = next0;
 });
@@ -1340,7 +1340,7 @@ ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计�
         const e = g.enemies[0];
         e.warning = 0; e.firstStepPending = false;
         e.chaseTimer = 0;
-        g.beacon = null;
+        g.beacons = [];
         // 找一个边格，且其可行方向里有内格出口（一律问 Maze 的 edge 属性）
         const cols = g.maze.cols, rows = g.maze.rows;
         const onRing = (x, y) => g.maze.isEdge(x, y);
@@ -1676,6 +1676,49 @@ ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐�
         }
     }
     assert(checked >= 80, '应覆盖至少 80 次 NPC 出生，实为 ' + checked);
+});
+
+ok('网络版架构：players/beacons 集合 + 实体级追尾 + 多目标自适应 + 隐藏开关', () => {
+    const t = sandbox.__mazeTest;
+    assert(t.NET_ENABLED === false, '发布版联机特性开关必须恒关');
+    assert(src.indexOf('this.players = new Map();') >= 0 && src.indexOf('this.beacons = [];') >= 0,
+        '玩家与定位点必须走集合，不写死单点');
+    assert(src.indexOf('getLocalPlayer()') >= 0 && src.indexOf('this.getPlayers()') >= 0,
+        '本机玩家与多玩家集合应有统一入口');
+    assert(src.indexOf('tailChaseTarget') < 0 && src.indexOf('e.tailChaseRemain') >= 0,
+        '追尾状态应挂 NPC 实体而非全局单目标');
+    assert(src.indexOf('this.setBeacon(') >= 0 && src.indexOf('this.removeBeacon(') >= 0,
+        '定位点应走集合增删操作');
+    assert(src.indexOf('step(fixedDt)') >= 0, '应有固定步长权威推进入口');
+    assert(src.indexOf('class LocalNetClient') >= 0 && src.indexOf('sendIntent(intent)') >= 0,
+        '本地联调适配器应只发输入意图');
+    // 动态：两台玩家同场，NPC 追尾/定位点/颜色按多玩家自适应，不错位
+    t.applyLevel(1, 1);
+    const g = t.createGame(t.generateMaze(12345), 12345);
+    const p2 = g.makeCreature('player', { x: g.player.cells[0].x, y: g.player.cells[0].y }, { x: 1, y: 0 }, 4);
+    p2.id = 'p2';
+    g.players.set('p2', p2);
+    assert(g.getPlayers().length === 2, 'getPlayers 应返回全部存活玩家');
+    const e = g.enemies[0];
+    e.warning = 0;
+    e.tailChaseRemain = 5;
+    e.tailChasePlayer = p2;
+    g.setBeacon({ x: 3, y: 3, ownerId: 'p2' });
+    g.setBeacon({ x: 5, y: 5, ownerId: 'local' });
+    assert(g.getBeacons().length === 2, 'beacons 应支持多玩家各自定位点');
+    g.removeBeaconByOwner('p2');
+    assert(g.getBeacons().length === 1 && g.getBeacons()[0].ownerId === 'local',
+        '按 owner 撤定位点不应误删他人定位点');
+    g.updateAi(e, 0, 0.05);
+    assert((e.tailChaseRemain || 0) > 0, '实体级追尾状态应独立生效');
+    // 动态：一个 NPC 死亡不影响另一个 NPC 的 AI 状态（消灭下标错位隐患）
+    const e2 = g.enemies[1];
+    e2.warning = 0;
+    e2.aiState = '追踪中'; e2.chaseTimer = 3;
+    e.alive = false;
+    g.update(0.05);
+    assert(e2.aiState === '追踪中' && e2.chaseTimer > 0,
+        'NPC 死亡后其余 NPC 的 AI 状态不应错位');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

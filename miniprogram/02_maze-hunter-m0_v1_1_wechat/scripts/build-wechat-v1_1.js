@@ -849,11 +849,11 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
 // 4g. 开局玩家随机方向：出生方向原本写死 {x:1,y:0}，若那边是墙玩家就原地不动。
 //     改为从出生格的可行方向里随机挑一个，开局就能往前走（此调用点 maze/rng 均已初始化）。
 {
-    const spawnDirAnchor = /(        this\.player = this\.makeCreature\('player', spawns\.player, )\{ x: 1, y: 0 \}(, TUNING\.initialLength\);)/;
+    const spawnDirAnchor = /(        const localPlayer = this\.makeCreature\('player', spawns\.player, )\{ x: 1, y: 0 \}(, TUNING\.initialLength\);)/;
     const spawnDirInject = (m0, a, b) => a + `(() => {
-            const opts = DIRECTIONS.filter((d) => this.maze.canStep(spawns.player.x, spawns.player.y, d.x, d.y));
-            return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
-        })()` + b;
+        const opts = DIRECTIONS.filter((d) => this.maze.canStep(spawns.player.x, spawns.player.y, d.x, d.y));
+        return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
+    })()` + b;
     if (!spawnDirAnchor.test(js)) die('开局玩家随机方向锚点未找到');
     js = js.replace(spawnDirAnchor, spawnDirInject);
 }
@@ -901,7 +901,7 @@ function __respawnDir(maze,spot){
     if (!schedAnchor.test(js)) die('重生缓冲：respawnPlayer 注释锚点未找到');
     js = js.replace(schedAnchor, `    /** 玩家阵亡但有命：先留 2 秒重生预告（出生点闪龙头），到期再真复活。 */
     scheduleRespawn(length){
-        const p=this.player;
+        const p=this.getLocalPlayer();
         p.alive=false;
         this.respawnTimer=2.0;
         this.respawnLen=Math.max(1,length||TUNING.initialLength);
@@ -919,7 +919,7 @@ function __respawnDir(maze,spot){
     // 免疫 2 秒（原来已有 p.invincible=2.0，保留）
 
     // (d) update：倒计时推进，期间玩家冻结；到期真复活
-    const updAnchor = /(        this\.elapsed \+= dt;\r?\n        this\.player\.invincible = Math\.max\(0, this\.player\.invincible - dt\);)/;
+    const updAnchor = /(        this\.elapsed \+= dt;\r?\n        this\.getLocalPlayer\(\)\.invincible = Math\.max\(0, this\.getLocalPlayer\(\)\.invincible - dt\);)/;
     if (!updAnchor.test(js)) die('重生缓冲：update 锚点未找到');
     js = js.replace(updAnchor, (m0, a) => a + `
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
@@ -932,9 +932,9 @@ function __respawnDir(maze,spot){
             }
         }`);
     // advance 玩家：仅 alive 且不在预告期才推进
-    const advAnchor = /(        this\.advance\(this\.player, dt, speedForLength\(this\.player\.cells\.length\) \* TUNING\.playerSpeedBonus\);)/;
+    const advAnchor = /(        this\.advance\(this\.getLocalPlayer\(\), dt, speedForLength\(this\.getLocalPlayer\(\)\.cells\.length\) \* TUNING\.playerSpeedBonus\);)/;
     if (!advAnchor.test(js)) die('重生缓冲：advance 玩家锚点未找到');
-    js = js.replace(advAnchor, `        if(this.player.alive && !(this.respawnTimer>0)) $1`);
+    js = js.replace(advAnchor, `        if(this.getLocalPlayer().alive && !(this.respawnTimer>0)) $1`);
 
     // 重生缓冲碰撞闸 + 头头虚拟碰撞点判定（老泡儿 2026-12-22 定稿）：
     // 不用逻辑格 cells[0] 判死（迎面时逻辑头已互换但视觉头还差一格，会提前判死短的一方）。
@@ -942,7 +942,7 @@ function __respawnDir(maze,spot){
     // trail+moveProgress 插值算视觉中心，两个碰撞点圆相交才算真撞；头图形叠了但点没相交就擦身并行。
     const collisionAnchor = /(    resolveHeadCollisions\(\) \{\r?\n        var _a, _b, _c, _d;\r?\n)/;
     if (!collisionAnchor.test(js)) die('重生缓冲：碰撞函数锚点未找到');
-    js = js.replace(collisionAnchor, (m0, a) => a + `        if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞
+    js = js.replace(collisionAnchor, (m0, a) => a + `        if (!this.getLocalPlayer().alive) return; // 重生预告期玩家不在场，不参与碰撞
         // 头头虚拟碰撞点：视觉插值中心 + 半径（格），可用 c.hitRadius 覆盖。
         const HIT_R = 0.22;
         const vhead = (c) => {
@@ -954,11 +954,11 @@ function __respawnDir(maze,spot){
         };
 `);
     // 判定改为：两个虚拟碰撞点圆相交才算头头相撞（侧撞/迎面通用，逻辑格不再参与）
-    const hitAnchor = /            const headTouch = playerHead\.x === enemyHead\.x && playerHead\.y === enemyHead\.y;\r?\n            const cross = e\.lastHead\r?\n                && this\.player\.lastHead\.x === enemyHead\.x && this\.player\.lastHead\.y === enemyHead\.y\r?\n                && e\.lastHead\.x === playerHead\.x && e\.lastHead\.y === playerHead\.y;\r?\n            if \(!headTouch && !cross\)\r?\n                continue;/;
+    const hitAnchor = /            const headTouch = playerHead\.x === enemyHead\.x && playerHead\.y === enemyHead\.y;\r?\n            const cross = e\.lastHead\r?\n                && this\.getLocalPlayer\(\)\.lastHead\.x === enemyHead\.x && this\.getLocalPlayer\(\)\.lastHead\.y === enemyHead\.y\r?\n                && e\.lastHead\.x === playerHead\.x && e\.lastHead\.y === playerHead\.y;\r?\n            if \(!headTouch && !cross\)\r?\n                continue;/;
     if (!hitAnchor.test(js)) die('迎面对撞判定：命中锚点未找到');
     js = js.replace(hitAnchor, `            // 虚拟碰撞点相交判定：视觉头中心距离 < 两点半径和才算真撞。
             // 头图形可能叠一起，但只要碰撞点没相交就并行前进；迎面还差一格时永远不会误判。
-            const ph = vhead(this.player), eh = vhead(e);
+            const ph = vhead(this.getLocalPlayer()), eh = vhead(e);
             const dx = ph.x - eh.x, dy = ph.y - eh.y;
             const hit = (dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));
             if (!hit) continue;`);
@@ -994,14 +994,14 @@ function __respawnDir(maze,spot){
     //      用 shootCooldown 倒计时，发一颗锁 0.1s；update 两个分支都递减，死亡/结算也不影响。
     const SHOOT_GAP = 0.1; // 【定稿常量·禁改】老泡儿 2026-12-22 拍板 0.1，任何时候都不要再变
     const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
-    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};\r\n        this.player.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）`;
+    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};\r\n        this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）`;
     if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
     js = js.replace(shootOld, shootNew);
     // update 两个分支递减：在每处 `this.elapsed += dt;` 后紧跟注入
     const updDecAnchor = /(this\.elapsed \+= dt;)/g;
     const updDecCount = (js.match(updDecAnchor) || []).length;
     if (updDecCount !== 2) die('连发节流：update 递减锚点应为 2，实为 ' + updDecCount);
-    js = js.replace(updDecAnchor, (m0, a) => a + `\r\n        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);\r\n        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);`);
+    js = js.replace(updDecAnchor, (m0, a) => a + `\r\n        this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);\r\n        this.getLocalPlayer().shootFlash = Math.max(0, (this.getLocalPlayer().shootFlash || 0) - dt);`);
 
     // 4g-4. 吐弹嘴部：NPC 开火置 shootFlash + 递减（玩家已在 4g-3 置位/递减）
     // enemyShoot 里 push 之后置 e.shootFlash（在 onShoot 调用前插）
@@ -2580,7 +2580,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin); // 开场第一颗 30~90 秒后随机出现',
          'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(TUNING.initialLength); // 开场第一颗按初始节数调频'],
         ['this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);',
-         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);'],
+         'this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length);'],
         ['this.rng.next() < dt * 0.6', 'this.rng.next() < dt * 0.6 / TUNING.timeScale'],
     ];
     for (const [from, to] of subs) {
@@ -2612,13 +2612,13 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     if (!js.includes(fruitEatenAnchor)) die('吃果结算锚点未找到');
     js = js.replace(fruitEatenAnchor, fruitEatenAnchor + `
             // 吃完就定下一颗：1 节立刻刷；>=2 节按对照表重新计时（2 节 22~66s，满节 80~240s）
-            if (this.player.cells.length <= 1) {
+            if (this.getLocalPlayer().cells.length <= 1) {
                 this.fruitTimer = 0;
                 this.spawnFruit();
             } else {
-                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
+                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length);
             }`);
-    if (!js.includes('fruitLengthScale(this.player.cells.length);\r\n            }') && !js.includes('fruitLengthScale(this.player.cells.length);\n            }')) die('吃果后按对照表计时注入失败');
+    if (!js.includes('fruitLengthScale(this.getLocalPlayer().cells.length);\r\n            }') && !js.includes('fruitLengthScale(this.getLocalPlayer().cells.length);\n            }')) die('吃果后按对照表计时注入失败');
 }
 
 // 4c6. 老泡儿 2026-12-22 四项：查出果设定(仅核对)、头命铃铛音、命奖励喜悦音、过关延时1秒算图。
@@ -2830,7 +2830,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
             const t = step && this.guardTurn(e, step);
             if (t) e.desiredDir = t;
-            else if (!step && this.beacon === nearBeacon) this.beacon = null; // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
+            else if (!step) this.removeBeacon(nearBeacon); // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
         } else {
             e.beaconBoost = false;
         }
@@ -2906,7 +2906,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (!js.includes(ctorAnchor)) die('狂暴机制：构造函数锚点未找到');
         js = js.replace(ctorAnchor, ctorAnchor + '\n        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）\n' +
             '        this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）\n' +
-            '        this.beacon = null; // 第3条：定位点 {x,y}，null 表示场上无定位点\n' +
+            '        // 第3条：定位点统一走 this.beacons[]（带 ownerId），多玩家各自产出\n' +
             '        this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）');
 
         const updAnchor = '        this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)\r\n            this.updateAi(e, i, dt); });';
@@ -3046,13 +3046,18 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         }
         return best;
     }
-    /** 多目标适配层（网络版预留）：单机返回 [this.player]，网络版替换此方法即可返回全部玩家。 */
-    getPlayers() {
-        return this.player && this.player.alive ? [this.player] : [];
+    /** 定位点集合操作：单机每玩家最多 1 个，网络版直接按 ownerId 扩容，无需改 AI。 */
+    setBeacon(b) {
+        const idx = this.beacons.findIndex((x) => x.ownerId === b.ownerId);
+        if (idx >= 0) this.beacons[idx] = b;
+        else this.beacons.push(b);
     }
-    /** 定位点列表：单机只有 this.beacon 一个，网络版可返回多玩家各自产出的定位点。 */
-    getBeacons() {
-        return this.beacon ? [this.beacon] : [];
+    removeBeacon(b) {
+        const idx = this.beacons.indexOf(b);
+        if (idx >= 0) this.beacons.splice(idx, 1);
+    }
+    removeBeaconByOwner(ownerId) {
+        this.beacons = this.beacons.filter((x) => x.ownerId !== ownerId);
     }
     /** 范围内按曼哈顿格距搜最近玩家，超 maxRange 视为不可见。 */
     nearestPlayer(from, maxRange) {
@@ -3086,8 +3091,9 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (this.beaconRollTimer <= 0) {
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
-                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.player）
-                const near = this.nearestPlayer(this.player ? this.player.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
+                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.getLocalPlayer()）
+                const local = this.getLocalPlayer();
+                const near = this.nearestPlayer(local ? local.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
                 if (!near) return;
                 const ph = near.cells[0];
                 // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
@@ -3095,19 +3101,21 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
                 if (TUNING.beaconAvoidDeadEnd) {
                     let exits = 0;
                     for (const d of DIRECTIONS) if (this.maze.canStep(ph.x, ph.y, d.x, d.y)) exits++;
-                    this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y };
+                    if (exits > 1) this.setBeacon({ x: ph.x, y: ph.y, ownerId: near.id || 'local' });
+                    else this.removeBeaconByOwner(near.id || 'local');
                 } else {
-                    this.beacon = { x: ph.x, y: ph.y };
+                    this.setBeacon({ x: ph.x, y: ph.y, ownerId: near.id || 'local' });
                 }
             }
         }
-        if (this.beacon) {
+        for (let i = this.beacons.length - 1; i >= 0; i--) {
+            const b = this.beacons[i];
             // 只有红龙（比范围内最近玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
             for (const e of this.enemies) {
-                const near = this.nearestPlayer(e.cells[0] || this.beacon, TUNING.targetSearchRange);
+                const near = this.nearestPlayer(e.cells[0] || b, TUNING.targetSearchRange);
                 if (e.alive && near && e.cells.length > near.cells.length &&
-                    e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
-                    this.beacon = null;
+                    e.cells[0].x === b.x && e.cells[0].y === b.y) {
+                    this.removeBeacon(b);
                     break;
                 }
             }
@@ -3167,10 +3175,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
 
     // 4c7. 出果实测无效修复：吃果后判断玩家节数时，push 已经先把玩家从 1 节变 2 节了，
     //    所以"1节立刻刷"永远进不去。改为吃果前记录玩家节数（playerLenBefore），用它判断。
-    const eatersAnchor = '        const eaters = [{ c: this.player, isPlayer: true }]';
+    const eatersAnchor = '        const eaters = [{ c: this.getLocalPlayer(), isPlayer: true }]';
     if (!js.includes(eatersAnchor)) die('出果修复：eaters 锚点未找到');
-    js = js.replace(eatersAnchor, '        const playerLenBefore = this.player.cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）\r\n' + eatersAnchor);
-    const decideAnchor = '            if (this.player.cells.length <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);\r\n            }';
+    js = js.replace(eatersAnchor, '        const playerLenBefore = this.getLocalPlayer().cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）\r\n' + eatersAnchor);
+    const decideAnchor = '            if (this.getLocalPlayer().cells.length <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length);\r\n            }';
     if (!js.includes(decideAnchor) && !js.includes(decideAnchor.replace(/\r\n/g, '\n'))) die('出果修复：吃果后判断锚点未找到');
     const decideNew = '            if (playerLenBefore <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();\r\n            } else {\r\n                this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(playerLenBefore);\r\n            }';
     js = js.replace(decideAnchor, decideNew).replace(decideAnchor.replace(/\r\n/g, '\n'), decideNew.replace(/\r\n/g, '\n'));
@@ -3181,7 +3189,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     // 老泡儿 2026-12-22 定稿：NPC 把玩家尾巴打掉、剩一个头时，若场上无果子 → 当场立刻刷一颗。
     // 真凶：旧写法 fruitTimer=0 要等下一帧，且没判断场上有没有果子；按倍率算又是17.5秒，都不是"立刻"。
     // 正解：1节时直接调 spawnFruit()（内部 fruits.length>=1 保护 = 场上无果才刷）；>=2节才按新节数倍率重算。
-    const recomputeLine = 'if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算';
+    const recomputeLine = 'if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算';
 
     // 路径一：shrink(c, amount) 里减节后（玩家被打尾巴走这）。
     const shrinkAnchor = '        c.cells.length -= amount;\r\n        this.syncTrail(c);\r\n        if (c.kind !== \'player\') this.score += TUNING.tailHitScore;';

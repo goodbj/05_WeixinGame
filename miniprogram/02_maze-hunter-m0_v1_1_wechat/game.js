@@ -4497,7 +4497,7 @@ class Game {
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
         this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）
-        this.beacon = null; // 第3条：定位点 {x,y}，null 表示场上无定位点
+        // 第3条：定位点统一走 this.beacons[]（带 ownerId），多玩家各自产出
         this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）
         this.elapsed = 0;
         this.score = 0;
@@ -4511,22 +4511,25 @@ class Game {
         this.lastSnapshots = []; // 撞杀判定用上一帧头部位置
         // 网络版架构：AI 状态、卡墙记忆、追随倒计时、开火倒计时一律挂在 NPC 实体上，
         // 不再用与 enemies 平行的数组，避免多人房增删实体时下标错位。
+        // 玩家与定位点统一走集合：单机各 1 个，网络版直接扩容为多玩家/多 owner 定位点。
+        this.players = new Map();
+        this.beacons = [];
         this.bulletSeq = 0;
         this.tailChaseTimer = TUNING.tailChaseInterval; // 玩家满长时 NPC 追尾开火检查倒计时
-        this.tailChaseTarget = null; // 当前被选中追尾的 NPC
-        this.tailChaseRemain = 0; // 追尾剩余秒数
+        // 追尾状态挂 NPC 实体：每条 NPC 各自判定倒计时与追尾目标，多人房互不干扰。
         this.maze = maze;
         this.rng = new Rng(seed);
         this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(TUNING.initialLength); // 开场第一颗按初始节数调频
         this.events = events;
         this.spawns = spawns;
-        this.player = this.makeCreature('player', spawns.player, (() => {
-            const opts = DIRECTIONS.filter((d) => this.maze.canStep(spawns.player.x, spawns.player.y, d.x, d.y));
-            return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
-        })(), TUNING.initialLength);
-        this.player.label = t('enemyPlayer');
-        this.player.color = '#ffffff';
-        this.player.accent = '#ffffff';
+        const localPlayer = this.makeCreature('player', spawns.player, (() => {
+        const opts = DIRECTIONS.filter((d) => this.maze.canStep(spawns.player.x, spawns.player.y, d.x, d.y));
+        return opts.length ? this.rng.pick(opts) : { x: 1, y: 0 };
+    })(), TUNING.initialLength);
+        localPlayer.label = t('enemyPlayer');
+        localPlayer.color = '#ffffff';
+        localPlayer.accent = '#ffffff';
+        this.players.set('local', localPlayer);
         // 第 2/3 条：每关 10 个 NPC，从地图四角边框出生（边框格开放），开场 3 个 + 3 秒闪烁预警，杀一个补一个。
         // 候选池来自模板 enemySpawns（四角边框开放格），用完重洗一轮。
         this.cornerPool = [];
@@ -4560,7 +4563,7 @@ class Game {
                 if (!this.maze.isWall(x, this.maze.rows - 1)) this.cornerPool.push([x, this.maze.rows - 1]);
             }
         }
-        if (!this.cornerPool.length) this.cornerPool.push([this.player.cells[0].x, this.player.cells[0].y]);
+        if (!this.cornerPool.length) this.cornerPool.push([this.getLocalPlayer().cells[0].x, this.getLocalPlayer().cells[0].y]);
         this.shuffleCorners();
     }
     /** 洗牌角点，保证连续出场不重复同一角。 */
@@ -4608,7 +4611,7 @@ class Game {
     }
         /** 玩家阵亡但有命：先留 2 秒重生预告（出生点闪龙头），到期再真复活。 */
     scheduleRespawn(length){
-        const p=this.player;
+        const p=this.getLocalPlayer();
         p.alive=false;
         this.respawnTimer=2.0;
         this.respawnLen=Math.max(1,length||TUNING.initialLength);
@@ -4620,7 +4623,7 @@ class Game {
     }
 /** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
     respawnPlayer(length) {
-        const p = this.player;
+        const p = this.getLocalPlayer();
         const len = Math.max(1, length || TUNING.initialLength);
         // 屏幕中央格（地图 13×17 -> 中心 (6,8)）；若恰好是墙，就近找最近的开放格。
         const cx = Math.floor(this.maze.cols / 2), cy = Math.floor(this.maze.rows / 2);
@@ -4670,6 +4673,30 @@ class Game {
             accent: '#ffffff',
         };
     }
+    /** 本机玩家（单机就是 players.get('local')；网络版换成自己的 playerId 即可）。 */
+    getLocalPlayer() {
+        return this.players.get('local') || null;
+    }
+    /** 多玩家适配层：返回当前全部存活玩家，AI/定位点/追尾都从这里取，不写死单玩家。 */
+    getPlayers() {
+        const list = [];
+        for (const p of this.players.values()) if (p && p.alive && p.cells && p.cells.length) list.push(p);
+        return list;
+    }
+    /** 定位点列表：每个定位点带 ownerId，单机 1 个，网络版可多玩家各自产出。 */
+    getBeacons() {
+        return this.beacons;
+    }
+    /** 兼容访问器：外部/旧测试用 game.player / game.beacon 时，透明映射到集合首项，不另存单点真源。 */
+    get player() { return this.getLocalPlayer(); }
+    set player(p) {
+        if (p) this.players.set('local', p);
+        else this.players.delete('local');
+    }
+    get beacon() { return this.beacons.length ? this.beacons[0] : null; }
+    set beacon(b) {
+        this.beacons = b ? [b] : [];
+    }
     /** 玩家在场子弹占比 0~1（HUD 冷却环用：满 2 颗时环满，提示不能再发）。 */
     get playerBulletLoad() {
         return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / 2);
@@ -4681,19 +4708,19 @@ class Game {
             score: this.score,
             kills: this.kills,
             lives: this.lives,
-            playerLength: this.player.cells.length,
+            playerLength: this.getLocalPlayer().cells.length,
             enemyLengths: this.enemies.map((e) => e.cells.length),
             bulletCount: this.bullets.length,
             fruits: this.fruits.length,
             aliveEnemies: this.enemies.filter((e) => e.alive).length,
             behaviorStates: this.enemies.map((e) => ({ behavior: e.behavior, state: e.aiState })),
-            speed: speedForLength(this.player.cells.length),
+            speed: speedForLength(this.getLocalPlayer().cells.length),
         };
     }
     setDirection(dir) {
         var _a, _b;
         // 允许随时 180° 掉头：本作无自撞规则，掉头只改变蛇的折叠形态，不会判死。
-        this.player.desiredDir = dir;
+        this.getLocalPlayer().desiredDir = dir;
         (_b = (_a = this.events).onTurn) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
     shoot() {
@@ -4703,14 +4730,14 @@ class Game {
         if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
             return;
         this.shootCooldown = 0.1;
-        this.player.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
+        this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
         // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
         //   头冲上 → 下沿 y+0.35；冲下 → 上沿 y-0.35；冲右 → 左沿 x-0.35；冲左 → 右沿 x+0.35。
         // 这样子弹顺着身子方向从脖子后面吐出来，不会横跨脑袋从侧面冒出（90 度转角错觉）。
-        const head = this.player.cells[0];
-        const dir = this.player.dir;
+        const head = this.getLocalPlayer().cells[0];
+        const dir = this.getLocalPlayer().dir;
         let sx = head.x, sy = head.y;
         if (dir.x > 0) sx = head.x - 0.35;
         else if (dir.x < 0) sx = head.x + 0.35;
@@ -4736,9 +4763,9 @@ class Game {
             this.victoryDelayTimer -= dt;
             this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
-        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);
-            this.player.invincible = Math.max(0, this.player.invincible - dt);
-            if(this.player.alive && !(this.respawnTimer>0))         this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
+        this.getLocalPlayer().shootFlash = Math.max(0, (this.getLocalPlayer().shootFlash || 0) - dt);
+            this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
+            if(this.getLocalPlayer().alive && !(this.respawnTimer>0))         this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
             this.updateFruits(dt);
             this.updateBullets(dt);
             this.updateParticles(dt);
@@ -4755,8 +4782,8 @@ class Game {
         }
         this.elapsed += dt;
         this.shootCooldown = Math.max(0, (this.shootCooldown || 0) - dt);
-        this.player.shootFlash = Math.max(0, (this.player.shootFlash || 0) - dt);
-        this.player.invincible = Math.max(0, this.player.invincible - dt);
+        this.getLocalPlayer().shootFlash = Math.max(0, (this.getLocalPlayer().shootFlash || 0) - dt);
+        this.getLocalPlayer().invincible = Math.max(0, this.getLocalPlayer().invincible - dt);
         // 重生缓冲：2 秒预告期间玩家不推进、不参与碰撞
         if(this.respawnTimer>0){
             this.respawnTimer=Math.max(0,this.respawnTimer-dt);
@@ -4792,8 +4819,8 @@ class Game {
         }
         // 记录上一帧头部位置（交叉碰撞判定用；每个生物自带，清理数组不错位）。
         this.lastSnapshots = [];
-        this.lastSnapshots.push({ x: this.player.cells[0].x, y: this.player.cells[0].y });
-        this.player.lastHead = { x: this.player.cells[0].x, y: this.player.cells[0].y };
+        this.lastSnapshots.push({ x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y });
+        this.getLocalPlayer().lastHead = { x: this.getLocalPlayer().cells[0].x, y: this.getLocalPlayer().cells[0].y };
         for (const e of this.enemies) {
             if (e.alive) {
                 e.lastHead = { x: e.cells[0].x, y: e.cells[0].y };
@@ -4801,7 +4828,7 @@ class Game {
             }
         }
         // 第 1 条：玩家同长度速度 ×1.08（NPC 走标准曲线）。
-        this.advance(this.player, dt, speedForLength(this.player.cells.length) * TUNING.playerSpeedBonus);
+        this.advance(this.getLocalPlayer(), dt, speedForLength(this.getLocalPlayer().cells.length) * TUNING.playerSpeedBonus);
         this.enemies.forEach((e, i) => { if (e.alive && e.warning === 0)
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
@@ -4816,10 +4843,6 @@ class Game {
         // 清理已死 NPC：状态随实体走，直接过滤即可，无需平行数组重建。
         if (this.enemies.some((e) => !e.alive)) {
             this.enemies = this.enemies.filter((e) => e.alive);
-            if (this.tailChaseTarget && !this.tailChaseTarget.alive) {
-                this.tailChaseTarget = null;
-                this.tailChaseRemain = 0;
-            }
         }
         // 第 3 条：NPC 总数 10 条，死一条减 1，剩 0 时胜利。
         if (this.phase === 'playing' && this.enemiesRemaining === 0) {
@@ -4871,16 +4894,12 @@ class Game {
         e.alive = false;
         e.cells = [];
         this.syncTrail(e);
-        if (this.tailChaseTarget === e) {
-            this.tailChaseTarget = null;
-            this.tailChaseRemain = 0;
-        }
         if (e.warning > 0) { this.enemiesRemaining--; return; } // 预警中死亡同样算死亡，计数减 1（不记击杀/得分）
         this.kills++;
         this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
         this.score += cause === 'deadend' ? 5 : 10;
         this.spawnCooldown = 0.6;
-        if (this.events && this.events.onKill) this.events.onKill(e, this.player);
+        if (this.events && this.events.onKill) this.events.onKill(e, this.getLocalPlayer());
     }
     /** 死路标志：开放格可走出口 ≤1 的就是死路，在地图上画 ⚠ 标记。 */
     drawDeadEndMarkers(ctx, time) {
@@ -5037,13 +5056,18 @@ class Game {
         }
         return best;
     }
-    /** 多目标适配层（网络版预留）：单机返回 [this.player]，网络版替换此方法即可返回全部玩家。 */
-    getPlayers() {
-        return this.player && this.player.alive ? [this.player] : [];
+    /** 定位点集合操作：单机每玩家最多 1 个，网络版直接按 ownerId 扩容，无需改 AI。 */
+    setBeacon(b) {
+        const idx = this.beacons.findIndex((x) => x.ownerId === b.ownerId);
+        if (idx >= 0) this.beacons[idx] = b;
+        else this.beacons.push(b);
     }
-    /** 定位点列表：单机只有 this.beacon 一个，网络版可返回多玩家各自产出的定位点。 */
-    getBeacons() {
-        return this.beacon ? [this.beacon] : [];
+    removeBeacon(b) {
+        const idx = this.beacons.indexOf(b);
+        if (idx >= 0) this.beacons.splice(idx, 1);
+    }
+    removeBeaconByOwner(ownerId) {
+        this.beacons = this.beacons.filter((x) => x.ownerId !== ownerId);
     }
     /** 范围内按曼哈顿格距搜最近玩家，超 maxRange 视为不可见。 */
     nearestPlayer(from, maxRange) {
@@ -5077,8 +5101,9 @@ class Game {
         if (this.beaconRollTimer <= 0) {
             this.beaconRollTimer = TUNING.beaconRollInterval;
             if (this.rng.nextInt ? false : this.rng.next() * (TUNING.beaconMax + 1) < 1) {
-                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.player）
-                const near = this.nearestPlayer(this.player ? this.player.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
+                // 范围内搜最近玩家产定位点（网络版多玩家自适应；单机等价 this.getLocalPlayer()）
+                const local = this.getLocalPlayer();
+                const near = this.nearestPlayer(local ? local.cells[0] : { x: 0, y: 0 }, TUNING.targetSearchRange);
                 if (!near) return;
                 const ph = near.cells[0];
                 // 玩家窝在死端（可走方向 ≤1）时，禁止在死端格范围内立定位点——
@@ -5086,19 +5111,21 @@ class Game {
                 if (TUNING.beaconAvoidDeadEnd) {
                     let exits = 0;
                     for (const d of DIRECTIONS) if (this.maze.canStep(ph.x, ph.y, d.x, d.y)) exits++;
-                    this.beacon = exits <= 1 ? null : { x: ph.x, y: ph.y };
+                    if (exits > 1) this.setBeacon({ x: ph.x, y: ph.y, ownerId: near.id || 'local' });
+                    else this.removeBeaconByOwner(near.id || 'local');
                 } else {
-                    this.beacon = { x: ph.x, y: ph.y };
+                    this.setBeacon({ x: ph.x, y: ph.y, ownerId: near.id || 'local' });
                 }
             }
         }
-        if (this.beacon) {
+        for (let i = this.beacons.length - 1; i >= 0; i--) {
+            const b = this.beacons[i];
             // 只有红龙（比范围内最近玩家身体长）踩到 beacon 格才清除定位点——等长/更短的龙路过不打断。
             for (const e of this.enemies) {
-                const near = this.nearestPlayer(e.cells[0] || this.beacon, TUNING.targetSearchRange);
+                const near = this.nearestPlayer(e.cells[0] || b, TUNING.targetSearchRange);
                 if (e.alive && near && e.cells.length > near.cells.length &&
-                    e.cells[0].x === this.beacon.x && e.cells[0].y === this.beacon.y) {
-                    this.beacon = null;
+                    e.cells[0].x === b.x && e.cells[0].y === b.y) {
+                    this.removeBeacon(b);
                     break;
                 }
             }
@@ -5148,8 +5175,8 @@ class Game {
             }
         } else { e.deadEndTime = 0; }
         // 随机追随：头离玩家≤chaseRange格时，每秒 chaseChance 概率触发追逐；其余随机游走。
-        // 尾巴追踪目标（tailChaseTarget）：该条 NPC 强制追玩家尾巴，不等随机触发。
-        const tailChaser = this.tailChaseTarget === e && this.tailChaseRemain > 0;
+        // 尾巴追踪：追尾倒计时与剩余秒数挂在 NPC 实体上，多玩家/多 NPC 各算各的。
+        const tailChaser = (e.tailChaseRemain || 0) > 0;
         let chase = e.chaseTimer || 0;
         if (chase > 0) {
             chase -= dt;
@@ -5189,7 +5216,7 @@ class Game {
             // 180° 掉头调用一律无效（guardTurn 返回 null）：保持原方向；死端 NPC 因此自然冻结不奔 beacon。
             const t = step && this.guardTurn(e, step);
             if (t) e.desiredDir = t;
-            else if (!step && this.beacon === nearBeacon) this.beacon = null; // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
+            else if (!step) this.removeBeacon(nearBeacon); // 不可达才撤销该定位点（掉头无效不撤销，下帧再试）
         } else {
             e.beaconBoost = false;
         }
@@ -5215,7 +5242,7 @@ class Game {
         if (chasing) {
             // 追踪模式：在 targetSearchRange 内搜最近玩家，选让其头/尾曼哈顿距离最小的可行方向；平局随机。
             // 尾巴追踪（tailMode）瞄最近玩家尾巴根，普通追击瞄其头；无可见玩家则退回单机 player。
-            const near = this.nearestPlayer(h, TUNING.targetSearchRange) || this.player;
+            const near = this.nearestPlayer(h, TUNING.targetSearchRange) || this.getLocalPlayer();
             const target = tailMode && near.cells.length > 1
                 ? near.cells[near.cells.length - 1]
                 : near.cells[0];
@@ -5409,7 +5436,7 @@ class Game {
                 if (b.owner === 'player') {
                     const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, e));
                     if (victim) { hitU = u; hitType = 'tail'; break; }
-                } else if (this.player.alive && Game.bulletHitsTail(prevX, prevY, sx, sy, this.player)) {
+                } else if (this.getLocalPlayer().alive && Game.bulletHitsTail(prevX, prevY, sx, sy, this.getLocalPlayer())) {
                     hitU = u; hitType = 'tail'; break;
                 }
                 if (Game.bulletHitsWall(this.maze, sx, sy)) { hitU = u; hitType = 'wall'; break; }
@@ -5440,7 +5467,7 @@ class Game {
                         (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim);
                     }
                 } else {
-                    const p = this.player;
+                    const p = this.getLocalPlayer();
                     this.tailBurst(b.x, b.y, '#ff8a5c');
                     // 2026-12-21 老泡儿拍板：消尾不要免疫，被打掉尾巴立刻可再受击（删除了原 p.invincible = 0.5）
                     if (p.cells.length <= 1) {
@@ -5469,7 +5496,7 @@ class Game {
                     else {
                         p.cells.length -= 1;
                         this.syncTrail(p);
-                        if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
+                        if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
                     }
                 }
@@ -5501,9 +5528,8 @@ class Game {
     }
     /** 敌方不定时开炮：每条敌蛇按随机间隔出一发，与玩家节奏错开。 */
     updateEnemyFire(dt) {
-        // 尾巴追踪：每条 NPC 独立倒计时，到了掷 tailChaseChance 概率触发追尾（各自倒计时，不一哄而上；
+        // 尾巴追踪：每条 NPC 独立倒计时与追尾剩余秒数，到了掷 tailChaseChance 概率触发追尾（不一哄而上；
         // 红龙/节数比玩家多的 NPC 不参与追尾，只追玩家等长或更短的龙尾）。
-        this.tailChaseRemain = Math.max(0, (this.tailChaseRemain || 0) - dt);
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (!e.alive || e.warning > 0 || (e.deadEndTime || 0) > 0)
@@ -5517,15 +5543,15 @@ class Game {
                 const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
                 if (near && this.rng.next() < TUNING.tailChaseChance && e.cells.length <= near.cells.length) {
                     e.tailChasePlayer = near; // 记住这次追的是哪个玩家（网络版多玩家自适应）
-                    this.tailChaseTarget = e;
-                    this.tailChaseRemain = TUNING.tailChaseDuration;
+                    e.tailChaseRemain = TUNING.tailChaseDuration;
                     if (this.events && this.events.onTailChase) this.events.onTailChase(e);
                 }
             }
+            e.tailChaseRemain = Math.max(0, (e.tailChaseRemain || 0) - dt);
             e.fireTimer = (e.fireTimer || 0) - dt;
             e.shootFlash = Math.max(0, (e.shootFlash || 0) - dt);
             // 选定的尾巴追踪目标：0.6s 一枪；其余 NPC 按常规间隔开火
-            if (this.tailChaseTarget === e && this.tailChaseRemain > 0)
+            if ((e.tailChaseRemain || 0) > 0)
                 e.fireTimer = Math.min(e.fireTimer, 0.6 * TUNING.timeScale);
             if (e.fireTimer > 0)
                 continue;
@@ -5556,7 +5582,7 @@ class Game {
             if (!e.alive)
                 continue;
             const near = this.nearestPlayer(e.cells[0], TUNING.targetSearchRange);
-            const plen = near ? near.cells.length : this.player.cells.length;
+            const plen = near ? near.cells.length : this.getLocalPlayer().cells.length;
             if (e.cells.length > plen) {
                 e.color = '#ff5d73'; e.accent = '#ffd0d8'; e.label = t('enemyChase');
             }
@@ -5594,24 +5620,24 @@ class Game {
                 this.score += TUNING.headShotScore; // 爆头高分
                 this.addFloatText(headCell.x, headCell.y, '+' + TUNING.headShotScore, '#ffe27a');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位（预警 3 秒在前）
-                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, c, this.player, true);
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, c, this.getLocalPlayer(), true);
             }
             return;
         }
         c.cells.length -= amount;
         this.syncTrail(c);
-        if (c.kind === 'player') if (this.player && this.player.cells.length >= 1) { if (this.player.cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
+        if (c.kind === 'player') if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
         if (c.kind !== 'player') this.score += TUNING.tailHitScore; // 打掉一节尾巴
     }
     updateFruits(dt) {
         var _a, _b;
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
-            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.player.cells.length);
+            this.fruitTimer = (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length);
             this.spawnFruit();
         }
-        const playerLenBefore = this.player.cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）
-        const eaters = [{ c: this.player, isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
+        const playerLenBefore = this.getLocalPlayer().cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）
+        const eaters = [{ c: this.getLocalPlayer(), isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
         for (let i = this.fruits.length - 1; i >= 0; i--) {
             const f = this.fruits[i];
             let eaten = null;
@@ -5654,7 +5680,7 @@ class Game {
             const y = 1 + this.rng.int(this.maze.rows - 2);
             if (this.maze.isWall(x, y))
                 continue;
-            const occupied = [this.player, ...this.enemies].some((c) => c.alive && c.cells.some((p) => p.x === x && p.y === y));
+            const occupied = [this.getLocalPlayer(), ...this.enemies].some((c) => c.alive && c.cells.some((p) => p.x === x && p.y === y));
             if (occupied || this.fruits.some((f) => f.x === x && f.y === y))
                 continue;
             this.fruits.push({ x, y, kind: this.rng.int(3), born: this.elapsed });
@@ -5664,7 +5690,7 @@ class Game {
     /** 长吃短、短撞长死；头部交错或玩家头撞进敌身即判定。 */
     resolveHeadCollisions() {
         var _a, _b, _c, _d;
-        if (!this.player.alive) return; // 重生预告期玩家不在场，不参与碰撞
+        if (!this.getLocalPlayer().alive) return; // 重生预告期玩家不在场，不参与碰撞
         // 头头虚拟碰撞点：视觉插值中心 + 半径（格），可用 c.hitRadius 覆盖。
         const HIT_R = 0.22;
         const vhead = (c) => {
@@ -5675,7 +5701,7 @@ class Game {
                      r: (typeof c.hitRadius === 'number' ? c.hitRadius : HIT_R) };
         };
         if (this.phase === 'victory_delay') return; // 全清自由活动期不会撞死
-        const playerHead = this.player.cells[0];
+        const playerHead = this.getLocalPlayer().cells[0];
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (!e.alive || e.warning > 0)
@@ -5686,14 +5712,14 @@ class Game {
             // 只判头头：同格或交错；头撞到身体/尾巴一律无感。
             // 虚拟碰撞点相交判定：视觉头中心距离 < 两点半径和才算真撞。
             // 头图形可能叠一起，但只要碰撞点没相交就并行前进；迎面还差一格时永远不会误判。
-            const ph = vhead(this.player), eh = vhead(e);
+            const ph = vhead(this.getLocalPlayer()), eh = vhead(e);
             const dx = ph.x - eh.x, dy = ph.y - eh.y;
             const hit = (dx * dx + dy * dy) < ((ph.r + eh.r) * (ph.r + eh.r));
             if (!hit) continue;
             // 头头相撞：尾巴长的赢（短的死）；一样长 NPC 死。
             // 得分：对撞拿不到高分——玩家与 NPC 同长（8 节）时最低，长度差越大略高但仍低于爆头。
-            if (this.player.cells.length >= e.cells.length) {
-                const ramDiff = this.player.cells.length - e.cells.length; // 先算长度差（e.cells 随后清空）
+            if (this.getLocalPlayer().cells.length >= e.cells.length) {
+                const ramDiff = this.getLocalPlayer().cells.length - e.cells.length; // 先算长度差（e.cells 随后清空）
                 this.makeCorpse(e); // 留尸体：原色→深灰→透明，2 秒渐隐
                 this.explodeCreature(e);
                 e.alive = false;
@@ -5706,12 +5732,12 @@ class Game {
                 this.addFloatText(playerHead.x, playerHead.y, '+' + ramScore, '#9bc6d8');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位
                 this.burst(playerHead.x, playerHead.y, e.color, 16);
-                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player, false);
+                (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.getLocalPlayer(), false);
             }
             else {
-                this.makeCorpse(this.player); // 玩家对撞失败也留 2 秒渐隐尸体
-                this.explodeCreature(this.player);
-                this.burst(playerHead.x, playerHead.y, this.player.color, 20);
+                this.makeCorpse(this.getLocalPlayer()); // 玩家对撞失败也留 2 秒渐隐尸体
+                this.explodeCreature(this.getLocalPlayer());
+                this.burst(playerHead.x, playerHead.y, this.getLocalPlayer().color, 20);
                 // 扣命顺序（2026-12-21 老泡儿定稿）：先扣普通命，全命没了才烧头命；扣完两种都没了立刻结束，命0不白送复活
                 if (this.lives > 0) {
                     this.lives -= 1;
@@ -5727,7 +5753,7 @@ class Game {
                 } else {
                     // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
                     this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);
-                    this.player.invincible = 2.0;
+                    this.getLocalPlayer().invincible = 2.0;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
                     this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives;
@@ -5740,12 +5766,12 @@ class Game {
     debugTeleportPlayer(x, y, keepLength = false) {
         if (this.maze.isWall(x, y))
             throw new Error(`目标格是墙: ${x},${y}`);
-        const length = keepLength ? this.player.cells.length : TUNING.initialLength;
-        this.player.cells = [{ x, y }];
+        const length = keepLength ? this.getLocalPlayer().cells.length : TUNING.initialLength;
+        this.getLocalPlayer().cells = [{ x, y }];
         for (let i = 1; i < length; i++)
-            this.player.cells.push({ x, y });
-        this.player.moveProgress = 0;
-        this.syncTrail(this.player);
+            this.getLocalPlayer().cells.push({ x, y });
+        this.getLocalPlayer().moveProgress = 0;
+        this.syncTrail(this.getLocalPlayer());
     }
     debugSetLength(c, length) {
         const head = c.cells[0];
@@ -5841,7 +5867,7 @@ class Game {
     }
     get occupiedKeys() {
         const set = new Set();
-        for (const c of [this.player, ...this.enemies]) {
+        for (const c of [this.getLocalPlayer(), ...this.enemies]) {
             if (!c.alive)
                 continue;
             for (const cell of c.cells)
