@@ -576,7 +576,8 @@
       drawStar(mx + mw/2 - 24, my - mh/2 + 24, 14, '#ffd76a');
       drawStar(mx - mw/2 + 24, my + mh/2 - 24, 14, '#ffd76a');
       drawStar(mx + mw/2 - 24, my + mh/2 - 24, 14, '#ffd76a');
-      // 文字：三层渐变 + 厚描边
+      // 文字：三层渐变 + 厚描边，竖向居中对齐
+      g.textBaseline = 'middle';
       g.fillStyle = 'rgba(0,0,0,.35)'; g.font = 'bold 72px sans-serif'; g.textAlign = 'center';
       g.fillText(state.msg, mx + 4, my + 4);
       g.lineWidth = 8; g.strokeStyle = '#3a1f0a';
@@ -584,6 +585,7 @@
       var tg3 = ctx.createLinearGradient(0, my - 36, 0, my + 36);
       tg3.addColorStop(0, '#fff3c4'); tg3.addColorStop(.45, '#ffd76a'); tg3.addColorStop(1, '#e8a838');
       g.fillStyle = tg3; g.fillText(state.msg, mx, my);
+      g.textBaseline = 'alphabetic'; // 恢复默认，免影响别处
       ctx.globalAlpha = 1;
     }
     // 底部操作提示
