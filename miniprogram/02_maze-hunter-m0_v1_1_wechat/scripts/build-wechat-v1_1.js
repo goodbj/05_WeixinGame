@@ -2718,7 +2718,8 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             });
             // 四周通路降频（老泡儿实测二次收紧）：在边道里贴边走降权，够得着内圈就优先往里钻；
             // 内圈也少往边道回流，转圈变成偶发而非常态。
-            const onRing = (x, y) => x <= 2 || x >= this.maze.cols - 3 || y <= 2 || y >= this.maze.rows - 3;
+            // 边格/内格是 Maze 的固有属性（构造时打在 this.edge 上），与地图尺寸无关。
+            const onRing = (x, y) => this.maze.isEdge(x, y);
             const hereOnRing = onRing(h.x, h.y);
             // 边道滞留逃逸锁：贴边逛超过阈值就强制往内圈钻，直到真正跨进内圈才解锁。
             // 概率闸门是每次决策独立掷骰子，没法保证「不赖着不走」；滞留时间驱动才有上界。
@@ -2794,8 +2795,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             e.recentCells.push(hk);
             if (e.recentCells.length > 16) e.recentCells.shift();
             // 沿墙线连续走的格数：进内格立刻清零（老泡儿硬规则：超 ringMaxCells 强制转内格）
-            const headOnRing = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
-            e.ringCells = headOnRing ? (e.ringCells || 0) + 1 : 0;
+            e.ringCells = this.maze.isEdge(head.x, head.y) ? (e.ringCells || 0) + 1 : 0;
         }
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。`;
         js = js.replace(aiAnchor, aiNew).replace(aiLf, aiNew.replace(/\r\n/g, '\n'));
@@ -2805,7 +2805,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (!js.includes(rerollAnchor) && !js.includes(rerollLf)) die('NPC 随机换向锚点未找到');
         const rerollNew = `        // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
         // 光靠每次决策独立掷骰子压不住连续绕圈，用时间上界保证偶发而非常态。
-        const onRingNow = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
+        const onRingNow = this.maze.isEdge(head.x, head.y);
         e.ringStay = (onRingNow && chase <= 0 && !tailChaser) ? (e.ringStay || 0) + dt : 0;
         // 期望方向才是 advance 实际要走的；顶墙重选只看 e.dir 会每帧覆盖新方向，
         // 造成边道拐角上下横跳（老泡儿实测「转圈太频繁」真凶），改判 desiredDir。

@@ -1265,9 +1265,25 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
 });
 ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计数', () => {
     assert(src.includes('ringMaxCells: 30'), 'TUNING 应有沿墙格数上限 ringMaxCells=30');
-    assert(src.includes('e.ringCells = headOnRing ? (e.ringCells || 0) + 1 : 0;'), '进新格应累计墙线格数，进内格清零');
+    assert(src.includes('this.edge = this.cells.map('), 'Maze 构造时应给每格打上边格/内格属性 edge');
+    assert(src.includes('isEdge(x, y)'), 'Maze 应提供 isEdge 属性查询');
+    assert(src.includes('e.ringCells = this.maze.isEdge(head.x, head.y) ? (e.ringCells || 0) + 1 : 0;'), '进新格应累计墙线格数，进内格清零');
     assert(src.includes('if (hereOnRing && (e.ringCells || 0) > TUNING.ringMaxCells)'), '超上限应触发强制内切');
     assert(src.includes('e.ringCells = 0;'), '强制内切后应清零计数');
+    // 动态：造一张 26x34 的大地图，验证边格属性由地图结构算出、不依赖固定尺寸
+    const bigRows = [];
+    for (let y = 0; y < 34; y++) {
+        let row = '';
+        for (let x = 0; x < 26; x++) {
+            row += (x === 0 || y === 0 || x === 25 || y === 33) ? '#' : '.';
+        }
+        bigRows.push(row);
+    }
+    const T = sandbox.__mazeTest;
+    const bigMaze = new T.Maze({ rows: bigRows });
+    assert(bigMaze.cols === 26 && bigMaze.rows === 34, '大地图尺寸应为 26x34');
+    assert(bigMaze.isEdge(1, 1) && bigMaze.isEdge(24, 32) && bigMaze.isEdge(2, 1), '贴外圈通道应标为边格');
+    assert(!bigMaze.isEdge(10, 10) && !bigMaze.isEdge(2, 10) && !bigMaze.isEdge(0, 0), '内格与墙格不应标为边格');
     // 动态：造一条沿墙线走了 31 格的 NPC，应被强选内格方向并清零计数
     const t = sandbox.__mazeTest;
     t.applyLevel(1, 1);
@@ -1278,9 +1294,9 @@ ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计�
         e.warning = 0; e.firstStepPending = false;
         g.chaseTimers[0] = 0;
         g.beacon = null;
-        // 找一个墙线格，且其可行方向里有内格出口
+        // 找一个边格，且其可行方向里有内格出口（一律问 Maze 的 edge 属性）
         const cols = g.maze.cols, rows = g.maze.rows;
-        const onRing = (x, y) => x <= 2 || x >= cols - 3 || y <= 2 || y >= rows - 3;
+        const onRing = (x, y) => g.maze.isEdge(x, y);
         for (let y = 0; y < rows && !verified; y++) {
             for (let x = 0; x < cols && !verified; x++) {
                 if (g.maze.isWall(x, y) || !onRing(x, y)) continue;

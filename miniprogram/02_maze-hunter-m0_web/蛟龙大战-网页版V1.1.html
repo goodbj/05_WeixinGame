@@ -3877,9 +3877,17 @@ class Maze {
                 throw new Error(`地图 ${template.id} 行宽不一致`);
         }
         this.cells = template.rows.map((row) => Array.from(row, (ch) => ch === '#'));
+        // 格子固有属性：edge = 贴着地图外边界一圈的通道格（相对边界 1 格，与地图尺寸无关）。
+        // 绕墙计数、强制内切一律只认这个属性，地图从 13x17 扩大到 26x34 也照样成立。
+        this.edge = this.cells.map((row, y) => row.map((wall, x) =>
+            !wall && (x <= 1 || y <= 1 || x >= this.cols - 2 || y >= this.rows - 2)));
     }
     isWall(x, y) {
         return x < 0 || y < 0 || x >= this.cols || y >= this.rows || this.cells[y][x];
+    }
+    /** 边格属性查询：是否属于墙线通道（墙格与越界格均非边格）。 */
+    isEdge(x, y) {
+        return x >= 0 && y >= 0 && x < this.cols && y < this.rows && this.edge[y][x];
     }
     /** 相邻格中心：只允许四向且目标格非墙。 */
     canStep(fromX, fromY, dirX, dirY) {
