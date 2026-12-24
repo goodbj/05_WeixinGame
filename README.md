@@ -1,4 +1,4 @@
-# 微信小游戏项目（05_WeixinGame）
+﻿# 微信小游戏项目（05_WeixinGame）
 
 > 05 部门微信小游戏开发工位（老泡儿 2026-12-09 拍板剥壳新建，05_01 执行层负责）。
 > 剥壳 = 从零独立 Git 仓、独立目录骨架，不嵌套进 `05_AI2Godot_Main` 容器仓。
@@ -29,7 +29,7 @@
 │   │       ├── src/         ESM 模块（双端适配 platform.js）
 │   │       ├── wechat/      微信版构建产物（game.js / game.json / project.config.json）
 │   │       └── scripts/build-wechat.js  微信单文件构建脚本
-│   ├── 02_maze-hunter-m0/ ← 迷阵猎手 M0（原生 Canvas + TypeScript）
+│   ├── 02_maze-hunter-m0/ ← 蛟龙大战 M0（原生 Canvas + TypeScript）
 │   │   ├── src/           TS 源码
 │   │   ├── browser/       浏览器演示
 │   │   ├── game/          微信版（game.js / game.json）
@@ -70,7 +70,7 @@
 ## 当前状态（2026-12-18）
 
 - 2026-12-09：剥壳新建完成，原生小游戏 demo「颜色吸附」可跑（模拟器 + 真机预览），技术选型原生 JS。
-- 2026-12-10：Issue #410 迷阵猎手 M0 原型从容器仓迁入本仓，自测 17/17 通过。
+- 2026-12-10：Issue #410 蛟龙大战 M0 原型从容器仓迁入本仓，自测 17/17 通过。
 - 2026-12-18：Issue #439 兰顿蚂蚁 M0 完成每日挑战/分享卡/图鉴/个体节奏 + 微信双端版，self-test 19/19，双端上云。
 - 2026-12-18：乘法格斗王变形为原生微信小游戏（`wx.createCanvas` 纯 Canvas），340 帧模拟运行 + 触摸命中验证通过，上云。
 - 2026-12-18：目录整理——三个项目按「序号_项目名」归到 `miniprogram/` 下，一个项目一个文件夹，互不覆盖。
@@ -81,3 +81,10 @@
 - **一个项目一个文件夹**：新项目在 `miniprogram/` 下新建「序号_项目名」，不混放、不嵌套、不直接丢根目录。
 - **一个项目一份配置**：每个项目自带 game.js / game.json / project.config.json；共用资源放 `assets/`，不塞进项目私有目录。
 - **提交前**：`scan_secrets.py` 过一遍；提交带 Issue 号（A 级）；别碰 `miniprogram/` 以外其它项目的改动。
+- **★ 铁律（老泡儿 2026-12-24 拍板）：只要是微信小游戏 / 微信小程序，必须加「分享给朋友」+「分享到朋友圈」**。初始化就写死，缺了转发按钮是灰的、堵死裂变拉新：
+  ```javascript
+  wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+  wx.onShareAppMessage(function () { return { title: '…', imageUrl: '本地分享图', query: '' }; });
+  wx.onShareTimeline(function () { return { title: '…', imageUrl: '本地分享图', query: '' }; });
+  ```
+  `menus` 参数是关键（只传 `withShareTicket` 照样灰）；分享图放项目内且确认 `packOptions.ignore` 没排除；验收必查真机右上角转发按钮可点。教训出处：乘法格斗王 1.0.5 上线转发灰色（Issue #489）。
