@@ -2766,6 +2766,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
                 roll -= weights[i];
                 if (roll <= 0) { chosen = options[i]; break; }
             }
+            // 硬规则（老泡儿实测绕墙仍严重）：沿墙线连续走超过 ringMaxCells(默认30) 格，
+            // 必须转进内格；只从 guardTurn 允许的方向（不 180° 掉头）里挑内格，转完计数清零。
+            if (hereOnRing && (e.ringCells || 0) > TUNING.ringMaxCells) {
+                const innerOpts = options.filter((d) => !onRing(h.x + d.x, h.y + d.y) && this.guardTurn(e, d));
+                if (innerOpts.length) {
+                    chosen = innerOpts[Math.floor(this.rng.next() * innerOpts.length)];
+                    e.ringCells = 0;
+                }
+            }
             e.desiredDir = chosen;
         }
         void index;`;
@@ -2784,6 +2793,9 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         if (e.recentCells[e.recentCells.length - 1] !== hk) {
             e.recentCells.push(hk);
             if (e.recentCells.length > 16) e.recentCells.shift();
+            // 沿墙线连续走的格数：进内格立刻清零（老泡儿硬规则：超 ringMaxCells 强制转内格）
+            const headOnRing = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
+            e.ringCells = headOnRing ? (e.ringCells || 0) + 1 : 0;
         }
         // 卡墙兜底：同格滞留超过 1.2s 就强制换方向，防止顶墙原地打转。`;
         js = js.replace(aiAnchor, aiNew).replace(aiLf, aiNew.replace(/\r\n/g, '\n'));
@@ -2797,8 +2809,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         e.ringStay = (onRingNow && chase <= 0 && !tailChaser) ? (e.ringStay || 0) + dt : 0;
         // 期望方向才是 advance 实际要走的；顶墙重选只看 e.dir 会每帧覆盖新方向，
         // 造成边道拐角上下横跳（老泡儿实测「转圈太频繁」真凶），改判 desiredDir。
-        const reroll = chase > 0 || tailChaser
-            ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
+        // 沿墙线格数超上限必须重选方向（硬规则触发闸门），否则只在真路口极低频重选
+        const ringForced = onRingNow && (e.ringCells || 0) > TUNING.ringMaxCells;
+        const reroll = chase > 0 || tailChaser || ringForced
+            ? (ringForced ? true : (this.rng.next() < dt * 0.6 / TUNING.timeScale))
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
         // 第3条：定位点存在时，只有比玩家身体长的 NPC（红龙）强制奔 beacon（老泡儿规定），
         // 等长/更短的龙不参与；去死端途中者 selfDestructTarget 除外，不掉头。
@@ -2826,6 +2840,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             '    ringStayWeight: 0.12,    // 四周通路内继续贴边走的权重倍率，越小越不绕圈\n' +
             '    ringEscapeAfter: 1.2,    // 贴边滞留超过该秒数强制往内圈钻（老泡儿实测降频二次收紧）\n' +
             '    ringReentryWeight: 0.05, // 内圈往边道回流的权重倍率，越小越少回流（改 0.22 → 0.05）\n' +
+            '    ringMaxCells: 30,        // 沿墙线连续走超过该格数强制转进内格，转完计数清零（tuning.env 可调）\n' +
             '    enemiesOnField: 3,       // 场上常驻敌龙条数（tuning.env 可调，补位与开局都按 min(enemiesOnField, enemiesRemaining)）\n' +
             '    // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）\n' +
             '    rageWarnSeconds: 3,\n' +

@@ -1260,8 +1260,46 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
     assert(oldSrc !== src, '旧版基线应确实还原顶墙每帧重选');
     const old = measure(oldSrc);
     console.log('DBG ring turns new', cur.turns, 'old', old.turns);
-    assert(cur.turns < old.turns * 0.35,
-        '新逻辑转向次数应显著低于旧逻辑，实为新 ' + cur.turns + ' / 旧 ' + old.turns);
+    assert(cur.turns < old.turns * 0.45,
+        '新逻辑转向次数应显著低于旧逻辑（含沿墙 30 格强制内切），实为新 ' + cur.turns + ' / 旧 ' + old.turns);
+});
+ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计数', () => {
+    assert(src.includes('ringMaxCells: 30'), 'TUNING 应有沿墙格数上限 ringMaxCells=30');
+    assert(src.includes('e.ringCells = headOnRing ? (e.ringCells || 0) + 1 : 0;'), '进新格应累计墙线格数，进内格清零');
+    assert(src.includes('if (hereOnRing && (e.ringCells || 0) > TUNING.ringMaxCells)'), '超上限应触发强制内切');
+    assert(src.includes('e.ringCells = 0;'), '强制内切后应清零计数');
+    // 动态：造一条沿墙线走了 31 格的 NPC，应被强选内格方向并清零计数
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    let verified = false;
+    for (let seed = 1; seed <= 40 && !verified; seed++) {
+        const g = t.createGame(t.generateMaze(seed), seed);
+        const e = g.enemies[0];
+        e.warning = 0; e.firstStepPending = false;
+        g.chaseTimers[0] = 0;
+        g.beacon = null;
+        // 找一个墙线格，且其可行方向里有内格出口
+        const cols = g.maze.cols, rows = g.maze.rows;
+        const onRing = (x, y) => x <= 2 || x >= cols - 3 || y <= 2 || y >= rows - 3;
+        for (let y = 0; y < rows && !verified; y++) {
+            for (let x = 0; x < cols && !verified; x++) {
+                if (g.maze.isWall(x, y) || !onRing(x, y)) continue;
+                const opts = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}].filter(d => g.maze.canStep(x, y, d.x, d.y));
+                // 让内格出口存在于 options 里（不可与 e.dir 反向），且过 guardTurn
+                const inner = opts.filter(d => !onRing(x + d.x, y + d.y));
+                if (!inner.length) continue;
+                const innerDir = inner[0];
+                const perp = innerDir.x !== 0 ? { x: 0, y: 1 } : { x: 1, y: 0 };
+                e.cells = [{ x, y }, { x: x - perp.x, y: y - perp.y }];
+                e.dir = perp; e.desiredDir = perp;
+                e.ringCells = t.TUNING.ringMaxCells + 1;
+                g.pickAiDirection(e, 0, false, false);
+                const pickedInner = inner.some(d => e.desiredDir && e.desiredDir.x === d.x && e.desiredDir.y === d.y);
+                if (pickedInner && e.ringCells === 0) verified = true;
+            }
+        }
+    }
+    assert(verified, '沿墙超 30 格后应强制选内格方向并清零计数');
 });
 ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击杀递减、顶栏不挤占', () => {
     assert(src.includes('const remainFoes = Math.max(0, app.game.enemiesRemaining);'),
