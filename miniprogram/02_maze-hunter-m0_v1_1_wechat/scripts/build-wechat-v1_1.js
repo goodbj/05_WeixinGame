@@ -457,17 +457,22 @@ js = js.replace(bgmRe, bgmSynth.trim());
     if (!warnAnchor.test(js)) die('enemy.warning 锚点未找到');
     js = js.replace(warnAnchor, warnInject);
 
-    // e3. updateAi：落地首步若 firstStepPending，直接用 spawnDir 推进，再恢复正常 AI 决策
+    // e3. updateAi：落地首格必须严格按 spawnDir 迈出去，迈进去之前不许任何 AI（红龙奔定位点/追击/重选方向）
+    //     把 desiredDir 拧走——老泡儿实测「闪烁时头朝向和出生后行走方向不一致」的真凶就是
+    //     firstStepPending 第一帧就清掉、而那一帧 moveProgress 还没到 1，下一帧就被 beacon 改向。
     const aiAnchor = /(    updateAi\(e, index, dt\) \{\r?\n)(        const head = e\.cells\[0\];)/;
     const aiInject = (m0, a, b) => a +
 `        if (e.firstStepPending) {
-            e.firstStepPending = false;
-            if (e.spawnDir && this.maze.canStep(e.cells[0].x, e.cells[0].y, e.spawnDir.x, e.spawnDir.y)) {
+            const h0 = e.cells[0];
+            if (e.spawnDir && this.maze.canStep(h0.x, h0.y, e.spawnDir.x, e.spawnDir.y)) {
                 e.dir = { x: e.spawnDir.x, y: e.spawnDir.y };
                 e.desiredDir = { x: e.spawnDir.x, y: e.spawnDir.y };
                 this.updateCreature(e, dt);
+                // 头真正进入下一格才算首步走完，此时才交还 AI 决策权
+                if (e.cells[0].x !== h0.x || e.cells[0].y !== h0.y) e.firstStepPending = false;
                 return;
             }
+            e.firstStepPending = false;
         }
 ` + b;
     if (!aiAnchor.test(js)) die('updateAi 锚点未找到');

@@ -5107,13 +5107,16 @@ class Game {
     }
     updateAi(e, index, dt) {
         if (e.firstStepPending) {
-            e.firstStepPending = false;
-            if (e.spawnDir && this.maze.canStep(e.cells[0].x, e.cells[0].y, e.spawnDir.x, e.spawnDir.y)) {
+            const h0 = e.cells[0];
+            if (e.spawnDir && this.maze.canStep(h0.x, h0.y, e.spawnDir.x, e.spawnDir.y)) {
                 e.dir = { x: e.spawnDir.x, y: e.spawnDir.y };
                 e.desiredDir = { x: e.spawnDir.x, y: e.spawnDir.y };
                 this.updateCreature(e, dt);
+                // 头真正进入下一格才算首步走完，此时才交还 AI 决策权
+                if (e.cells[0].x !== h0.x || e.cells[0].y !== h0.y) e.firstStepPending = false;
                 return;
             }
+            e.firstStepPending = false;
         }
         const head = e.cells[0];
         // 最近走过格短记忆（防边道频繁绕圈）：进新格才记，最多留 16 格

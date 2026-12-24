@@ -1639,5 +1639,44 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '首页仍须点「开始游戏」按钮进入');
 });
 
+ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐只一致（多种子动态）', () => {
+    const T = sandbox.__mazeTest;
+    // 首步必须迈入新格才解锁 AI，不能第一帧就清 firstStepPending（否则移动不足 1 格就被 beacon/AI 拧向）
+    assert(src.includes('if (e.cells[0].x !== h0.x || e.cells[0].y !== h0.y) e.firstStepPending = false;'),
+        '落地首步应等头真正进入下一格才解除锁定');
+    const DIRECTIONS = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+    let checked = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+        const g = T.createGame(T.generateMaze(seed), seed);
+        const seen = new Set();
+        for (let frame = 0; frame < 350; frame++) {
+            g.update(0.05);
+            for (const e of g.enemies) {
+                if (!e.alive || e.warning <= 0 || !e.spawnDir || seen.has(e)) continue;
+                seen.add(e);
+                const spawnDir = { x: e.spawnDir.x, y: e.spawnDir.y };
+                const cell = { x: e.cells[0].x, y: e.cells[0].y };
+                assert(DIRECTIONS.some(d => d.x === spawnDir.x && d.y === spawnDir.y) &&
+                       g.maze.canStep(cell.x, cell.y, spawnDir.x, spawnDir.y),
+                       'seed ' + seed + ' 预警 spawnDir 必须是可行方向');
+                let w = 0;
+                while (e.alive && e.warning > 0 && w++ < 100) g.update(0.05);
+                let first = null;
+                for (let k = 0; k < 80 && e.alive; k++) {
+                    const before = { x: e.cells[0].x, y: e.cells[0].y };
+                    g.update(0.05);
+                    const d = { x: e.cells[0].x - before.x, y: e.cells[0].y - before.y };
+                    if (d.x || d.y) { first = d; break; }
+                }
+                assert(first && first.x === spawnDir.x && first.y === spawnDir.y,
+                    'seed ' + seed + ' 出生格 ' + cell.x + ',' + cell.y + ' 闪烁朝向 ' +
+                    spawnDir.x + ',' + spawnDir.y + ' 与首步 ' + (first ? first.x + ',' + first.y : '无') + ' 不一致');
+                checked++;
+            }
+        }
+    }
+    assert(checked >= 80, '应覆盖至少 80 次 NPC 出生，实为 ' + checked);
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
