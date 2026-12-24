@@ -3201,14 +3201,18 @@ const TUNING = {
     killsToWin: 10,          // 每关击杀 10 个 NPC 才算赢
     ringInnerExitChance: 0.45, // 四周通路游走时，每次决策向内侧切出的额外加权概率（老泡儿实测降频）
     ringStayWeight: 0.12,    // 四周通路内继续贴边走的权重倍率，越小越不绕圈
+    ringEscapeAfter: 1.2,    // 贴边滞留超过该秒数强制往内圈钻（老泡儿实测降频二次收紧）
+    ringReentryWeight: 0.05, // 内圈往边道回流的权重倍率，越小越少回流（改 0.22 → 0.05）
+    enemiesOnField: 3,       // 场上常驻敌龙条数（补位逻辑，少了自动补；站桩等爆头的自尽龙不算）
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
     // 第2条：最后一只 NPC 超时自尽：倒计时范围（秒），超时寻路死端消失
     lastNpcTimeoutMin: 60,
     lastNpcTimeoutMax: 120,
     // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
-    beaconRollInterval: 6,
+    beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
+    beaconRedBoost: 1.25,    // 红龙（节数比玩家多的敌龙）奔定位点的速度加成倍率
     maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
@@ -3241,6 +3245,26 @@ const TUNING = {
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
+    // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
+    const ENV_OVERRIDES = {
+        enemiesOnField: 3,
+        killsToWin: 10,
+        beaconRollInterval: 1,
+        beaconMax: 10,
+        beaconRedBoost: 1.25,
+        rageWarnSeconds: 3,
+        lastNpcTimeoutMin: 60,
+        lastNpcTimeoutMax: 120,
+        ringInnerExitChance: 0.45,
+        ringStayWeight: 0.12,
+        ringEscapeAfter: 1.2,
+        ringReentryWeight: 0.05,
+        maxLives: 3,
+        respawnInvincible: 1.6,
+        killLifeEvery: 3,
+        extraLifeScore: 200,
+        playerSpeedBonus: 1.08,
+    };
 const TUNING_DEFAULTS = Object.assign({}, TUNING);
 const LEVELS = [
     { speedScale: 1.0, chaseRange: 7, chaseChance: 1 / 10, chaseDurationMin: 4, chaseDurationMax: 8, enemyFireMin: 2.2, enemyFireMax: 4.2, tailChaseInterval: 25, tailChaseDuration: 12,
@@ -3273,6 +3297,8 @@ function applyLevel(level, round) {
     TUNING.tailChaseInterval /= mul; TUNING.tailChaseDuration *= mul; // 追尾更频繁更久
     TUNING.playerBulletSpeed *= TUNING.speedScale; // 玩家弹速随关卡+轮数同步提速（与单头同倍率，子弹永远追得上头）
     TUNING.bulletSpeed *= TUNING.speedScale;       // NPC 弹速随关卡+轮数同步提速
+    // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定
+    Object.assign(TUNING, ENV_OVERRIDES);
     return cfg;
 }
 const CELL = 24; // 逻辑格边长（像素）
@@ -4531,8 +4557,7 @@ class Game {
     }
     /** 造一个预警 NPC（闪烁 3 秒后正式落地）。NPC 数量由 spawnedCount 控制，最多 10 个。 */
     beginSpawnWarning() {
-        if (this.spawnedCount >= TUNING.npcSpawnTotal || this.phase !== 'playing')
-            return;
+        if (this.phase !== 'playing') return; // 第4条：常驻补位无总产量上限（spawnedCount 只做行为轮换编号）
         if (!this.cornerPool.length) this.refillCorners();
         const [x, y] = this.cornerPool.shift();
         const idx = this.spawnedCount;
@@ -4733,8 +4758,10 @@ class Game {
         }
         // 维持场上常驻 3 个 NPC（含预警）：不足就逐个补，间隔 0.6s 避免瞬间全出。
         // 旧逻辑靠杀敌设一次 cooldown 只补一个——连杀时场上会掉到 1 个不回补。
-        const aliveCount = this.enemies.filter((e) => e.alive).length;
-        if (aliveCount < 3 && this.spawnedCount < TUNING.npcSpawnTotal && this.phase === 'playing') {
+        // 第4条：场上常驻 enemiesOnField 条（站桩等爆头的自尽龙不算存活名额）。
+        // 旧逻辑 spawnedCount < npcSpawnTotal 卡补位：死端自爆也耗总数，杀到 10 条后场上掉到 2 条不补——去掉。
+        const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length;
+        if (aliveCount < TUNING.enemiesOnField && this.phase === 'playing') {
             if (this.spawnCooldown > 0) this.spawnCooldown -= dt;
             if (this.spawnCooldown <= 0) {
                 this.beginSpawnWarning();
@@ -4820,7 +4847,7 @@ class Game {
     }
     updateCreature(c, dt) {
         // 狂暴只提速行走（×5 快过子弹），子弹速度、转向规则、长度一律不变。
-        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1));
+        this.advance(c, dt, speedForLength(c.cells.length) * (c.rageTimer > 0 ? 5 : 1) * (c.beaconBoost ? TUNING.beaconRedBoost : 1));
     }
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
     /** NPC 自然消亡（死胡同自爆等）：计入击杀并启动补位，避免最后一只没了游戏停滞。 */
@@ -5020,18 +5047,34 @@ class Game {
         }
         return null;
     }
-    /** 沿路径走一步：把 NPC 的 desiredDir 设为下一格方向。 */
+    /** 沿路径走一步：把 NPC 的 desiredDir 设为下一格方向（禁突然 180° 掉头）。 */
     stepAlongPath(e, path) {
         if (!path || path.length < 2) return;
         const head = e.cells[0];
         const next = path[1]; // path[0] 是当前格
-        e.desiredDir = { x: next.x - head.x, y: next.y - head.y };
+        e.desiredDir = this.guardTurn(e, { x: next.x - head.x, y: next.y - head.y });
     }
     /** 寻路一步：从 from 出发朝 goal 的下一步方向；不可达返回 null。 */
     navStepTowards(from, goal) {
         const path = this.navFindPathUnlimited(from, goal);
         if (!path || path.length < 2) return null;
         return { x: path[1].x - from.x, y: path[1].y - from.y };
+    }
+    /** 第4条：NPC 任何时候不允许突然 180° 掉头。
+     *  wantDir 若与当前行进方向 e.dir 完全反向：从可行方向里挑一个与 wantDir 夹角最小的非反向方向，
+     *  让 NPC 先拐弯绕行；仅当反向是唯一出路（严格死胡同）才允许掉头逃生。 */
+    guardTurn(e, wantDir) {
+        const head = e.cells[0];
+        const backX = -e.dir.x, backY = -e.dir.y;
+        if (!(wantDir.x === backX && wantDir.y === backY)) return wantDir;
+        const open = DIRECTIONS.filter((d) => this.maze.canStep(head.x, head.y, d.x, d.y) && !(d.x === backX && d.y === backY));
+        if (!open.length) return wantDir; // 只剩反向一条出路（死胡同），允许掉头逃生
+        let best = open[0], bestScore = Infinity;
+        for (const d of open) {
+            const score = Math.abs(d.x - wantDir.x) + Math.abs(d.y - wantDir.y);
+            if (score < bestScore) { bestScore = score; best = d; }
+        }
+        return best;
     }
     /** 第3条：定位点机制。滚动判定（每 beaconRollInterval 秒掷 0~beaconMax，掷0则在玩家头格立 beacon）；
      *  beacon 存在时，场上所有 NPC（去死端途中者除外）强制奔 beacon；任意 NPC 到达 beacon 格则 beacon 清除，NPC 恢复自由 AI。
@@ -5120,9 +5163,12 @@ class Game {
         // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget 除外，不掉头）。
         const toBeacon = this.beacon && !e.selfDestructTarget;
         if (toBeacon) {
+            e.beaconBoost = e.cells.length > this.player.cells.length; // 红龙（节数比玩家多）优先奔 beacon，速度更快
             const step = this.navStepTowards(head, this.beacon);
-            if (step) e.desiredDir = step;
+            if (step) e.desiredDir = this.guardTurn(e, step); // 禁突然 180° 掉头
             else this.beacon = null; // 不可达则撤销定位点
+        } else {
+            e.beaconBoost = false;
         }
         // 去死端途中者按自毁路径走，不走普通 AI 选向（避免被 pickAiDirection 覆盖掉自毁方向）。
         if ((!toBeacon && !e.selfDestructTarget) && (!this.canDesire(e) || stuck || reroll))
@@ -5172,7 +5218,7 @@ class Game {
             // 边道滞留逃逸锁：贴边逛超过阈值就强制往内圈钻，直到真正跨进内圈才解锁。
             // 概率闸门是每次决策独立掷骰子，没法保证「不赖着不走」；滞留时间驱动才有上界。
             // 连最近的向内岔口都还隔着几格时，用「离内圈还有几步」给方向加权，主动奔入口去，不再沿环傻绕。
-            const escapingRing = !chasing && !tailMode && (e.ringStay || 0) > 2.5 * TUNING.timeScale;
+            const escapingRing = !chasing && !tailMode && (e.ringStay || 0) > TUNING.ringEscapeAfter * TUNING.timeScale;
             const distToInner = (x, y) => {
                 if (!onRing(x, y)) return 0;
                 for (const d of DIRECTIONS) {
@@ -5190,10 +5236,14 @@ class Game {
                 }
                 return best;
             };
+            // 硬约束（老泡儿实测绕边路仍严重）：边道上有一步能进内圈的出口 → 强选内切，不再靠概率。
+            const hasDirectInner = options.some((d) => !onRing(h.x + d.x, h.y + d.y));
             for (let i = 0; i < options.length; i++) {
                 const nx = h.x + options[i].x, ny = h.y + options[i].y;
                 const targetOnRing = onRing(nx, ny);
-                if (hereOnRing) {
+                if (hereOnRing && hasDirectInner) {
+                    weights[i] = targetOnRing ? 0.02 : 12; // 有内圈出口必钻内圈，贴边压死
+                } else if (hereOnRing) {
                     if (targetOnRing) {
                         weights[i] *= escapingRing ? 0.04 : TUNING.ringStayWeight;
                         if (escapingRing) weights[i] *= Math.max(0.15, 1 / (distToInner(nx, ny) - 1));
@@ -5201,7 +5251,7 @@ class Game {
                         weights[i] *= escapingRing ? 8 : 4;
                     }
                 } else if (targetOnRing) {
-                    weights[i] *= 0.22; // 内圈少往边道回流
+                    weights[i] *= TUNING.ringReentryWeight; // 内圈少往边道回流（0.22 → 0.05）
                 }
             }
             let total = 0;

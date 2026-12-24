@@ -1036,6 +1036,36 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（
     assert(e.rageTimer === 0 && e2.rageTimer === 0, '场上不止 1 只 NPC 时不应激活狂暴');
 });
 
+ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 条 + 集中配置 tuning.env', () => {
+    const t = sandbox.__mazeTest;
+    // ① guardTurn 存在且被调用
+    assert(src.includes('guardTurn(e, wantDir)'), '应有 guardTurn 函数定义');
+    assert(src.includes('this.guardTurn(e, step)'), 'beacon 分支应调用 guardTurn');
+    assert(src.includes('e.desiredDir = this.guardTurn(e, { x: next.x - head.x'), 'stepAlongPath 应调用 guardTurn');
+    // ② 红龙奔定位点加成（beaconBoost）在 updateCreature 乘上
+    assert(src.includes('c.beaconBoost ? TUNING.beaconRedBoost : 1'), 'updateCreature 应叠加 beaconRedBoost');
+    assert(src.includes('e.beaconBoost = e.cells.length > this.player.cells.length'), '红龙判定应比玩家节数多');
+    // ③ 补位用 enemiesOnField、排除站桩、spawnedCount 不再卡上限
+    assert(src.includes('const aliveCount = this.enemies.filter((e) => e.alive && !e.selfDestructArrived).length'),
+        '补位条件应排除站桩等爆头的自尽龙');
+    assert(src.includes('if (aliveCount < TUNING.enemiesOnField && this.phase === \'playing\')'),
+        '补位条件应使用 TUNING.enemiesOnField');
+    assert(src.includes("if (this.phase !== 'playing') return;"), 'beginSpawnWarning 不应再检查 spawnedCount');
+    // ④ 边道硬约束：有内圈出口必钻
+    assert(src.includes('const hasDirectInner = options.some'), '应有边道内圈出口判定');
+    assert(src.includes('if (hereOnRing && hasDirectInner)'), '边道有内圈出口应强制选内切');
+    // ⑤ env 配置注入（ENV_OVERRIDES）
+    assert(src.includes('const ENV_OVERRIDES = {'), '应有集中配置常量块');
+    assert(src.includes('Object.assign(TUNING, ENV_OVERRIDES);'), 'applyLevel 尾部应压一遍 env 设定');
+    // ⑥ beaconRollInterval 改为 1 秒
+    assert(src.includes('beaconRollInterval: 1'), '定位点掷色子间隔应为 1 秒');
+    // ⑦ TUNING 新增字段：enemiesOnField, ringEscapeAfter, ringReentryWeight, beaconRedBoost
+    assert(src.includes('enemiesOnField: 3'), '应有场上常驻敌龙条数参数');
+    assert(src.includes('ringEscapeAfter: 1.2'), '应有边道逃逸阈值参数');
+    assert(src.includes('ringReentryWeight: 0.05'), '应有边道回流权重参数');
+    assert(src.includes('beaconRedBoost: 1.25'), '应有红龙奔定位点速度加成');
+});
+
 ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展示、面板渲染、点击不误触、结算落盘', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
