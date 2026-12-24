@@ -696,11 +696,23 @@
   requestAnimationFrame(frame);
 
   // 分享入口：右上角菜单带出分享图，零成本拉新（share_600x480.jpg 已在 promo_assets）
-  if (typeof wx.showShareMenu === 'function') wx.showShareMenu({ withShareTicket: true });
+  // ★ menus 必须显式声明，缺了转发按钮就是灰的（微信官方口径）
+  if (typeof wx.showShareMenu === 'function') {
+    wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+  }
   if (typeof wx.onShareAppMessage === 'function') {
     wx.onShareAppMessage(function () {
       return {
         title: '乘法格斗王 · 西部枪战',
+        imageUrl: 'promo_assets/share_600x480.jpg',
+        query: ''
+      };
+    });
+  }
+  if (typeof wx.onShareTimeline === 'function') {
+    wx.onShareTimeline(function () {
+      return {
+        title: '乘法格斗王 · 西部枪战，答对开枪练口算',
         imageUrl: 'promo_assets/share_600x480.jpg',
         query: ''
       };
