@@ -1542,7 +1542,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
     // 剩余敌龙计数徽章（老泡儿 2026-12-23：放底栏摇杆与开火之间，水晶玻璃卡 + 龙头徽记 + 大号数字）
     {
-        const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));
+        const remainFoes = Math.max(0, app.game.enemiesRemaining);
         const bx = 166, by = y + 64;
         uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);
         ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
@@ -1559,7 +1559,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     }
     // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
     {
-        const remainEnemies = Math.max(0, TUNING.killsToWin - app.game.kills);
+        const remainEnemies = Math.max(0, app.game.enemiesRemaining);
         let tip;
         if (app.hud.bannerTimer > 0) {
             tip = app.hud.banner;
@@ -2847,17 +2847,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             js = js.replace(applyEndAnchor, applyEndAnchor + '\n    // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定\n    Object.assign(TUNING, ENV_OVERRIDES);');
         }
 
-        // 第4条：补位逻辑 bug 修复——场上应常驻 enemiesOnField 条（默认3），不足及时补。
-        // 旧逻辑被 spawnedCount < npcSpawnTotal(=10) 卡死：NPC 死端自爆也算击杀、同样消耗总数，
-        // 杀到 10 条后场上掉到 2 条不再补。改为只看存活数，npcSpawnTotal 不再限制补位。
+        // 第4条：补位上限必须挂计数器——计数器剩 3 时场上最多 3 条，剩 2 时最多 2 条，剩 0 不再出龙。
+        // 旧逻辑只按 TUNING.enemiesOnField 硬补，导致计数器减到 0 时场上还杵着 2~3 条活龙。
         {
-            const replenishAnchor = '        const aliveCount = this.enemies.filter((e) => e.alive).length;\r\n        if (aliveCount < 3 && this.spawnedCount < TUNING.npcSpawnTotal && this.phase === \'playing\') {';
+            const replenishAnchor = '        const aliveCount = this.enemies.filter((e) => e.alive).length;\r\n        if (aliveCount < Math.min(TUNING.enemiesOnField, this.enemiesRemaining) && this.phase === \'playing\') {';
             const replenishLf = replenishAnchor.replace(/\r\n/g, '\n');
             if (!js.includes(replenishAnchor) && !js.includes(replenishLf)) die('第4条：补位条件锚点未找到');
-            const replenishNew = `        // 第4条：场上常驻 enemiesOnField 条（任何死亡都算，计数器都要减 1）。
-        // 旧逻辑 spawnedCount < npcSpawnTotal 卡补位：死端自爆也耗总数，杀到 10 条后场上掉到 2 条不补——去掉。
+            const replenishNew = `        // 第4条：补位上限 = min(场上常驻数, 剩余配额)，计数器剩几条场上最多几条，剩 0 不再刷 NPC。
         const aliveCount = this.enemies.filter((e) => e.alive).length;
-        if (aliveCount < TUNING.enemiesOnField && this.phase === 'playing') {`;
+        if (aliveCount < Math.min(TUNING.enemiesOnField, this.enemiesRemaining) && this.phase === 'playing') {`;
             js = js.replace(replenishAnchor, replenishNew).replace(replenishLf, replenishNew.replace(/\r\n/g, '\n'));
         }
         {

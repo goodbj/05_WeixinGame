@@ -3941,7 +3941,7 @@ class Game {
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
-        this.enemiesRemaining = 10; // NPC 总数 10 条，死一条减 1，剩 0 时胜利
+        this.enemiesRemaining = TUNING.killsToWin; // NPC 总数，死一条减 1，剩 0 时胜利
         this.lives = TUNING.maxLives; // 普通命初始 3 条（满血复活按 initialLength 节；头命独立存在 headLives）
         this.headLives = 0;  // 奖励头命：每 3 次爆头 +1 颗头，复活时只有头（跑得最快）
         this.headShots = 0;  // 子弹爆头次数（对撞不算），用于奖励头命
@@ -4178,8 +4178,9 @@ class Game {
         }
         // 维持场上常驻 3 个 NPC（含预警）：不足就逐个补，间隔 0.6s 避免瞬间全出。
         // 旧逻辑靠杀敌设一次 cooldown 只补一个——连杀时场上会掉到 1 个不回补。
+        // 补位上限 = min(场上常驻数, 剩余配额)：计数器剩 3 时最多 3 条，剩 2 时最多 2 条，剩 0 不再出龙。
         const aliveCount = this.enemies.filter((e) => e.alive).length;
-        if (aliveCount < 3 && this.spawnedCount < TUNING.npcSpawnTotal && this.phase === 'playing') {
+        if (aliveCount < Math.min(TUNING.enemiesOnField, this.enemiesRemaining) && this.phase === 'playing') {
             if (this.spawnCooldown > 0) this.spawnCooldown -= dt;
             if (this.spawnCooldown <= 0) {
                 this.beginSpawnWarning();
@@ -4273,7 +4274,7 @@ class Game {
             this.tailChaseTarget = null;
             this.tailChaseRemain = 0;
         }
-        if (e.warning > 0) return; // 预警中的不算击杀，补位仍由原预警流程管
+        if (e.warning > 0) { this.enemiesRemaining--; return; } // 预警中死亡同样算死亡，计数减 1（不记击杀/得分）
         this.kills++;
         this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
         this.score += cause === 'deadend' ? 5 : 10;
@@ -5406,7 +5407,7 @@ function drawHud(ctx, app) {
     text(ctx, t('shortTitle'), 16, 18, 14, '#e8fff8', 'left', '700');
     text(ctx, `${t('score')} ${hud.score}`, VIEW_W - 16, 18, 14, '#ffe27a', 'right', '700');
     // 第二行：关卡·时间（左）· 剩余敌龙（中）· 剩余生命（右）
-    const remainEnemies = Math.max(0, TUNING.killsToWin - game.kills);
+    const remainEnemies = Math.max(0, game.enemiesRemaining);
     text(ctx, t('level', app.round, app.level), 16, 39, 11, '#b9f4e6', 'left', '700');
     text(ctx, `${t('foes')} ${remainEnemies}`, VIEW_W / 2 + 24, 39, 11, '#ff9aaa', 'center', '700');
     // 命数文字显示（右侧两行，命数到顶不再奖励，不撑破 UI）

@@ -1048,8 +1048,8 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
     // ③ 补位用 enemiesOnField、spawnedCount 不再卡上限；任何死亡都算，站桩龙照常算存活名额
     assert(src.includes('const aliveCount = this.enemies.filter((e) => e.alive).length'),
         '补位条件应只统计存活 NPC，不再排除站桩龙');
-    assert(src.includes('if (aliveCount < TUNING.enemiesOnField && this.phase === \'playing\')'),
-        '补位条件应使用 TUNING.enemiesOnField');
+    assert(src.includes('if (aliveCount < Math.min(TUNING.enemiesOnField, this.enemiesRemaining) && this.phase === \'playing\')'),
+        '补位条件应使用 TUNING.enemiesOnField 且不超过剩余配额 enemiesRemaining');
     assert(src.includes("if (this.phase !== 'playing') return;"), 'beginSpawnWarning 不应再检查 spawnedCount');
     // ④ 边道硬约束：有内圈出口必钻
     assert(src.includes('const hasDirectInner = options.some'), '应有边道内圈出口判定');
@@ -1264,8 +1264,8 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
         '新逻辑转向次数应显著低于旧逻辑，实为新 ' + cur.turns + ' / 旧 ' + old.turns);
 });
 ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击杀递减、顶栏不挤占', () => {
-    assert(src.includes('const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));'),
-        '底栏应有剩余敌龙计数计算');
+    assert(src.includes('const remainFoes = Math.max(0, app.game.enemiesRemaining);'),
+        '底栏应读取 enemiesRemaining 作为剩余敌龙计数');
     assert(src.includes('const bx = 166, by = y + 64;') && src.includes('uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);'),
         '敌龙计数徽章应位于底栏摇杆(62)与开火(256)之间');
     assert(src.includes("text(ctx, t('foes'), bx, by - 8") && src.includes('uiGlow(ctx, String(remainFoes)'),
@@ -1282,10 +1282,12 @@ ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击�
         set(tg, k, v) { return true; },
     });
     app.game.kills = 3;
+    app.game.enemiesRemaining = 7;
     sandbox.__mazeTest.drawTouchControls(rctx, app);
     assert(drawn.filter(d => d[0] === 'fillText' && d[1][0] === '7').length >= 1,
-        '击杀 3 / 需 10 时应绘出剩余 7 只敌龙');
+        '剩余配额 7 时应绘出剩余 7 只敌龙');
     app.game.kills = 0;
+    app.game.enemiesRemaining = 10;
 });
 
 ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初始化', () => {

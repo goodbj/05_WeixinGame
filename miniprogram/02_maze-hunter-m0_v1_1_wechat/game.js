@@ -4485,7 +4485,7 @@ class Game {
         this.elapsed = 0;
         this.score = 0;
         this.kills = 0;
-        this.enemiesRemaining = 10; // NPC 总数 10 条，死一条减 1，剩 0 时胜利
+        this.enemiesRemaining = TUNING.killsToWin; // NPC 总数，死一条减 1，剩 0 时胜利
         this.lives = TUNING.maxLives; // 普通命初始 3 条（满血复活按 initialLength 节；头命独立存在 headLives）
         this.headLives = 0;  // 奖励头命：每 3 次爆头 +1 颗头，复活时只有头（跑得最快）
         this.headShots = 0;  // 子弹爆头次数（对撞不算），用于奖励头命
@@ -4758,10 +4758,11 @@ class Game {
         }
         // 维持场上常驻 3 个 NPC（含预警）：不足就逐个补，间隔 0.6s 避免瞬间全出。
         // 旧逻辑靠杀敌设一次 cooldown 只补一个——连杀时场上会掉到 1 个不回补。
-        // 第4条：场上常驻 enemiesOnField 条（任何死亡都算，计数器都要减 1）。
-        // 旧逻辑 spawnedCount < npcSpawnTotal 卡补位：死端自爆也耗总数，杀到 10 条后场上掉到 2 条不补——去掉。
+        // 补位上限 = min(场上常驻数, 剩余配额)：计数器剩 3 时最多 3 条，剩 2 时最多 2 条，剩 0 不再出龙。
+        // 第4条：补位上限 = min(场上常驻数, 剩余配额)，计数器剩几条场上最多几条，剩 0 不再刷 NPC。
+        // 第4条：补位上限 = min(场上常驻数, 剩余配额)，计数器剩几条场上最多几条，剩 0 不再刷 NPC。
         const aliveCount = this.enemies.filter((e) => e.alive).length;
-        if (aliveCount < TUNING.enemiesOnField && this.phase === 'playing') {
+        if (aliveCount < Math.min(TUNING.enemiesOnField, this.enemiesRemaining) && this.phase === 'playing') {
             if (this.spawnCooldown > 0) this.spawnCooldown -= dt;
             if (this.spawnCooldown <= 0) {
                 this.beginSpawnWarning();
@@ -4860,7 +4861,7 @@ class Game {
             this.tailChaseTarget = null;
             this.tailChaseRemain = 0;
         }
-        if (e.warning > 0) return; // 预警中的不算击杀，补位仍由原预警流程管
+        if (e.warning > 0) { this.enemiesRemaining--; return; } // 预警中死亡同样算死亡，计数减 1（不记击杀/得分）
         this.kills++;
         this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
         this.score += cause === 'deadend' ? 5 : 10;
@@ -7568,7 +7569,7 @@ function drawTouchControls(ctx, app) {
     ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
     // 剩余敌龙计数徽章（老泡儿 2026-12-23：放底栏摇杆与开火之间，水晶玻璃卡 + 龙头徽记 + 大号数字）
     {
-        const remainFoes = Math.max(0, TUNING.killsToWin - (app.game.kills || 0));
+        const remainFoes = Math.max(0, app.game.enemiesRemaining);
         const bx = 166, by = y + 64;
         uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);
         ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
@@ -7585,7 +7586,7 @@ function drawTouchControls(ctx, app) {
     }
     // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
     {
-        const remainEnemies = Math.max(0, TUNING.killsToWin - app.game.kills);
+        const remainEnemies = Math.max(0, app.game.enemiesRemaining);
         let tip;
         if (app.hud.bannerTimer > 0) {
             tip = app.hud.banner;
