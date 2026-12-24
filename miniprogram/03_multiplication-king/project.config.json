@@ -32,7 +32,17 @@
   "simulatorPluginLibVersion": {},
   "condition": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "03_乘法格斗王_物料" },
+      { "type": "folder", "value": "memory" },
+      { "type": "file", "value": "index.html" },
+      { "type": "file", "value": "make_avatar.py" },
+      { "type": "file", "value": "make_promo_assets.py" },
+      { "type": "file", "value": "verify.cjs" },
+      { "type": "file", "value": "code.fortify.config.json" },
+      { "type": "suffix", "value": ".md" },
+      { "type": "suffix", "value": ".bak" }
+    ],
     "include": []
   },
   "isGameTourist": false,
