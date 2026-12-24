@@ -54,11 +54,15 @@ function connectWs(port, onOpen, onMsg) {
     function send(obj) {
         const data = Buffer.from(JSON.stringify(obj), 'utf8');
         const len = data.length;
+        // 客户端帧按真机 wx.connectSocket 口径带掩码（WebSocket 规范要求，服务端必须解掩码）
+        const mask = crypto.randomBytes(4);
+        const masked = Buffer.from(data);
+        for (let i = 0; i < masked.length; i++) masked[i] ^= mask[i % 4];
         let head;
-        if (len < 126) head = Buffer.from([0x81, len]);
-        else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 126; head.writeUInt16BE(len, 2); }
-        else { head = Buffer.alloc(10); head[0] = 0x81; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
-        sock.write(Buffer.concat([head, data]));
+        if (len < 126) head = Buffer.from([0x81, 0x80 | len]);
+        else if (len < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 0x80 | 126; head.writeUInt16BE(len, 2); }
+        else { head = Buffer.alloc(10); head[0] = 0x81; head[1] = 0x80 | 127; head.writeBigUInt64BE(BigInt(len), 2); }
+        sock.write(Buffer.concat([head, mask, masked]));
     }
     return sock;
 }

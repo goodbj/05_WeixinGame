@@ -67,9 +67,13 @@ const wxStub = {
                 sent.push(obj);
                 const buf = Buffer.from(data, 'utf8');
                 const len = buf.length;
-                const head = len < 126 ? Buffer.from([0x81, len]) : Buffer.alloc(4);
-                if (len >= 126) { head[0] = 0x81; head[1] = 126; head.writeUInt16BE(len, 2); }
-                sock.write(Buffer.concat([head, buf]));
+                // 真机 wx.connectSocket 发的客户端帧一律带掩码，这里模拟真机帧
+                const mask = crypto.randomBytes(4);
+                const masked = Buffer.from(buf);
+                for (let i = 0; i < masked.length; i++) masked[i] ^= mask[i % 4];
+                const head = len < 126 ? Buffer.from([0x81, 0x80 | len]) : Buffer.alloc(4);
+                if (len < 126) { sock.write(Buffer.concat([head, mask, masked])); }
+                else { head[0] = 0x81; head[1] = 0x80 | 126; head.writeUInt16BE(len, 2); sock.write(Buffer.concat([head, mask, masked])); }
             },
             close: () => { sock.end(); },
         };

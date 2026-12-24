@@ -187,12 +187,22 @@ server.on('upgrade', (req, socket) => {
         buf = Buffer.concat([buf, chunk]);
         while (buf.length >= 2) {
             const op = buf[0] & 0x0f;
+            const masked = (buf[1] & 0x80) !== 0;
             let len = buf[1] & 0x7f, off = 2;
             if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
             else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
-            if (buf.length < off + len) return;
-            const payload = buf.slice(off, off + len);
-            buf = buf.slice(off + len);
+            const need = off + (masked ? 4 : 0) + len;
+            if (buf.length < need) return;
+            let payload;
+            if (masked) {
+                // WebSocket 客户端帧：header + maskKey(4B) + maskedPayload，掩码键在载荷前
+                const maskKey = buf.slice(off, off + 4);
+                payload = buf.slice(off + 4, off + 4 + len);
+                for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i % 4];
+            } else {
+                payload = buf.slice(off, off + len);
+            }
+            buf = buf.slice(off + (masked ? 4 : 0) + len);
             if (op === 0x8) { close(); socket.destroy(); return; }
             if (op === 0x9) { socket.write(Buffer.from([0x8a, 0])); continue; }
             if (op !== 0x1) continue;
