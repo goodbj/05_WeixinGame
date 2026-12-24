@@ -1066,6 +1066,33 @@ ok('新机制：180° 掉头防护 + 红龙奔定位点优先 + 补位常驻 3 �
     assert(src.includes('beaconRedBoost: 1.25'), '应有红龙奔定位点速度加成');
 });
 
+ok('第3条修正：已到死端等爆头的自尽龙不被定位点钩走（实测 bug）', () => {
+    const t = sandbox.__mazeTest;
+    // 静态：toBeacon 排除 selfDestructArrived，站桩龙在 AI 里冻结
+    assert(src.includes('this.beacon && !e.selfDestructTarget && !e.selfDestructArrived'),
+        'toBeacon 应排除已到死端等爆头的自尽龙');
+    assert(src.includes("this.aiStates[index] = '死端等爆头';"), '站桩自尽龙状态应标注死端等爆头');
+    assert(src.includes('e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived'),
+        '最后一只超时自尽统计应排除已到死端的站桩龙');
+    // 动态：构造站桩龙 + 身后 beacon，跑 updateAi 验证它不动、不被钩走
+    t.applyLevel(1, 1);
+    const g = t.createGame(t.generateMaze(7), 7);
+    const e = g.enemies[0];
+    g.enemies = [e];
+    e.warning = 0; e.firstStepPending = false;
+    e.selfDestructArrived = true;
+    e.dir = { x: 1, y: 0 };
+    e.desiredDir = { x: 1, y: 0 };
+    const h0 = { x: e.cells[0].x, y: e.cells[0].y };
+    g.beacon = { x: h0.x - 1, y: h0.y }; // 定位点立在正后方，正好会「掉头」的方向
+    for (let i = 0; i < 30; i++) g.updateAi(e, 0, 1 / 30);
+    assert(e.cells[0].x === h0.x && e.cells[0].y === h0.y,
+        '站桩自尽龙被定位点钩走后不应移动一格');
+    assert(e.desiredDir.x === 1 && e.desiredDir.y === 0,
+        '站桩自尽龙 desiredDir 不应被定位点覆盖成反向');
+    assert(e.beaconBoost === false, '站桩自尽龙不应有定位点加速');
+});
+
 ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展示、面板渲染、点击不误触、结算落盘', () => {
     const t = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;

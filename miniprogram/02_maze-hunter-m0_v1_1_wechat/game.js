@@ -4953,7 +4953,7 @@ class Game {
      *  超时未死则寻路到最近死端，到达即消失（不自爆动画、不计击杀、不补位）。
      */
     updateLastNpcSelfDestruct(dt) {
-        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0);
+        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0 && !e.selfDestructArrived);
         if (alive.length !== 1) {
             this.lastNpcTimer = 0;
             this.lastNpcTimeout = 0;
@@ -5151,6 +5151,13 @@ class Game {
         }
         this.chaseTimers[index] = chase;
         this.aiStates[index] = e.rageTimer > 0 ? '狂暴暴走' : ((chase > 0 || tailChaser) ? '追踪中' : '游走中');
+        // 已到死端等爆头的自尽龙（selfDestructArrived）：完全冻结——不追 beacon、不走 AI、不移动。
+        // 只等上面死端自爆检查（10秒）到期后 retireEnemy → 本关结束。
+        if (e.selfDestructArrived) {
+            e.beaconBoost = false;
+            this.aiStates[index] = '死端等爆头';
+            return;
+        }
         // 边道滞留计时：游走且待在四周通路时累加，进内圈/追击即清零。
         // 光靠每次决策独立掷骰子压不住连续绕圈，用时间上界保证偶发而非常态。
         const onRingNow = head.x <= 2 || head.x >= this.maze.cols - 3 || head.y <= 2 || head.y >= this.maze.rows - 3;
@@ -5160,8 +5167,8 @@ class Game {
         const reroll = chase > 0 || tailChaser
             ? (this.rng.next() < dt * 0.6 / TUNING.timeScale)
             : (openDirs.length >= 3 && this.rng.next() < dt * 0.04 / TUNING.timeScale); // 游走只在真路口极低频重选
-        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget 除外，不掉头）。
-        const toBeacon = this.beacon && !e.selfDestructTarget;
+        // 第3条：定位点存在时，场上所有 NPC 强制奔 beacon（去死端途中者 selfDestructTarget、已到死端等爆头者 selfDestructArrived 除外，不掉头）。
+        const toBeacon = this.beacon && !e.selfDestructTarget && !e.selfDestructArrived;
         if (toBeacon) {
             e.beaconBoost = e.cells.length > this.player.cells.length; // 红龙（节数比玩家多）优先奔 beacon，速度更快
             const step = this.navStepTowards(head, this.beacon);
