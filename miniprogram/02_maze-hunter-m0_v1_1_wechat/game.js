@@ -8844,6 +8844,51 @@ function boot() {
 }
 // 双端启动：浏览器有 document，微信小游戏有 wx.createCanvas（无 DOM）。
 // 光认 document 会让微信端永不 boot，白屏。
+// === 微信小游戏上架通用件（仅 isWechat 分支生效，浏览器不碰）===
+if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
+    // ① 分享入口：menus 必须显式声明，缺了转发/朋友圈按钮就是灰的
+    try {
+        wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+    } catch (e) {}
+    // ② 分享朋友 / 朋友圈标题（不指定 imageUrl 时微信自动用当前游戏画面截图）
+    if (typeof wx.onShareAppMessage === 'function') {
+        wx.onShareAppMessage(() => ({
+            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
+            query: ''
+        }));
+    }
+    if (typeof wx.onShareTimeline === 'function') {
+        wx.onShareTimeline(() => ({
+            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
+            query: ''
+        }));
+    }
+    // ③ 新版本更新管理：有新版本下好后弹窗提示重启，不等微信 24h 静默下发
+    try {
+        if (typeof wx.getUpdateManager === 'function') {
+            const updateMgr = wx.getUpdateManager();
+            if (updateMgr) {
+                updateMgr.onCheckForUpdate(() => {});
+                updateMgr.onUpdateReady(() => {
+                    if (typeof wx.showModal !== 'function') return;
+                    wx.showModal({
+                        title: '发现新版本',
+                        content: '蛟龙大战已更新，重启即可玩到最新版，是否现在重启？',
+                        showCancel: false,
+                        confirmText: '立即重启',
+                        success: (res) => {
+                            if (res && res.confirm && typeof updateMgr.applyUpdate === 'function') updateMgr.applyUpdate();
+                        }
+                    });
+                });
+            }
+        }
+    } catch (e) {}
+    // ④ 真机异常兜底：不弹窗、不打断玩法，仅避免未捕获异常直接白屏
+    if (typeof wx.onError === 'function') {
+        wx.onError(() => {});
+    }
+}
 const g = globalThis;
 const isWechat = typeof g.wx !== 'undefined' && typeof g.wx.createCanvas === 'function';
 const isBrowser = typeof document !== 'undefined';

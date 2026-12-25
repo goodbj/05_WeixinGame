@@ -4305,20 +4305,8 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 
-// 4x8. 单机 / 网络同代码库 · 后台配置开关（一个包不分叉）
-//   老泡儿 2026-12-25 拍板：产物始终同一份逻辑（含单机+联网两套能力），
-//   由 dev-net.js 的 netEnabled 一个字段拨开关：
-//     false → 纯单机（离线练习/送审微信小游戏：不创建 devNet、不连任何服务器）
-//     true  → 单机+联网都带：进游戏尝试连常开地图，连不上/断线自动回退单机，不卡死
-//   构建命令统一：node scripts/build-wechat-v1_1.js（不再有 MAZE_RELEASE 发布/开发二选一）
-//   联网联调：
-//     1) 起本地权威中继：node server/local-relay.js 8787
-//     2) dev-net.js 改 netEnabled=true、host 填 ws://<本机局域网IP>:8787/ws
-//     3) 微信开发者工具勾「不校验合法域名」→ 预览/真机调试 → 两台手机扫码进同一房间。
-{
-    const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
-    if (!iifeAnchor.test(js)) die('联机开关：IIFE 锚点未找到');
-    js = js.replace(iifeAnchor, (m0) => m0 + `
+// A 块（IIFE 开关三常量 + LocalNetClient 整类）注入模板真源：注入与发布剥离共用这一份
+const devNetIifeSrc = `
     // 后台配置开关（dev-net.js 恒内联，一个包不分叉）：netEnabled=false 纯单机；true 单机+联网都带
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
@@ -4386,12 +4374,10 @@ function drawNavGuide(ctx, app) {
             }
             this.state = 'closed';
         }
-    }`);
+    }`;
 
-    // 把联调客户端接进 boot：仅 NET_DEV 时创建，默认单机完全不走这段
-    const appAnchor = '    /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */';
-    if (!js.includes(appAnchor)) die('联机开关：makeGame 锚点未找到');
-    js = js.replace(appAnchor, `    // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
+// B 块（devNet 声明+快照回调）注入模板真源：注入与发布剥离（MAZE_RELEASE=1）共用这一份，不再抄第二份
+const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
     // 绝不在本机推进 Game.update，避免双权威打架。
     const devNet = NET_DEV ? new LocalNetClient(DEV_NET.roomId || '7788', (snap) => {
         if (!app.game) return;
@@ -4470,7 +4456,27 @@ function drawNavGuide(ctx, app) {
     // 默认单机，不自动联网：netEnabled 只控制「联机选项是否可见」，
     // 玩家在首页选「联机」后才 connect；选单机或 netEnabled=false 则纯本地推进。
     app.netMode = 'single';
-` + appAnchor);
+`;
+
+// 4x8. 单机 / 网络同代码库 · 后台配置开关（一个包不分叉）
+//   老泡儿 2026-12-25 拍板：产物始终同一份逻辑（含单机+联网两套能力），
+//   由 dev-net.js 的 netEnabled 一个字段拨开关：
+//     false → 纯单机（离线练习/送审微信小游戏：不创建 devNet、不连任何服务器）
+//     true  → 单机+联网都带：进游戏尝试连常开地图，连不上/断线自动回退单机，不卡死
+//   构建命令统一：node scripts/build-wechat-v1_1.js（不再有 MAZE_RELEASE 发布/开发二选一）
+//   联网联调：
+//     1) 起本地权威中继：node server/local-relay.js 8787
+//     2) dev-net.js 改 netEnabled=true、host 填 ws://<本机局域网IP>:8787/ws
+//     3) 微信开发者工具勾「不校验合法域名」→ 预览/真机调试 → 两台手机扫码进同一房间。
+{
+    const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
+    if (!iifeAnchor.test(js)) die('联机开关：IIFE 锚点未找到');
+    js = js.replace(iifeAnchor, (m0) => m0 + devNetIifeSrc);
+
+    // 把联调客户端接进 boot：仅 NET_DEV 时创建，默认单机完全不走这段
+    const appAnchor = '    /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */';
+    if (!js.includes(appAnchor)) die('联机开关：makeGame 锚点未找到');
+    js = js.replace(appAnchor, devNetDeclSrc + appAnchor);
 
     // 输入意图上报：键盘 + 摇杆两处 setDirection，以及开火
     const kbdAnchor = "        if (dir)\r\n            app.game.setDirection(dir);\r\n    });";
@@ -4582,10 +4588,192 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
     js = js.replace(visAnchor, "        if (hidden && app.screen === 'playing' && app.game.phase === 'playing') {\r\n            app.setScreen('paused');\r\n        }");
 }
 
+// 4y3. 微信小游戏上架通用件（老泡儿 2026-12-26 拍板：一次补齐，免得缺件再等一轮审核）
+//     ① showShareMenu 必须显式 menus:['shareAppMessage','shareTimeline']，否则转发按钮灰
+//     ② onShareAppMessage / onShareTimeline 给分享标题（无图片资源时走微信默认截图，不引外链）
+//     ③ getUpdateManager：新版本下载好弹窗提示重启，解决发版后 24h 静默更新慢的问题
+//     ④ wx.onError 静默兜底，避免真机偶发异常直接白屏无反馈（不弹窗打扰玩家）
+{
+    const beforeBootAnchor = 'const g = globalThis;';
+    const beforeBootLf = 'const g = globalThis;\nconst isBrowser = typeof document !== \'undefined\';';
+    const wxCommon = `// === 微信小游戏上架通用件（仅 isWechat 分支生效，浏览器不碰）===
+if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
+    // ① 分享入口：menus 必须显式声明，缺了转发/朋友圈按钮就是灰的
+    try {
+        wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+    } catch (e) {}
+    // ② 分享朋友 / 朋友圈标题（不指定 imageUrl 时微信自动用当前游戏画面截图）
+    if (typeof wx.onShareAppMessage === 'function') {
+        wx.onShareAppMessage(() => ({
+            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
+            query: ''
+        }));
+    }
+    if (typeof wx.onShareTimeline === 'function') {
+        wx.onShareTimeline(() => ({
+            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
+            query: ''
+        }));
+    }
+    // ③ 新版本更新管理：有新版本下好后弹窗提示重启，不等微信 24h 静默下发
+    try {
+        if (typeof wx.getUpdateManager === 'function') {
+            const updateMgr = wx.getUpdateManager();
+            if (updateMgr) {
+                updateMgr.onCheckForUpdate(() => {});
+                updateMgr.onUpdateReady(() => {
+                    if (typeof wx.showModal !== 'function') return;
+                    wx.showModal({
+                        title: '发现新版本',
+                        content: '蛟龙大战已更新，重启即可玩到最新版，是否现在重启？',
+                        showCancel: false,
+                        confirmText: '立即重启',
+                        success: (res) => {
+                            if (res && res.confirm && typeof updateMgr.applyUpdate === 'function') updateMgr.applyUpdate();
+                        }
+                    });
+                });
+            }
+        }
+    } catch (e) {}
+    // ④ 真机异常兜底：不弹窗、不打断玩法，仅避免未捕获异常直接白屏
+    if (typeof wx.onError === 'function') {
+        wx.onError(() => {});
+    }
+}`;
+    if (js.indexOf(beforeBootAnchor) >= 0) js = js.replace(beforeBootAnchor, () => wxCommon + '\n' + beforeBootAnchor);
+    else if (js.indexOf(beforeBootLf) >= 0) js = js.replace(beforeBootLf, () => wxCommon + '\n' + beforeBootLf);
+    else die('上架通用件：before-boot 锚点未找到');
+}
+
 // 4z. 真机基础库兼容：ES2019 optional catch binding（catch {}）在部分旧 JSCore 上解析即崩，
 //     全部注入/替换完成后统一降级为 catch (e) {}；放最末尾避免碰前面替换锚点。
 js = js.replace(/catch \s*\{/g, 'catch (e) {');
-js = js.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
+
+// 5x. 发布剥离
+if (process.env.MAZE_RELEASE === '1') {
+	    // 发布剥离：把 build 脚本自己注入的全部联机代码从产物主体 js 里按原文还原，
+	    // 剩下的主体与从未做过联网版完全一致。dev-net.js 内联在写产物时跳过（见写产物段）。
+	    // 产物体 js 用 CRLF，而下面原文用 LF，先统一成 LF（最后一步会再补回 CRLF）。
+	    js = js.replace(/\r\n/g, '\n');
+	    const r = (from, to) => {
+	        const n = js.split(from).length - 1;
+	        if (n !== 1) { const p = js.indexOf(from); const p2 = js.indexOf(from, p+1); console.error('DEBUG n='+n+' p1='+p+' line1='+js.slice(0,p).split('\n').length+' p2='+p2+' line2='+js.slice(0,p2).split('\n').length+' jsLen='+js.length); die('发布剥离：原文出现次数异常(' + n + '): ' + from.slice(0, 50)); }
+	        js = js.split(from).join(to);
+	    };
+
+	    	    // A. IIFE 注入块：开关三常量 + LocalNetClient 整类（与注入共用 devNetIifeSrc）
+	    r(devNetIifeSrc, '');
+
+	    // B. 快照回调 + devNet 声明 + app.netMode='single'
+    r(devNetDeclSrc, '');
+
+    // C. 主循环 isNet 分流还原
+    r(`        const netOn = !!(devNet && devNet.state === 'open');
+        const isNet = app.netMode === 'net' && netOn;
+        if (app.screen === 'playing' && !generating && !isNet)
+            app.game.update(dt);
+        if (isNet) devNet.tick(dt);`,
+        `        if (app.screen === 'playing' && !generating)
+            app.game.update(dt);`);
+
+    // D. drawHome 模式选择 UI
+    r(`    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
+    if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
+        const modeY = startY + 60;
+        text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+    }`, '');
+
+    // E. 首页模式切换 tap 块
+    r(`            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
+            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
+                app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                return true;
+            }`, '');
+
+    // F. 开始按钮 devNet.connect 及其注释
+    r(`                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
+                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();`, '');
+
+    // G. __mazeTest 探针（引用已被剥的常量/类）
+    r(`globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;`, '');
+    r(`globalThis.__mazeTest.NET_DEV = NET_DEV;`, '');
+    r(`globalThis.__mazeTest.LocalNetClient = LocalNetClient;`, '');
+
+    // H. restart 两处：只去 sendIntent 尾句，保留 restart 逻辑（单机重开按钮不能废）
+    js = js.split(" if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true });").join('');
+
+    // I. tap 战斗中开火
+    r(`            app.game.shoot(); control.fire = true;
+            if (devNet) devNet.sendIntent({ shoot: true });`,
+        `            app.game.shoot(); control.fire = true;`);
+
+    // J. 点格转向
+    r(`                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
+                if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });`,
+        `                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });`);
+
+    // K. 键盘转向
+    r(`        if (dir) {
+            app.game.setDirection(dir);
+            if (devNet) devNet.sendIntent({ turn: dir });
+        }`,
+        `        if (dir)
+            app.game.setDirection(dir);`);
+
+    // L. 键盘开火
+    r(`        if (key === ' ' || key === 'j') {
+            control.fire = true;
+            app.game.shoot();
+            if (devNet) devNet.sendIntent({ shoot: true });`,
+        `        if (key === ' ' || key === 'j') {
+            control.fire = true;
+            app.game.shoot();`);
+
+    // M. 滑动 devTurn
+    r(`        let devTurn;
+        if (Math.abs(dx) > Math.abs(dy)) {
+            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+            app.game.setDirection(devTurn);
+        } else {
+            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+            app.game.setDirection(devTurn);
+        }
+        if (devNet) devNet.sendIntent({ turn: devTurn });`,
+        `        if (Math.abs(dx) > Math.abs(dy))
+            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+        else
+            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
+
+    // N. 摇杆 devTurn
+    r(`                let devTurn;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+                    app.game.setDirection(devTurn);
+                } else {
+                    devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+                    app.game.setDirection(devTurn);
+                }
+                if (devNet) devNet.sendIntent({ turn: devTurn });`,
+        `                if (Math.abs(dx) > Math.abs(dy))
+                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+                else
+                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
+
+    // O. 绘制渲染注入（多玩家绘制还原为单玩家）
+    r(`    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);
+    drawCreature(ctx, g.player, g.elapsed, false);`,
+        `    drawCreature(ctx, g.player, g.elapsed, false);`);
+
+    // 零残留断言（对剥离后的产物主体 js）
+    if (js.includes('devNet') || js.includes('__MAZE_DEV_NET') || js.includes('LocalNetClient') || js.includes('NET_ENABLED') || js.includes('NET_DEV'))
+        die('发布剥离：产物仍有联机代码残留，检查剥离锚点：' + (js.match(/[^\n]*devNet[^\n]*/g) || []).slice(0, 3).join(' | '));
+    if (js.includes('ws://') || js.includes('connectSocket'))
+        die('发布剥离：产物仍有网络地址/连接代码残留');
+
+    // 语法自检：剥离后的主体必须能被解析，否则肯定是哪处删歪了
+    try { new Function(js); } catch (e) { die('发布剥离：产物主体语法错误：' + e.message); }
+}
 const header = `/**
  * 蛟龙大战 V1.1 · 微信小游戏单文件入口
  * 由 scripts/build-wechat-v1_1.js 从 02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html 抽出并转换。
@@ -4593,14 +4781,82 @@ const header = `/**
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 `;
-// 后台配置开关 dev-net.js：恒内联进 game.js（一个包不分叉）。
+// 后台配置开关 dev-net.js：只在非发布构建内联（一个包不分叉）。
 // netEnabled=false → 纯单机（离线练习/送审）；true → 单机+联网都带，连不上自动回退单机。
-// 构建命令统一 node scripts/build-wechat-v1_1.js，不再有 MAZE_RELEASE 发布/开发二选一。
+// MAZE_RELEASE=1 发布构建跳过 dev-net.js 内联，产物零联机痕迹。
 const DEV_NET_FILE = path.join(__dirname, '..', 'dev-net.js');
 let devNetCode = '';
-if (fs.existsSync(DEV_NET_FILE)) {
+if (process.env.MAZE_RELEASE !== '1' && fs.existsSync(DEV_NET_FILE)) {
     devNetCode = fs.readFileSync(DEV_NET_FILE, 'utf8').replace(/^\s*\/\*[\s\S]*?\*\//, '').trim();
 }
 fs.writeFileSync(OUT_JS, (header + (devNetCode ? devNetCode + '\r\n' : '') + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');
 console.log(`构建完成: ${OUT_JS}`);
 console.log(`  HTML script ${beforeLen} → game.js ${(header + js).length} 字节`);
+    // 后台配置开关（dev-net.js 恒内联，一个包不分叉）：netEnabled=false 纯单机；true 单机+联网都带
+    const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
+    const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
+    const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
+    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
+    class LocalNetClient {
+        constructor(roomId, onSnapshot) {
+            this.roomId = roomId;
+            this.onSnapshot = onSnapshot;
+            this.ws = null;
+            this.playerId = null;
+            this.seq = 0;
+            this.pingTimer = 0;
+            this.lastSnapshotTs = 0;
+            this.state = 'closed';
+            this.latest = null;
+        }
+        connect() {
+            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET && globalThis.__MAZE_DEV_NET.host) || '';
+            if (!host) return false;
+            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
+            this.state = 'connecting';
+            try {
+                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
+            } catch (e) { this.state = 'closed'; return false; }
+            if (this.ws && typeof this.ws.onOpen === 'function') {
+                this.ws.onOpen(() => {
+                    this.state = 'open';
+                    this.send({ t: 'hello', roomId: this.roomId });
+                });
+            }
+            if (this.ws && typeof this.ws.onMessage === 'function') {
+                this.ws.onMessage((res) => {
+                    let msg;
+                    try { msg = JSON.parse(res.data); } catch (e) { return; }
+                    if (msg.t === 'welcome') this.playerId = msg.playerId;
+                    else if (msg.t === 'snapshot') {
+                        this.latest = msg;
+                        this.lastSnapshotTs = nowMs();
+                        if (this.onSnapshot) this.onSnapshot(msg);
+                    }
+                });
+            }
+            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this.state = 'closed'; });
+            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this.state = 'closed'; });
+            return true;
+        }
+        send(obj) {
+            if (!this.ws || this.state !== 'open') return false;
+            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
+        }
+        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
+        sendIntent(intent) {
+            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
+        }
+        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
+        tick(dt) {
+            if (this.state !== 'open') return;
+            this.pingTimer += dt;
+            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
+        }
+        close() {
+            if (this.ws && typeof this.ws.close === 'function') {
+                try { this.ws.close({}); } catch (e) {}
+            }
+            this.state = 'closed';
+        }
+    };
