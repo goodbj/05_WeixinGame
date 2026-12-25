@@ -234,6 +234,29 @@ server.on('upgrade', (req, socket) => {
                 send(ws, roomSnapshot(room));
             } else if (player && msg.t === 'input') {
                 player.room.game.applyIntent(player.id, { turn: msg.turn, shoot: msg.shoot });
+            } else if (player && msg.t === 'restart') {
+                // 客户端要求重开：重置房间权威 Game，所有玩家回出生点，phase 设为 playing
+                const room = player.room;
+                const seed = (Date.now() + Math.floor(Math.random() * 100000)) >>> 0;
+                room.seed = seed;
+                room.template = generateMaze(seed);
+                room.game = createGame(room.template, seed, {});
+                room.tick = 0;
+                // 所有玩家回出生点，重新注册实体
+                const spawns = SPAWNS;
+                let idx = 0;
+                room.players.forEach((p) => {
+                    const spawn = spawns[idx % spawns.length];
+                    idx++;
+                    const entity = room.game.addPlayer(p.id, spawn, { x: 1, y: 0 }, TUNING.initialLength);
+                    entity.id = p.id;
+                    entity.color = p.color;
+                    entity.accent = p.color;
+                    room.game.players.set(p.id, entity);
+                    if (idx === 1) room.game.players.set('local', entity);
+                });
+                broadcast(room, { t: 'restart', roomId: room.id, seed });
+                broadcast(room, roomSnapshot(room));
             } else if (player && msg.t === 'ping') {
                 send(ws, { t: 'pong', ts: msg.ts, serverTs: Date.now() });
             }

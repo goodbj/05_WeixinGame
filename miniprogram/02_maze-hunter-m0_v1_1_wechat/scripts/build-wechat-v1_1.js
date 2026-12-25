@@ -4066,6 +4066,7 @@ function drawSettingsPanel(ctx, app) {
             if (path) {
                 app.navGuide = { path, stepsLeft: path.length - 1 };
                 app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
+                if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });
             }
             return true;
         }

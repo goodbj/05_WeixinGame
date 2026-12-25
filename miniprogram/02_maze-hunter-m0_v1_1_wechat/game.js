@@ -8459,7 +8459,7 @@ function boot() {
         nextHeadLifeAt = TUNING.killLifeEvery;
         app.round = 1;
     };
-    const restart = () => { resetRunCounters(); startLevelAsync(1); }; // 命没了重开：从第一轮第一关重新开始（轮次/命数/头命/尾巴/所有奖励计数器全重置）
+    const restart = () => { resetRunCounters(); startLevelAsync(1); if (devNet) devNet.sendIntent({ restart: true }); }; // 命没了重开：从第一轮第一关重新开始（轮次/命数/头命/尾巴/所有奖励计数器全重置）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
@@ -8469,7 +8469,7 @@ function boot() {
         if (app.screen === 'playing') app.setScreen('paused');
         else if (app.screen === 'paused') app.setScreen('playing');
     };
-    app.restart = () => { resetRunCounters(); startLevelAsync(1); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
+    app.restart = () => { resetRunCounters(); startLevelAsync(1); if (devNet) devNet.sendIntent({ restart: true }); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
     app.togglePause = togglePause;
     app.nextLevel = () => {
         const nextRound = app.level >= LEVELS.length ? app.round + 1 : app.round;
@@ -8645,6 +8645,7 @@ function boot() {
             if (path) {
                 app.navGuide = { path, stepsLeft: path.length - 1 };
                 app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
+                if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });
             }
             return true;
         }
