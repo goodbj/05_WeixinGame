@@ -25,6 +25,8 @@ const FIXED_DT = TICK_MS / 1000;
 
 const rooms = new Map(); // roomId -> { id, seed, game, players: Map, tick, createdAt }
 let connSeq = 0;
+// 常开公共房间：玩家随进随出，地图常驻服务端，不随空房删除
+const PUBLIC_ROOM_ID = '7788';
 
 function send(ws, obj) {
     if (ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -66,16 +68,17 @@ function roomSnapshot(room) {
     const players = [];
     for (const [id, p] of g.players.entries()) {
         const member = room.players.get(id);
-        if (!member) continue;
+        // 'local' 首位玩家在 room.players 里找不到（它的 key 是 p1/p2……），但必须进快照，
+        // 否则其他客户端看不到首位玩家。member 缺失时用默认 name/color 兜底。
         players.push({
             id,
-            name: member.name,
+            name: member ? member.name : (id === 'local' ? '玩家1' : id),
             x: p.cells[0].x, y: p.cells[0].y,
             dir: p.dir,
             desiredDir: p.desiredDir,
             score: g.score,
             alive: p.alive,
-            color: member.color,
+            color: member ? member.color : (p.color || '#ffffff'),
             cells: p.cells.map((q) => ({ x: q.x, y: q.y })),
             trail: (p.trail || []).map((q) => ({ x: q.x, y: q.y })),
             moveProgress: p.moveProgress || 0,
@@ -118,6 +121,11 @@ function stepRoom(room) {
         room.game.step(FIXED_DT);
     } catch (e) {
         console.error('[蛟龙大战] 房间 ' + room.id + ' 权威步进异常:', e.message);
+    }
+    // 多人房：单人不该拖全房死。只要还有活玩家，phase 保持 playing，
+    // 避免一个人死亡导致所有客户端操作全部失效；只有全员死才保持 dead。
+    if (room.game.getPlayers().length > 0 && room.game.phase === 'dead') {
+        room.game.phase = 'playing';
     }
     if (room.tick % SNAPSHOT_EVERY === 0) broadcast(room, roomSnapshot(room));
 }
@@ -180,7 +188,8 @@ server.on('upgrade', (req, socket) => {
                 if (next) room.game.players.set('local', room.game.players.get(next));
             }
             broadcast(room, { t: 'leave', id: player.id });
-            if (room.players.size === 0) rooms.delete(room.id);
+            // 常开公共房间不随空房删除；如需只删除非公共房间，取消下面注释
+            // if (room.players.size === 0 && room.id !== PUBLIC_ROOM_ID) rooms.delete(room.id);
         }
     };
     socket.on('data', (chunk) => {
@@ -209,7 +218,8 @@ server.on('upgrade', (req, socket) => {
             let msg;
             try { msg = JSON.parse(payload.toString('utf8')); } catch (e) { continue; }
             if (msg.t === 'hello') {
-                const roomId = String(msg.roomId || makeRoomId());
+                // 默认进常开公共房间；如客户端带 roomId 则进指定房间
+                const roomId = String(msg.roomId || PUBLIC_ROOM_ID);
                 let room = rooms.get(roomId);
                 if (!room) room = createRoom(roomId, (Date.now() + Math.floor(Math.random() * 100000)) >>> 0);
                 const id = 'p' + (++connSeq);
