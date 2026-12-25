@@ -506,19 +506,30 @@ def scene_revive(im, L, t, dur):
                          radius=30, fill=(48, 30, 50), outline=GOLD_DK, width=5)
     M.title_text(lay, cx, int(cy - chh * 0.42), "本局结算",
                  int(chh * 0.13), CREAM, shadow=False)
-    M.title_text(lay, cx, int(cy - chh * 0.22), "击倒赏金猎人 ×5",
-                 int(chh * 0.135), GOLD, stroke=1)
-    M.subtitle_text(lay, cx, int(cy + chh * 0.01),
-                    "口诀答对 12 题 · 连击最高 ×7", int(chh * 0.085), CREAM)
+    # 文字按卡片宽自适应缩字号（竖版原字号会把「口诀答对…」顶出卡片边框）
+    hit_txt = "击倒赏金猎人 ×5"
+    hit_sz = int(chh * 0.135)
+    _bb = ld.textbbox((0, 0), hit_txt, font=M.font(hit_sz, True))
+    if _bb[2] - _bb[0] > cw - 60:
+        hit_sz = int(hit_sz * (cw - 60) / (_bb[2] - _bb[0]))
+    M.title_text(lay, cx, int(cy - chh * 0.22), hit_txt, hit_sz, GOLD, stroke=1)
+    sub_txt = "口诀答对 12 题 · 连击最高 ×7"
+    sub_sz = int(chh * 0.085)
+    _bb = ld.textbbox((0, 0), sub_txt, font=M.font(sub_sz, False))
+    if _bb[2] - _bb[0] > cw - 60:
+        sub_sz = int(sub_sz * (cw - 60) / (_bb[2] - _bb[0]))
+    M.subtitle_text(lay, cx, int(cy + chh * 0.01), sub_txt, sub_sz, CREAM)
     im.paste(lay, (0, 0), lay)
 
-    # 复活按钮（脉冲）
+    # 复活按钮（脉冲）：上移一档，给「回主页」按钮在卡片内留位（原来两钮重叠 7px）
+    bh0 = 78 if L["kind"] == "h" else 100
+    by_rev = int(cy + chh * 0.22)
     sc = pop_scale(t, 0.55, 0.35)
     if sc > 0:
         pulse = 1.0 + 0.07 * math.sin((t - 0.9) * 7.5) if t > 0.9 else 1.0
         bw = int((250 if L["kind"] == "h" else 330) * sc * pulse)
-        bh = int((78 if L["kind"] == "h" else 100) * sc * pulse)
-        by = int(cy + chh * 0.30)
+        bh = int(bh0 * sc * pulse)
+        by = by_rev
         lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
         ld = ImageDraw.Draw(lay)
         ld.rounded_rectangle([cx - bw // 2, by - bh // 2, cx + bw // 2, by + bh // 2],
@@ -528,11 +539,11 @@ def scene_revive(im, L, t, dur):
                      max(12, int(bh * 0.50)), (90, 50, 16), shadow=False)
         im.paste(lay, (0, 0), lay)
 
-    # 回主页幽灵按钮
+    # 回主页幽灵按钮：挂在复活按钮下方，留 10px 缝，不压卡片底
     if t >= 0.85:
         bw = 210 if L["kind"] == "h" else 280
         bh = 56 if L["kind"] == "h" else 72
-        by = int(cy + chh * 0.30) + (60 if L["kind"] == "h" else 80)
+        by = by_rev + bh0 // 2 + 10 + bh // 2
         lay = Image.new("RGBA", im.size, (0, 0, 0, 0))
         ld = ImageDraw.Draw(lay)
         ld.rounded_rectangle([cx - bw // 2, by - bh // 2, cx + bw // 2, by + bh // 2],
@@ -635,10 +646,18 @@ def scene_win(im, L, t, dur):
 
     if t >= 2.60:
         a = fade_alpha(t, 2.60, 0.40)
+        bt_text = "微信搜一搜「乘法格斗王」· 免下载即点即玩"
 
         def _bt(lay2):
-            M.subtitle_text(lay2, W // 2, bt_y,
-                            "微信搜一搜「乘法格斗王」· 免下载即点即玩", bt_sz, GOLD)
+            # 半透明深色底条：金字直接压在仙人掌/木地板上会糊成一团
+            ld2 = ImageDraw.Draw(lay2)
+            bb = ld2.textbbox((0, 0), bt_text, font=M.font(bt_sz, False))
+            tw = bb[2] - bb[0]
+            ld2.rounded_rectangle([W // 2 - tw // 2 - 26, bt_y - 12,
+                                   W // 2 + tw // 2 + 26, bt_y + bt_sz + 14],
+                                  radius=16, fill=(48, 30, 50, 215),
+                                  outline=GOLD_DK, width=2)
+            M.subtitle_text(lay2, W // 2, bt_y, bt_text, bt_sz, GOLD)
         fade_in(im, _bt, a)
 
     caption_panel(im, L, "通关就分享 · 一起背口诀")
