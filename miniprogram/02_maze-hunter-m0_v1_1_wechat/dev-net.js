@@ -1,15 +1,20 @@
 /**
- * 蛟龙大战 · 本地联调配置（仅开发用，发布包忽略本文件）
+ * 蛟龙大战 · 单机/联网后台配置开关（构建恒内联进 game.js，一个包不分叉）
  *
- * 两台手机连同一个 WiFi 时，把 host 改成电脑上跑 local-relay.js 的局域网 IP。
- * 查本机局域网 IP：Windows 命令行执行 ipconfig，找「IPv4 Address」如 192.168.1.5。
- * 两边 roomId 填一样才会进同一房间，各自会拿到不同 playerId。
+ * netEnabled 是唯一开关：
+ *   false → 纯单机（离线练习 / 送审微信小游戏用这个：不创建 devNet、不连任何服务器）
+ *   true  → 单机+联网都带：进游戏尝试连常开地图，连不上/断线自动回退单机，不卡死
  *
- * 用法：微信开发者工具打开本项目 → 详情 → 本地设置 → 勾「不校验合法域名...」
- *      → 预览/真机调试，两台手机扫码即可。
+ * 联网联调步骤：
+ *   1) netEnabled 改 true
+ *   2) 把 host 改成电脑上跑 local-relay.js 的局域网 IP（ipconfig 查 IPv4 Address）
+ *   3) roomId 填一样才进同一房间（默认 7788 = 常开地图）
+ *   4) 重跑构建：node scripts/build-wechat-v1_1.js
+ *   5) 微信开发者工具 → 详情 → 本地设置 → 勾「不校验合法域名...」→ 预览/真机调试
  */
 if (typeof globalThis !== 'undefined') {
     globalThis.__MAZE_DEV_NET = {
+        netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
     };

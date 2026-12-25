@@ -66,10 +66,14 @@ function packCreature(c) {
 function roomSnapshot(room) {
     const g = room.game;
     const players = [];
+    // 按实体对象去重：首位玩家实体同时挂在 'local' 锚点和 pN 两个 key 下，
+    // 只算一个玩家（否则单人房快照就有 2 项、双人房 3 项，客户端/测试的
+    // players.length===2 语义全乱）。遍历顺序 pN 在 'local' 前，先遇到的带真实 name/color。
+    const seenEntity = new Set();
     for (const [id, p] of g.players.entries()) {
+        if (!p || seenEntity.has(p)) continue;
+        seenEntity.add(p);
         const member = room.players.get(id);
-        // 'local' 首位玩家在 room.players 里找不到（它的 key 是 p1/p2……），但必须进快照，
-        // 否则其他客户端看不到首位玩家。member 缺失时用默认 name/color 兜底。
         players.push({
             id,
             name: member ? member.name : (id === 'local' ? '玩家1' : id),

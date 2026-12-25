@@ -64,28 +64,33 @@
 
 ## 六、验收
 
+构建命令统一 `node scripts/build-wechat-v1_1.js`（不再有 MAZE_RELEASE 发布/开发二选一）。产物始终同一份逻辑（单机+联网两套能力都在），由 `dev-net.js` 的 `netEnabled` 一个字段拨开关。
+
+**单机态（netEnabled:false，离线练习/送审默认）**：
+
 ```bash
+node scripts/build-wechat-v1_1.js   # dev-net.js 里 netEnabled=false
 node tools/smoke-test.js     # 50 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向）
 node tools/coord-test.js     # 13 PASS（含顶栏声音/语言/开始暂停热区）
-node tools/local-relay-test.js  # 本地联调服务器回归（与 game.js 构建无关，CI 跑前先启 server）
-node tools/dev-net-snapshot-test.js # 服务端权威快照回归（双人房连接验证）
 grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
-MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js  # 发布构建：不内联 dev-net.js，离线单机不进 devNet
+grep -n 'netEnabled: false' game.js  # 单机态产物开关必须为 false
 ```
 
-**发布开关**：默认构建会把 `dev-net.js` 内联进 `game.js` 供本地联调；提审发布前跑 `MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js`，产物里不再出现 `globalThis.__MAZE_DEV_NET`（`NET_DEV` 恒假，不走 ws、不联内网）。`MAZE_RELEASE=1` 写进验收命令，不要漏跑。
-
-### 发布构建（P0-1）
-发布包不内联开发联调配置 `dev-net.js`，纯单机，离线正常推进：
+**联网态（netEnabled:true，联机验证）**：
 
 ```bash
-MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js
+# 先把 dev-net.js 里 netEnabled 改 true，host 填 ws://<本机局域网IP>:8787/ws
+node scripts/build-wechat-v1_1.js
+node tools/local-relay-test.js  # 本地联调服务器回归（14 PASS：hello/join/快照/转向/子弹/NPC推进/leave）
+node tools/dev-net-snapshot-test.js # 服务端权威快照回归（13 PASS：双人房连接+意图→权威子弹闭环）
+# 验证完把 netEnabled 改回 false 重建，送审产物保持纯单机
 ```
 
-- 默认（不设 `MAZE_RELEASE`）构建为开发态，内联 `dev-net.js` 供本地联调；
-- 发布构建产物 `game.js` 无 `__MAZE_DEV_NET`，`NET_DEV` 恒为假，单机主循环正常推进；
-- 验收：`grep -n '__MAZE_DEV_NET' game.js` 应为空，且 `grep -c 'Math.max(0, Math.min((now - last)' game.js` 含首帧 dt 钳制。
-```
+**单机/联网开关（2026-12-25 拍板）**：`dev-net.js` 恒内联进 `game.js`（一个包不分叉），`netEnabled` 是唯一开关：
+
+- `false` → 纯单机：不创建 devNet、不连任何服务器，离线练习/送审用微信小游戏用这个；
+- `true` → 单机+联网都带：进游戏尝试连常开地图（roomId 7788），连不上/断线自动回退单机（主循环 `netOn = devNet.state === 'open'` 才停本地推进），不卡死；
+- 切换后重跑 `node scripts/build-wechat-v1_1.js` 即生效，无第二套构建命令。
 
 ### 微信开发者工具真机/模拟器验证（2026-12-21 通过）
 

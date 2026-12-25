@@ -126,10 +126,11 @@ setTimeout(() => {
             assert(src.indexOf('ws://') >= 0, '开发态 game.js 内联 dev-net.js 配置');
             vm.runInContext(src, sandbox, { filename: 'game.js' });
             const nt = sandbox.__mazeTest;
-            assert(nt && nt.NET_DEV === true, 'NET_DEV 开发态应打开');
+            assert(nt && nt.NET_DEV === true, 'netEnabled=true 构建下 NET_DEV 应打开');
             assert(typeof nt.LocalNetClient === 'function', 'LocalNetClient 可用');
-            // 确认主循环已禁止本地 update
-            assert(src.indexOf("if (app.screen === 'playing' && !generating && !devNet)") >= 0,
+            // 确认主循环已禁止本地 update：netOn（联网已激活）才停本地权威
+            assert(src.indexOf("const netOn = !!(devNet && devNet.state === 'open');") >= 0 &&
+                src.indexOf("if (app.screen === 'playing' && !generating && !netOn)") >= 0,
                 'devNet 态停止本地权威 update');
             assert(src.indexOf('if (snap.mazeRows)') >= 0, '客户端接收服务器权威迷宫');
             assert(src.indexOf('g.enemies = (snap.enemies || [])') >= 0, '客户端接收服务器权威 NPC');

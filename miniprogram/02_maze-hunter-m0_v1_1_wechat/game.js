@@ -6,6 +6,7 @@
  */
 if (typeof globalThis !== 'undefined') {
     globalThis.__MAZE_DEV_NET = {
+        netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
     };
@@ -3094,11 +3095,10 @@ if (typeof globalThis !== 'undefined') {
  */
 (function () {
 'use strict';
-    // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
-    const NET_ENABLED = false;
-    // 本地联调配置：仅开发态内联 dev-net.js 时存在；发布包不带该文件
+    // 后台配置开关（dev-net.js 恒内联，一个包不分叉）：netEnabled=false 纯单机；true 单机+联网都带
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
-    const NET_DEV = !!(DEV_NET && DEV_NET.host && NET_ENABLED === false);
+    const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
+    const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
     class LocalNetClient {
         constructor(roomId, onSnapshot) {
@@ -8460,7 +8460,7 @@ function boot() {
         nextHeadLifeAt = TUNING.killLifeEvery;
         app.round = 1;
     };
-    const restart = () => { resetRunCounters(); startLevelAsync(1); if (devNet) devNet.sendIntent({ restart: true }); }; // 命没了重开：从第一轮第一关重新开始（轮次/命数/头命/尾巴/所有奖励计数器全重置）
+    const restart = () => { resetRunCounters(); startLevelAsync(1); if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true }); }; // 命没了重开：从第一轮第一关重新开始（轮次/命数/头命/尾巴/所有奖励计数器全重置）
     const setBanner = (msg) => {
         hud.banner = msg;
         hud.bannerTimer = 3;
@@ -8470,7 +8470,7 @@ function boot() {
         if (app.screen === 'playing') app.setScreen('paused');
         else if (app.screen === 'paused') app.setScreen('playing');
     };
-    app.restart = () => { resetRunCounters(); startLevelAsync(1); if (devNet) devNet.sendIntent({ restart: true }); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
+    app.restart = () => { resetRunCounters(); startLevelAsync(1); if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true }); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
     app.togglePause = togglePause;
     app.nextLevel = () => {
         const nextRound = app.level >= LEVELS.length ? app.round + 1 : app.round;
@@ -8743,9 +8743,10 @@ function boot() {
     const loop = (now) => {
         const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
         last = now;
-        if (app.screen === 'playing' && !generating && !devNet)
+        const netOn = !!(devNet && devNet.state === 'open');
+        if (app.screen === 'playing' && !generating && !netOn)
             app.game.update(dt);
-        if (devNet) devNet.tick(dt);
+        if (netOn) devNet.tick(dt);
         if (app.navGuide && app.screen === 'playing') {
             const nh = app.game.player.cells[0], np = app.navGuide.path;
             while (np.length > 1 && nh.x === np[1].x && nh.y === np[1].y) np.shift();

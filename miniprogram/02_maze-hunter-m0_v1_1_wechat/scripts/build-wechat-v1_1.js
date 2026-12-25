@@ -4291,24 +4291,24 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 
-// 4x8. 单机 / 网络同代码库 · 联机特性开关（默认关，发布版仅单机；本地联调走 dev-net.js）
-//   老泡儿 2026-12-24 拍板：先推单机攒粉丝，但单机所有架构按网络版口径写；
-//   网络版能力与单机版同库，发布版不露出任何联机入口、不连任何服务器。
-//   本地联调（两台手机同 WiFi，零成本）：
+// 4x8. 单机 / 网络同代码库 · 后台配置开关（一个包不分叉）
+//   老泡儿 2026-12-25 拍板：产物始终同一份逻辑（含单机+联网两套能力），
+//   由 dev-net.js 的 netEnabled 一个字段拨开关：
+//     false → 纯单机（离线练习/送审微信小游戏：不创建 devNet、不连任何服务器）
+//     true  → 单机+联网都带：进游戏尝试连常开地图，连不上/断线自动回退单机，不卡死
+//   构建命令统一：node scripts/build-wechat-v1_1.js（不再有 MAZE_RELEASE 发布/开发二选一）
+//   联网联调：
 //     1) 起本地权威中继：node server/local-relay.js 8787
-//     2) 在 dev-net.js 填 ws://<本机局域网IP>:8787/ws 和房间号；微信开发者工具
-//        勾「不校验合法域名」→ 预览/真机调试 → 两台手机扫码进同一房间。
-//     3) 发布构建：MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js（或删 dev-net.js），
-//        产物纯单机，不含任何联机代码与入口。
+//     2) dev-net.js 改 netEnabled=true、host 填 ws://<本机局域网IP>:8787/ws
+//     3) 微信开发者工具勾「不校验合法域名」→ 预览/真机调试 → 两台手机扫码进同一房间。
 {
     const iifeAnchor = /\(function\s*\(\)\s*\{\s*'use strict';/;
     if (!iifeAnchor.test(js)) die('联机开关：IIFE 锚点未找到');
     js = js.replace(iifeAnchor, (m0) => m0 + `
-    // 联机特性开关：发布版恒关；网络入口/连接逻辑一律过此闸门
-    const NET_ENABLED = false;
-    // 本地联调配置：仅开发态内联 dev-net.js 时存在；发布包不带该文件
+    // 后台配置开关（dev-net.js 恒内联，一个包不分叉）：netEnabled=false 纯单机；true 单机+联网都带
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
-    const NET_DEV = !!(DEV_NET && DEV_NET.host && NET_ENABLED === false);
+    const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
+    const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
     class LocalNetClient {
         constructor(roomId, onSnapshot) {
@@ -4472,11 +4472,13 @@ function drawNavGuide(ctx, app) {
     if (js.includes(shootAnchor)) js = js.replace(shootAnchor, "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();\r\n            if (devNet) devNet.sendIntent({ shoot: true });");
     // 触屏开火 sendIntent 已在 handleTapNew (⑥ 战斗中开火段) 直接注入，不再单独锚点替换。
 
-    // 主循环心跳；devNet 态禁止本地推进权威 Game（服务器裁决 NPC/子弹/碰撞）
+    // 主循环心跳；联网已激活（netOn，服务端快照权威）才停本地推进，否则（未连上/断线）本地单机推进，永不卡死
     const loopAnchor = "        if (app.screen === 'playing' && !generating)\r\n            app.game.update(dt);";
     if (!js.includes(loopAnchor)) die('联机开关：主循环锚点未找到');
     js = js.replace(loopAnchor,
-        "        if (app.screen === 'playing' && !generating && !devNet)\r\n            app.game.update(dt);\r\n        if (devNet) devNet.tick(dt);");
+        "        const netOn = !!(devNet && devNet.state === 'open');\r\n" +
+        "        if (app.screen === 'playing' && !generating && !netOn)\r\n            app.game.update(dt);\r\n" +
+        "        if (netOn) devNet.tick(dt);");
     const drawAnchor = '    drawCreature(ctx, g.player, g.elapsed, false);';
     if (!js.includes(drawAnchor)) die('联机开关：绘制锚点未找到');
     js = js.replace(drawAnchor, '    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);\r\n' + drawAnchor);
@@ -4574,11 +4576,12 @@ const header = `/**
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
 `;
-// 本地联调 dev-net.js：开发态内联进 game.js（小游戏无需 require；发布包忽略本文件即纯单机）
+// 后台配置开关 dev-net.js：恒内联进 game.js（一个包不分叉）。
+// netEnabled=false → 纯单机（离线练习/送审）；true → 单机+联网都带，连不上自动回退单机。
+// 构建命令统一 node scripts/build-wechat-v1_1.js，不再有 MAZE_RELEASE 发布/开发二选一。
 const DEV_NET_FILE = path.join(__dirname, '..', 'dev-net.js');
-const IS_RELEASE = process.env.MAZE_RELEASE === '1';
 let devNetCode = '';
-if (!IS_RELEASE && fs.existsSync(DEV_NET_FILE)) {
+if (fs.existsSync(DEV_NET_FILE)) {
     devNetCode = fs.readFileSync(DEV_NET_FILE, 'utf8').replace(/^\s*\/\*[\s\S]*?\*\//, '').trim();
 }
 fs.writeFileSync(OUT_JS, (header + (devNetCode ? devNetCode + '\r\n' : '') + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');

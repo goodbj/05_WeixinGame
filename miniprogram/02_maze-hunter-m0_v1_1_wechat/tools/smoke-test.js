@@ -1681,7 +1681,7 @@ ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐�
 
 ok('网络版架构：players/beacons 集合 + 实体级追尾 + 多目标自适应 + 隐藏开关', () => {
     const t = sandbox.__mazeTest;
-    assert(t.NET_ENABLED === false, '发布版联机特性开关必须恒关');
+    assert(t.NET_ENABLED === false, '单机态（netEnabled=false 构建）联机开关必须关');
     assert(src.indexOf('this.players = new Map();') >= 0 && src.indexOf('this.beacons = [];') >= 0,
         '玩家与定位点必须走集合，不写死单点');
     assert(src.indexOf('getLocalPlayer()') >= 0 && src.indexOf('this.getPlayers()') >= 0,
