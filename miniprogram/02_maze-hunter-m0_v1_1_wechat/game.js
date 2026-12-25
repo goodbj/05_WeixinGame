@@ -4,10 +4,12 @@
  * 玩法/数值/手感与网页版 V1.1 完全一致；仅做微信端适配（画布铺满+等比居中、触摸逆变换、存储、音频降级）。
  * 真源只读，勿手改本文件；改玩法请改网页版真源后重跑构建。
  */
-globalThis.__MAZE_DEV_NET = {
-    host: 'ws://192.168.1.5:8787/ws',
-    roomId: '7788',
-};
+if (typeof globalThis !== 'undefined') {
+    globalThis.__MAZE_DEV_NET = {
+        host: 'ws://192.168.1.5:8787/ws',
+        roomId: '7788',
+    };
+}
 
 
 
@@ -3336,8 +3338,6 @@ const TUNING = {
         ringReentryWeight: 0.02,
         ringMaxCells: 30,
         targetSearchRange: 1000,
-        tailChaseInterval: 10,
-        tailChaseDuration: 20,
         tailChaseChance: 0.5,
         maxLives: 3,
         respawnInvincible: 1.6,
@@ -7866,6 +7866,7 @@ function drawTouchControls(ctx, app) {
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
 }
 const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制（保留常量兼容构建锚点）
+const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制
 const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制
     const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };
     const PANEL_CLOSE = { x: 156, y: 470, w: 116, h: 30 };
@@ -8740,7 +8741,7 @@ function boot() {
     // 主循环
     let last = nowMs();
     const loop = (now) => {
-        const dt = Math.min((now - last) / 1000, 0.05);
+        const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
         last = now;
         if (app.screen === 'playing' && !generating && !devNet)
             app.game.update(dt);
@@ -8868,7 +8869,8 @@ globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;
 globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;
 globalThis.__mazeTest.getSfxOn = () => SFX_ON;
 globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;
-globalThis.__mazeTest.getRunActive = () => app.runActive;
+globalThis.__mazeTest.getRunActive = () => !!(globalThis.__mazeHunter && globalThis.__mazeHunter.runActive);
+
 globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
 globalThis.__mazeTest.NET_DEV = NET_DEV;
 globalThis.__mazeTest.LocalNetClient = LocalNetClient;

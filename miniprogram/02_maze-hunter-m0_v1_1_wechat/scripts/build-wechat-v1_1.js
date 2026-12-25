@@ -1245,6 +1245,10 @@ function uiSkull(ctx, cx, cy, s, color) {
     const pauseNewConst = 'const PAUSE_BUTTON = {\n    x: 133, // 顶栏下行：得分卡右缘 112 → 8px 缝，与返回首页键等高等距\n    y: 46,\n    r: 13,\n};';
     if (js.indexOf(langOld) < 0 || js.indexOf(musicOld) < 0) die('UI 改版：语言/音乐按钮常量锚点未找到');
     js = js.replace(langOld, langNew).replace(musicOld, musicNew);
+    // 帮助页 nearHelpButton 调用的 HELP_BUTTON 常量必须随产物注入，否则 ReferenceError（体检 P1-4）
+    const langConstLine = 'const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制（保留常量兼容构建锚点）';
+    if (!js.includes(langConstLine)) die('帮助页：LANG_BUTTON 常量锚点未找到，无法注入 HELP_BUTTON 定义');
+    js = js.replace(langConstLine, langConstLine + '\r\n' + helpNew);
     js = js.replace(musicNew, musicNew); // 设置项常量只保留语义锚点，实际热区在 4c8b 统一声明
     // PAUSE_BUTTON 常量行尾可能是 CRLF，用正则替换
     const pauseConstRe = /const PAUSE_BUTTON = \{[\s\S]*?\n\};/;
@@ -4118,8 +4122,7 @@ function drawSettingsPanel(ctx, app) {
         'globalThis.__mazeTest.SET_LANG = SET_LANG;\r\n' +
         'globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\r\n' +
         'globalThis.__mazeTest.getSfxOn = () => SFX_ON;\r\n' +
-        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n' +
-        'globalThis.__mazeTest.getRunActive = () => app.runActive;');
+        'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n');
 }
 
 // 4c9. 局部 7 格点击自动引导（老泡儿 2026-12-23 定稿：全图 BFS 算最短路、只采用头起 ≤7 格路径；
@@ -4524,7 +4527,9 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
         'globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;\r\n' +
         'globalThis.__mazeTest.getSfxOn = () => SFX_ON;\r\n' +
         'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n' +
-        'globalThis.__mazeTest.getRunActive = () => app.runActive;');
+        // 体检 P1-3：getRunActive 原引用 boot() 内不可见的局部 `app`，调用必抛 ReferenceError；
+        // 改为读全局 `globalThis.__mazeHunter`（boot 已把 app 赋给它，作用域可见）。
+        'globalThis.__mazeTest.getRunActive = () => !!(globalThis.__mazeHunter && globalThis.__mazeHunter.runActive);\r\n');
 }
 
 // 4y. 标准状态机收口（老泡儿 2026-12-24）：清理遗留的 togglePause 多用途与 paused 双重真源。

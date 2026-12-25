@@ -22,7 +22,7 @@
 
 ```
 02_maze-hunter-m0_v1_1_wechat/
-├── game.js                       # 微信小游戏入口（单文件，~180KB，BGM 已剥离，音效走 wx.createWebAudioContext）
+├── game.js                       # 微信小游戏入口（单文件，~320KB，BGM 已剥离，音效走 wx.createWebAudioContext）
 ├── game.json                     # 小游戏配置（workers 字段已删，用默认值）
 ├── project.config.json           # 微信开发者工具项目配置（测试号，不碰生产）
 ├── scripts/
@@ -65,9 +65,26 @@
 ## 六、验收
 
 ```bash
-node tools/smoke-test.js   # 23 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向）
-node tools/coord-test.js   # 11 PASS（含顶栏声音/语言/开始暂停热区）
+node tools/smoke-test.js     # 50 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向）
+node tools/coord-test.js     # 13 PASS（含顶栏声音/语言/开始暂停热区）
+node tools/local-relay-test.js  # 本地联调服务器回归（与 game.js 构建无关，CI 跑前先启 server）
+node tools/dev-net-snapshot-test.js # 服务端权威快照回归（双人房连接验证）
 grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
+MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js  # 发布构建：不内联 dev-net.js，离线单机不进 devNet
+```
+
+**发布开关**：默认构建会把 `dev-net.js` 内联进 `game.js` 供本地联调；提审发布前跑 `MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js`，产物里不再出现 `globalThis.__MAZE_DEV_NET`（`NET_DEV` 恒假，不走 ws、不联内网）。`MAZE_RELEASE=1` 写进验收命令，不要漏跑。
+
+### 发布构建（P0-1）
+发布包不内联开发联调配置 `dev-net.js`，纯单机，离线正常推进：
+
+```bash
+MAZE_RELEASE=1 node scripts/build-wechat-v1_1.js
+```
+
+- 默认（不设 `MAZE_RELEASE`）构建为开发态，内联 `dev-net.js` 供本地联调；
+- 发布构建产物 `game.js` 无 `__MAZE_DEV_NET`，`NET_DEV` 恒为假，单机主循环正常推进；
+- 验收：`grep -n '__MAZE_DEV_NET' game.js` 应为空，且 `grep -c 'Math.max(0, Math.min((now - last)' game.js` 含首帧 dt 钳制。
 ```
 
 ### 微信开发者工具真机/模拟器验证（2026-12-21 通过）

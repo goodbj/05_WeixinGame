@@ -8,7 +8,9 @@
  * 用法：微信开发者工具打开本项目 → 详情 → 本地设置 → 勾「不校验合法域名...」
  *      → 预览/真机调试，两台手机扫码即可。
  */
-globalThis.__MAZE_DEV_NET = {
-    host: 'ws://192.168.1.5:8787/ws',
-    roomId: '7788',
-};
+if (typeof globalThis !== 'undefined') {
+    globalThis.__MAZE_DEV_NET = {
+        host: 'ws://192.168.1.5:8787/ws',
+        roomId: '7788',
+    };
+}
