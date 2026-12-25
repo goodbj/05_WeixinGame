@@ -4056,6 +4056,7 @@ function drawSettingsPanel(ctx, app) {
         // ⑥ 战斗中：开火 / 点击引导
         if (y > VIEW_H - 128 && x > VIEW_W - 100) {
             app.game.shoot(); control.fire = true;
+            if (devNet) devNet.sendIntent({ shoot: true });
             setTimeout(() => { control.fire = false; }, 100);
             return true;
         }
@@ -4456,12 +4457,16 @@ function drawNavGuide(ctx, app) {
     if (!js.includes(kbdAnchor)) die('联机开关：键盘转向锚点未找到');
     js = js.replace(kbdAnchor, "        if (dir) {\r\n            app.game.setDirection(dir);\r\n            if (devNet) devNet.sendIntent({ turn: dir });\r\n        }\r\n    });");
     const joyAnchor = "        if (Math.abs(dx) > Math.abs(dy))\r\n            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });\r\n        else\r\n            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });";
-    if (!js.includes(joyAnchor)) die('联机开关：摇杆转向锚点未找到');
+    if (!js.includes(joyAnchor)) die('联机开关：滑动转向锚点未找到');
     js = js.replace(joyAnchor, "        let devTurn;\r\n        if (Math.abs(dx) > Math.abs(dy)) {\r\n            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };\r\n            app.game.setDirection(devTurn);\r\n        } else {\r\n            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };\r\n            app.game.setDirection(devTurn);\r\n        }\r\n        if (devNet) devNet.sendIntent({ turn: devTurn });");
+    // 摇杆分支缩进是 16 空格（在 if (len > 10) 内），上面锚点是 8 空格只命中滑动分支，
+    // 必须单独再打一发，否则真机摇杆转向不报服务端（敌龙会走、玩家不动）。
+    const joyPadAnchor = "                if (Math.abs(dx) > Math.abs(dy))\r\n                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });\r\n                else\r\n                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });";
+    if (!js.includes(joyPadAnchor)) die('联机开关：摇杆十字转向锚点未找到');
+    js = js.replace(joyPadAnchor, "                let devTurn;\r\n                if (Math.abs(dx) > Math.abs(dy)) {\r\n                    devTurn = { x: dx > 0 ? 1 : -1, y: 0 };\r\n                    app.game.setDirection(devTurn);\r\n                } else {\r\n                    devTurn = { x: 0, y: dy > 0 ? 1 : -1 };\r\n                    app.game.setDirection(devTurn);\r\n                }\r\n                if (devNet) devNet.sendIntent({ turn: devTurn });");
     const shootAnchor = "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();";
     if (js.includes(shootAnchor)) js = js.replace(shootAnchor, "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();\r\n            if (devNet) devNet.sendIntent({ shoot: true });");
-    const fireAnchor = "            app.game.shoot(); control.fire = true;\r\n            setTimeout(() => { control.fire = false; }, 100);";
-    if (js.includes(fireAnchor)) js = js.replace(fireAnchor, "            app.game.shoot(); control.fire = true;\r\n            if (devNet) devNet.sendIntent({ shoot: true });\r\n            setTimeout(() => { control.fire = false; }, 100);");
+    // 触屏开火 sendIntent 已在 handleTapNew (⑥ 战斗中开火段) 直接注入，不再单独锚点替换。
 
     // 主循环心跳；devNet 态禁止本地推进权威 Game（服务器裁决 NPC/子弹/碰撞）
     const loopAnchor = "        if (app.screen === 'playing' && !generating)\r\n            app.game.update(dt);";

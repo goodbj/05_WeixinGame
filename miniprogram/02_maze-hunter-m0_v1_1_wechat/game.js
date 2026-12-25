@@ -8635,6 +8635,7 @@ function boot() {
         // ⑥ 战斗中：开火 / 点击引导
         if (y > VIEW_H - 128 && x > VIEW_W - 100) {
             app.game.shoot(); control.fire = true;
+            if (devNet) devNet.sendIntent({ shoot: true });
             setTimeout(() => { control.fire = false; }, 100);
             return true;
         }
@@ -8687,10 +8688,15 @@ function boot() {
             control.joyY = ny;
             if (len > 10) {
                 app.navGuide = null;
-                if (Math.abs(dx) > Math.abs(dy))
-                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
-                else
-                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });
+                let devTurn;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+                    app.game.setDirection(devTurn);
+                } else {
+                    devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+                    app.game.setDirection(devTurn);
+                }
+                if (devNet) devNet.sendIntent({ turn: devTurn });
             }
             return;
         }
