@@ -46,4 +46,12 @@ credentials.json
 
 # 微信开发者工具私有配置（含本地 personal 设置，按项目可酌情保留 project.config.json）
 project.private.config.json
-/miniprogram/03_multiplication-king/03_乘法格斗王_物料
+
+# 物料目录：大文件（宣传 PNG/PDF/AI/SKetch 源、压缩包）不进仓库，但
+# 推广视频成片是 Issue #1 的交付物、要求「物料入库 commit+push」，
+# 所以只把「推广视频」这一层放行，其余照旧忽略。
+# （git 规矩：父目录被忽略就再也捞不回子文件，故逐层放行）
+/miniprogram/03_multiplication-king/03_乘法格斗王_物料/*
+!/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/
+/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/*
+!/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/推广视频/

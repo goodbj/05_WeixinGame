@@ -38,6 +38,7 @@
       { "type": "file", "value": "index.html" },
       { "type": "file", "value": "make_avatar.py" },
       { "type": "file", "value": "make_promo_assets.py" },
+      { "type": "file", "value": "make_promo_video.py" },
       { "type": "file", "value": "verify.cjs" },
       { "type": "file", "value": "code.fortify.config.json" },
       { "type": "suffix", "value": ".md" },
