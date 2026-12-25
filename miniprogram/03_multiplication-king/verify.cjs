@@ -54,7 +54,10 @@ global.wx = {
   onTouchStart: (cb) => { global.__touchStart = cb; },
   onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop,
   createWebAudioContext: undefined,
-  createInnerAudioContext: makeAudio
+  createInnerAudioContext: makeAudio,
+  showShareMenu: noop,
+  onShareAppMessage: (cb) => { global.__shareAppMessage = cb; },
+  onShareTimeline: (cb) => { global.__shareTimeline = cb; }
 };
 global.GameGlobal = {};
 global.requestAnimationFrame = (cb) => { raf = cb; return 1; };
@@ -139,8 +142,18 @@ try {
   // 关卡徽章只显示「第几关 · 时辰」，不得再带乘数/方块数的副标题小字
   const noSubtitle = !TEXTS.some(x => /^乘数 \d+~\d+ · \d+ 个方块/.test(x));
 
+  // ---- 分享配置：朋友圈预览图必须显式指定竖版图 ----
+  // 微信不传 imagePreviewUrl 时默认拿「当前游戏画面截图」当朋友圈预览图；
+  // 本游戏横屏 16:9，塞进竖屏预览容器会被拉成麻花（2026-12-26 老泡儿真机实撞）。
+  // 必须显式给竖版 9:16 图盖掉默认截图；朋友圈卡片图也要 1:1（5:4 会被裁掉顶部标题）。
+  const tl = (typeof global.__shareTimeline === 'function') ? global.__shareTimeline() : null;
+  const am = (typeof global.__shareAppMessage === 'function') ? global.__shareAppMessage() : null;
+  const timelineOK = !!tl && /vertical_\d+_720x1280\.jpg$/.test(tl.imagePreviewUrl || '') &&
+    /share_1x1_600x600\.jpg$/.test(tl.imageUrl || '') && !!tl.title;
+  const appMsgOK = !!am && /share_600x480\.jpg$/.test(am.imageUrl || '') && !!am.title;
+
   const renderErr = st.renderErr || '';
-  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK;
+  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -162,6 +175,9 @@ try {
     hitX, hitY,
     reviveFlow: {
       overPhase, failUI, hpBeforeRevive, revived, overAgain, backMenu, reviveOK
+    },
+    share: {
+      timeline: tl, appMessage: am, timelineOK, appMsgOK
     }
   }));
   if (!ok) process.exit(1);

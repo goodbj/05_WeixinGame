@@ -1007,7 +1007,12 @@
     wx.onShareTimeline(function () {
       return {
         title: '乘法格斗王 · 西部枪战，答对开枪练口算',
-        imageUrl: 'promo_assets/share_600x480.jpg',
+        // 朋友圈卡片图按 1:1 展示：5:4 会被裁掉顶部标题，改用方图
+        imageUrl: 'promo_assets/share_1x1_600x600.jpg',
+        // ★ 朋友圈预览图（基础库 2.14.3+）：不传时微信默认拿「当前游戏画面截图」，
+        //   本游戏是横屏 16:9，塞进竖屏预览容器就被拉成麻花（老泡儿 2026-12-26 真机实撞）。
+        //   必须显式给竖版 9:16 预览图，才能盖掉默认截图。
+        imagePreviewUrl: 'promo_assets/vertical_1_720x1280.jpg',
         query: ''
       };
     });

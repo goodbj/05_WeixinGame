@@ -88,3 +88,15 @@
   wx.onShareTimeline(function () { return { title: '…', imageUrl: '本地分享图', query: '' }; });
   ```
   `menus` 参数是关键（只传 `withShareTicket` 照样灰）；分享图放项目内且确认 `packOptions.ignore` 没排除；验收必查真机右上角转发按钮可点。教训出处：乘法格斗王 1.0.5 上线转发灰色（Issue #489）。
+- **★ 横屏游戏发朋友圈，必须显式给 `imagePreviewUrl`（竖版 9:16）**。微信「小游戏预览模式」默认拿**当前游戏画面截图**当预览图，横屏 16:9 塞进竖屏预览容器会被拉成麻花（2026-12-26 老泡儿真机实撞，见 Issue #489）：
+  ```javascript
+  wx.onShareTimeline(function () {
+    return {
+      title: '…',
+      imageUrl: 'promo_assets/share_1x1_600x600.jpg',        // 朋友圈卡片按 1:1 展示，别用 5:4
+      imagePreviewUrl: 'promo_assets/vertical_1_720x1280.jpg', // 基础库 2.14.3+，盖掉默认截图
+      query: ''
+    };
+  });
+  ```
+  验收：手机发一条朋友圈 → 点开进「预览模式」→ 顶部标题、底部「前往小游戏」之间应是竖版海报，**不得是拉伸变形的游戏截图**。

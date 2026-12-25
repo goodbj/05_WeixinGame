@@ -361,10 +361,27 @@ def make_share():
     save(im, "share_600x480.jpg", 200, 88)
 
 
+def make_share_square():
+    """朋友圈分享卡片 1:1（微信按 1:1 展示，5:4 会被裁掉顶部标题）"""
+    W = H = 600
+    im = Image.new("RGB", (W, H))
+    draw_scene(im, horizon=0.60, scale=1.0, seed=56)
+    title_text(im, W // 2, 40, "乘法格斗王", 56, GOLD, stroke=2)
+    subtitle_text(im, W // 2, 120, "答对开枪，答错童声背口诀！", 24, CREAM)
+    title_text(im, W // 2, 168, "5 × 9 = ?", 42, GOLD, stroke=1)
+    draw_block(im, 185, 290, 72, "27")
+    draw_block(im, 300, 274, 80, "45", highlight=True)
+    draw_block(im, 415, 290, 72, "54")
+    draw_cowboy(im, 92, 560, 0.95, P, shoot=True)
+    draw_cowboy(im, 508, 560, 0.95, N, mirror=True)
+    save(im, "share_1x1_600x600.jpg", 200, 88)
+
+
 if __name__ == "__main__":
     make_cover()
     for i in range(3):
         make_vertical(i)
         make_horizontal(i)
     make_share()
+    make_share_square()
     print("ALL DONE ->", OUT)
