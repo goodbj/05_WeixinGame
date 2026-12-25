@@ -3115,6 +3115,7 @@ const I18N = {
         title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', headLives: '头', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点击 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
+        netModeSingle: '单机', netModeNet: '联网', switchMode: '当前模式',
         paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
@@ -3137,6 +3138,7 @@ const I18N = {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
+        netModeSingle: 'Single', netModeNet: 'Online', switchMode: 'Current mode',
         paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
@@ -5698,6 +5700,9 @@ function drawPauseOverlay(ctx, started) {
         text(ctx, t('startTitle'), cx, cy - 16, 30, '#8affdc', 'center', '700');
         text(ctx, t('startHint'), cx, cy + 18, 16, '#ffd9c4', 'center', '700');
         text(ctx, t('startTip'), cx, cy + 42, 10, '#9fc3d1', 'center');
+        if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
+            text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, cy + 60, 13, '#9fc3d1', 'center');
+        }
     }
     else {
         text(ctx, t('paused'), cx, cy - 14, 28, '#8affdc', 'center', '700');
@@ -5765,7 +5770,7 @@ function boot() {
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
         game: null, hud, control, surface, level: 1, round: 1, generating: false,
-        paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
+        paused: true, started: false, netMode: 'single', shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         get musicOn() { return MUSIC_ON; },
         get bgmTrackCount() { return Object.keys(BGM_TRACKS).length; },
         setLang: (lang) => { setLang(lang); hud.banner = t('startTip'); hud.bannerTimer = 4; }, // 切语言时重设 banner，避免中文提示残留到英文界面
@@ -5932,6 +5937,8 @@ function boot() {
             app.started = true;
             paused = false;
             app.paused = false;
+            // 选联机后才建立 WS 连接并走服务端权威；单机则纯本地推进
+            if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
             bgm.play(app.level); // 首次点开始：播本关 BGM
             return;
         }
@@ -6011,6 +6018,11 @@ function boot() {
         if (nearLangButton(x, y)) {
             app.setLang(LANG === 'zh' ? 'en' : 'zh'); // 走 app.setLang：切语言同时重置 banner，避免中文残留
             refreshTip();
+            return true;
+        }
+        // 首页点击「当前模式：单机/联网（点击切换）」行，切模式不开跑
+        if (!started && typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 320 && y <= 340) {
+            app.netMode = app.netMode === 'net' ? 'single' : 'net';
             return true;
         }
         if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') {

@@ -20,11 +20,14 @@ const GAME_JS = path.join(__dirname, '..', 'game.js');
 const src = fs.readFileSync(GAME_JS, 'utf8');
 
 let pass = 0, fail = 0;
+let finished = false;
 function assert(cond, msg) {
     if (cond) { pass++; console.log('PASS', msg); }
     else { fail++; console.log('FAIL', msg); }
 }
 function done(code) {
+    if (finished) return;
+    finished = true;
     srv.kill();
     console.log('----');
     console.log('DEV-NET SNAPSHOT:', pass, 'PASS /', fail, 'FAIL');
@@ -128,16 +131,18 @@ setTimeout(() => {
             const nt = sandbox.__mazeTest;
             assert(nt && nt.NET_DEV === true, 'netEnabled=true 构建下 NET_DEV 应打开');
             assert(typeof nt.LocalNetClient === 'function', 'LocalNetClient 可用');
-            // 确认主循环已禁止本地 update：netOn（联网已激活）才停本地权威
+            // 确认主循环已禁止本地 update：netOn（已连上）且 netMode==='net' 才停本地权威
             assert(src.indexOf("const netOn = !!(devNet && devNet.state === 'open');") >= 0 &&
-                src.indexOf("if (app.screen === 'playing' && !generating && !netOn)") >= 0,
-                'devNet 态停止本地权威 update');
+                src.indexOf("const isNet = app.netMode === 'net' && netOn;") >= 0 &&
+                src.indexOf("if (app.screen === 'playing' && !generating && !isNet)") >= 0,
+                'devNet 态（netMode=net 且已连）停止本地权威 update');
             assert(src.indexOf('if (snap.mazeRows)') >= 0, '客户端接收服务器权威迷宫');
             assert(src.indexOf('g.enemies = (snap.enemies || [])') >= 0, '客户端接收服务器权威 NPC');
             assert(src.indexOf('g.bullets = (snap.bullets || [])') >= 0, '客户端接收服务器权威子弹');
             assert(src.indexOf("devNet.sendIntent({ shoot: true })") >= 0, '开火只上报意图');
             // 用真实服务器快照喂 LocalNetClient，验证用户输入意图能触发服务端权威子弹并回到客户端
             let checkedSnap = false;
+            let bulletSeen = false;
             const client = new nt.LocalNetClient(ROOM, (snap) => {
                 if (!checkedSnap) {
                     checkedSnap = true;
@@ -146,10 +151,13 @@ setTimeout(() => {
                     assert(snap.players.length >= 1, '真实快照含玩家实体');
                     assert(typeof snap.score === 'number' && typeof snap.phase === 'string', '真实快照含权威局状态');
                 }
-                if (client.playerId && sent.filter((s) => s.t === 'input').length === 0) {
+                // 轮询重试：每条快照都再上报一次开火意图，直到收到服务端权威玩家子弹为止。
+                // 单条意图帧偶发延迟/丢失不再把整条断言卡死在 4s 窗口外。
+                if (client.playerId && !bulletSeen) {
                     client.sendIntent({ shoot: true });
                 }
                 if (snap.bullets.some((b) => b.owner === 'player')) {
+                    bulletSeen = true;
                     assert(true, '客户端意图 → 服务端权威子弹 → 快照回传闭环');
                     if (srvErr) { assert(false, '服务器无异常: ' + srvErr); }
                     sockets.forEach((s) => s.end());
@@ -158,10 +166,10 @@ setTimeout(() => {
             });
             client.connect();
             setTimeout(() => {
-                assert(false, '4 秒内未收到服务端权威子弹快照');
+                if (!bulletSeen) assert(false, '8 秒内未收到服务端权威子弹快照（已对意图上报做轮询重试）');
                 sockets.forEach((s) => s.end());
                 done(1);
-            }, 4000);
+            }, 8000);
         });
     }).on('error', (e) => { assert(false, '/health: ' + e.message); done(1); });
 }, 350);

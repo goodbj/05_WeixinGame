@@ -3183,6 +3183,7 @@ const I18N = {
         title: '蛟龙大战 V1.1', shortTitle: '蛟龙大战', time: '存活', score: '得分', foes: '敌龙', lives: '命', headLives: '头', kills: '击败', goal: '目标', best: '最佳', headshots: '爆头',
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点按 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
+        netModeSingle: '单机', netModeNet: '联网', switchMode: '当前模式',
         paused: '已暂停',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
@@ -3212,6 +3213,7 @@ const I18N = {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
+        netModeSingle: 'Single', netModeNet: 'Online', switchMode: 'Current mode',
         paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
@@ -6779,6 +6781,11 @@ function drawHome(ctx, app) {
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
     // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
     text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
+    if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
+        const modeY = startY + 60;
+        text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+    }
     // 我的最高分：卡片即战绩入口（点它进战绩）
     const rec = app.records || loadRecords();
     const bestY = 410;
@@ -8229,7 +8236,7 @@ function boot() {
         game: null, hud, control, surface, level: 1, round: 1,
         screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel,
  generating: false,
-        paused: true, started: false, shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
+        paused: true, started: false, netMode: 'single', shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         get musicOn() { return MUSIC_ON; },
         get bgmTrackCount() { return Object.keys(BGM_TRACKS).length; },
         setLang: (lang) => { setLang(lang); hud.banner = t('startTip'); hud.bannerTimer = 4; }, // 切语言时重设 banner，避免中文提示残留到英文界面
@@ -8320,7 +8327,9 @@ function boot() {
             return e;
         });
     }) : null;
-    if (devNet) devNet.connect();
+    // 默认单机，不自动联网：netEnabled 只控制「联机选项是否可见」，
+    // 玩家在首页选「联机」后才 connect；选单机或 netEnabled=false 则纯本地推进。
+    app.netMode = 'single';
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
@@ -8599,7 +8608,16 @@ function boot() {
         }
         // ② 首页：开始 / 最高分(战绩) / 帮助(问号) / 设置(齿轮)
         if (app.screen === 'home') {
-            if (nearHome(HOME_START, x, y)) { app.setScreen('playing'); bgm.play(app.level); return true; }
+            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
+            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
+                app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                return true;
+            }
+            if (nearHome(HOME_START, x, y)) {
+                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
+                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
+                app.setScreen('playing'); bgm.play(app.level); return true;
+            }
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { openHomePanel('settings'); return true; }
@@ -8744,9 +8762,10 @@ function boot() {
         const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
         last = now;
         const netOn = !!(devNet && devNet.state === 'open');
-        if (app.screen === 'playing' && !generating && !netOn)
+        const isNet = app.netMode === 'net' && netOn;
+        if (app.screen === 'playing' && !generating && !isNet)
             app.game.update(dt);
-        if (netOn) devNet.tick(dt);
+        if (isNet) devNet.tick(dt);
         if (app.navGuide && app.screen === 'playing') {
             const nh = app.game.player.cells[0], np = app.navGuide.path;
             while (np.length > 1 && nh.x === np[1].x && nh.y === np[1].y) np.shift();

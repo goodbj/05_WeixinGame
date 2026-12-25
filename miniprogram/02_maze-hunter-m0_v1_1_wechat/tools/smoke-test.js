@@ -1636,8 +1636,8 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '结算页不应再有「点任意处直接下一关/重开」兜底');
     assert(T.I18N.zh.tapRestart === '点击上方按钮继续' && !T.I18N.zh.tapRestart.includes('任意处'),
         '结算页文案不应再提示点任意处重开');
-    assert(src.includes("if (nearHome(HOME_START, x, y)) { app.setScreen('playing'); bgm.play(app.level); return true; }"),
-        '首页仍须点「开始游戏」按钮进入');
+    assert(src.includes("if (nearHome(HOME_START, x, y)) {\r\n                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进\r\n                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();\r\n                app.setScreen('playing'); bgm.play(app.level); return true;\r\n            }"),
+        '首页仍须点「开始游戏」按钮进入（联机模式点开始才建连）');
 });
 
 ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐只一致（多种子动态）', () => {

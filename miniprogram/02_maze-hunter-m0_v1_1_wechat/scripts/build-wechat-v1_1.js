@@ -1392,6 +1392,11 @@ function drawHome(ctx, app) {
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
     // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
     text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
+    if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
+        const modeY = startY + 60;
+        text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+    }
     // 我的最高分：卡片即战绩入口（点它进战绩）
     const rec = app.records || loadRecords();
     const bestY = 410;
@@ -4023,7 +4028,16 @@ function drawSettingsPanel(ctx, app) {
         }
         // ② 首页：开始 / 最高分(战绩) / 帮助(问号) / 设置(齿轮)
         if (app.screen === 'home') {
-            if (nearHome(HOME_START, x, y)) { app.setScreen('playing'); bgm.play(app.level); return true; }
+            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
+            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
+                app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                return true;
+            }
+            if (nearHome(HOME_START, x, y)) {
+                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
+                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
+                app.setScreen('playing'); bgm.play(app.level); return true;
+            }
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { openHomePanel('settings'); return true; }
@@ -4453,7 +4467,9 @@ function drawNavGuide(ctx, app) {
             return e;
         });
     }) : null;
-    if (devNet) devNet.connect();
+    // 默认单机，不自动联网：netEnabled 只控制「联机选项是否可见」，
+    // 玩家在首页选「联机」后才 connect；选单机或 netEnabled=false 则纯本地推进。
+    app.netMode = 'single';
 ` + appAnchor);
 
     // 输入意图上报：键盘 + 摇杆两处 setDirection，以及开火
@@ -4472,13 +4488,14 @@ function drawNavGuide(ctx, app) {
     if (js.includes(shootAnchor)) js = js.replace(shootAnchor, "        if (key === ' ' || key === 'j') {\r\n            control.fire = true;\r\n            app.game.shoot();\r\n            if (devNet) devNet.sendIntent({ shoot: true });");
     // 触屏开火 sendIntent 已在 handleTapNew (⑥ 战斗中开火段) 直接注入，不再单独锚点替换。
 
-    // 主循环心跳；联网已激活（netOn，服务端快照权威）才停本地推进，否则（未连上/断线）本地单机推进，永不卡死
+    // 主循环心跳；netMode==='net' 且已连上（netOn）才走服务端权威，否则（单机/未连/断线）本地推进，永不卡死
     const loopAnchor = "        if (app.screen === 'playing' && !generating)\r\n            app.game.update(dt);";
     if (!js.includes(loopAnchor)) die('联机开关：主循环锚点未找到');
     js = js.replace(loopAnchor,
         "        const netOn = !!(devNet && devNet.state === 'open');\r\n" +
-        "        if (app.screen === 'playing' && !generating && !netOn)\r\n            app.game.update(dt);\r\n" +
-        "        if (netOn) devNet.tick(dt);");
+        "        const isNet = app.netMode === 'net' && netOn;\r\n" +
+        "        if (app.screen === 'playing' && !generating && !isNet)\r\n            app.game.update(dt);\r\n" +
+        "        if (isNet) devNet.tick(dt);");
     const drawAnchor = '    drawCreature(ctx, g.player, g.elapsed, false);';
     if (!js.includes(drawAnchor)) die('联机开关：绘制锚点未找到');
     js = js.replace(drawAnchor, '    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);\r\n' + drawAnchor);

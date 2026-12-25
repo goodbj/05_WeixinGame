@@ -28,8 +28,10 @@
 ├── scripts/
 │   └── build-wechat-v1_1.js      # 转换脚本：从网页版真源抽 JS + 微信端适配 + 深空水晶舱 UI
 └── tools/
-    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（20 项）
-    └── coord-test.js             # 触摸坐标换算行为测试（11 项，含顶部声音/语言热区）
+    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（50 项，单机态）
+    ├── coord-test.js             # 触摸坐标换算行为测试（13 项，含顶部声音/语言热区）
+    ├── local-relay-test.js       # 本地联调服务器回归（14 项，联网态）
+    └── dev-net-snapshot-test.js  # 服务端权威快照回归（13 项，联网态）
 ```
 
 ## 三、微信端适配（相对网页版只改这几处）
@@ -53,7 +55,7 @@
 ## 四、真源与重建
 
 - **真源**：`../02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html`（只读，禁止改）
-- 改玩法 → 改网页版真源 → `node scripts/build-wechat-v1_1.js` 重新抽 JS → 跑 tools 两个测试。
+- 改玩法 → 改网页版真源 → `node scripts/build-wechat-v1_1.js` 重新抽 JS → 单机态跑 smoke/coord，联网态跑 local-relay/dev-net-snapshot。
 - 本目录 `game.js` 是构建产物，勿手改。
 
 ## 五、运行
@@ -86,10 +88,10 @@ node tools/dev-net-snapshot-test.js # 服务端权威快照回归（13 PASS：�
 # 验证完把 netEnabled 改回 false 重建，送审产物保持纯单机
 ```
 
-**单机/联网开关（2026-12-25 拍板）**：`dev-net.js` 恒内联进 `game.js`（一个包不分叉），`netEnabled` 是唯一开关：
+**单机/联网开关（2026-12-25 拍板）**：`dev-net.js` 恒内联进 `game.js`（一个包不分叉），`netEnabled` 是唯一开关，控制的是「联机选项是否可见」：
 
-- `false` → 纯单机：不创建 devNet、不连任何服务器，离线练习/送审用微信小游戏用这个；
-- `true` → 单机+联网都带：进游戏尝试连常开地图（roomId 7788），连不上/断线自动回退单机（主循环 `netOn = devNet.state === 'open'` 才停本地推进），不卡死；
+- `false` → 纯单机：首页不出现任何联机选项/入口，不创建 devNet、不连任何服务器，离线练习/送审微信小游戏用这个；
+- `true` → 首页出现「当前模式：单机/联网（点击切换）」，玩家自己选；选联机后点「开始」才建 WS 连接并走服务端权威；选单机或不开则纯本地推进，永不卡死；
 - 切换后重跑 `node scripts/build-wechat-v1_1.js` 即生效，无第二套构建命令。
 
 ### 微信开发者工具真机/模拟器验证（2026-12-21 通过）
