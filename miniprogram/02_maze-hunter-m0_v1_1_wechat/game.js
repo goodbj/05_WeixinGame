@@ -3246,6 +3246,7 @@ const I18N = {
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
+        reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
@@ -3279,6 +3280,7 @@ const I18N = {
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
+        reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
@@ -3353,6 +3355,8 @@ const TUNING = {
     beaconRedBoost: 1.25,    // 红龙（节数比玩家多的敌龙）奔定位点的速度加成倍率
     beaconAvoidDeadEnd: 1,   // 玩家窝在死端（可走方向≤1）时禁止在死端格范围内立定位点（1开 0关）
     maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
+    reviveMaxPerRun: 3,      // 看广告续命：每轮（一轮=从第1关到死/通关）最多续 3 次，用完不再弹广告
+    reviveLength: 3,         // 续命复活时的尾巴节数（比 initialLength 短，续命是「捡回一条命」不是满血重开）
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
     npcSpawnWarning: 3,      // 秒，出生前闪烁预警
@@ -8283,6 +8287,7 @@ function boot() {
     const closeHomePanel = () => openHomePanel(null);
     let shake = 0;
     let resultSaved = false;
+    let reviveUsed = 0; // 本轮已用续命次数（每轮上限 TUNING.reviveMaxPerRun；restart 清零）
     let generating = false; // 下一关地图生成中：先渲染“生成中”提示，再执行同步生成，避免玩家以为死机
     let nextTemplateCache = null; // 全清倒计时期间预生成的下一关地图，点“下一关”直接取用
     let currentTemplate = null; // 当前局的地图（每次建局随机生成）
@@ -8316,8 +8321,36 @@ function boot() {
         get headLifeGranted() { return headLifeGranted; },
         get bankedHeadLives() { return bankedHeadLives; },
         get nextHeadLifeAt() { return nextHeadLifeAt; },
-        // 广告续命预留接口：平台层以后注入真实广告 SDK，回调 done(true) 续命 / done(false) 放弃
-        provideRevive: (done) => { setBanner(t('adSoon')); done(false); },
+        get reviveUsed() { return reviveUsed; },
+        get reviveMax() { return TUNING.reviveMaxPerRun; },
+        // 广告续命：平台层注入 globalThis.__mazeAd.show(cb)（微信激励视频），cb(true)=看完广告→续命。
+        // 浏览器端无广告 SDK，走「广告暂未开放」；续命成功回 1 条普通命 + 短尾巴原地复活，分数/关卡/击败数全保留。
+        provideRevive: (done) => {
+            const g = app.game;
+            if (!g || g.phase !== 'dead') { done(false); return; }
+            if (reviveUsed >= TUNING.reviveMaxPerRun) { setBanner(t('reviveLimit')); done(false); return; }
+            const grant = () => {
+                reviveUsed++;
+                g.lives = 1;
+                g.headLives = 0;
+                g.phase = 'playing';
+                g.cause = '';
+                g.deathCause = '';
+                g.respawnTimer = 0;
+                g.respawnSpot = null;
+                g.respawnDir = { x: 1, y: 0 };
+                g.respawnPlayer(TUNING.reviveLength);
+                const p = g.getLocalPlayer();
+                if (p) p.invincible = 2.5; // 复活保护：比常规 2.0 再宽一点，防落地就挨打
+                resultSaved = false; // 续命后还能再死，最高分/战绩要能再落定一次
+                app.navGuide = null;
+                setBanner(t('reviveOk'));
+                done(true);
+            };
+            const ad = globalThis.__mazeAd;
+            if (ad && typeof ad.show === 'function') ad.show(grant);
+            else { setBanner(t('adSoon')); done(false); }
+        },
     };
     // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
     // 绝不在本机推进 Game.update，避免双权威打架。
@@ -8541,6 +8574,7 @@ function boot() {
         totalHeadShots = 0;
         lifeGranted = 0;
         headLifeGranted = 0;
+        reviveUsed = 0; // 续命次数每轮重开清零
         runScore = 0;
         nextLifeAt = TUNING.extraLifeScore;
         nextHeadLifeAt = TUNING.killLifeEvery;
@@ -8968,6 +9002,34 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     if (typeof wx.onError === 'function') {
         wx.onError(() => {});
     }
+    // ⑤ 激励视频广告层（看广告续命）：AD_UNIT_ID 留空占位，流量主位需在公众平台「流量主」开通后填；
+    // 未开通/加载失败时 __mazeAd.show 走 cb(false)，provideRevive 再兜底提示「广告暂未开放」，不卡续命入口。
+    (() => {
+        let rewardedAd = null;
+        let loaded = false;
+        const AD_UNIT_ID = ''; // 流量主位，老泡儿开通流量主后在此处填
+        const loadAd = () => {
+            if (!wx || !wx.createRewardedVideoAd) return;
+            try {
+                rewardedAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
+                rewardedAd.onLoad(() => { loaded = true; });
+                rewardedAd.onError(() => { loaded = false; });
+                rewardedAd.onClose(() => { loaded = false; rewardedAd = null; });
+                rewardedAd.load().catch(() => {});
+            } catch (e) {}
+        };
+        globalThis.__mazeAd = {
+            show: (cb) => {
+                const go = () => {
+                    if (!rewardedAd) { loadAd(); cb && cb(false); return; }
+                    rewardedAd.show().then(() => { cb && cb(true); }).catch(() => { loadAd(); cb && cb(false); });
+                };
+                if (loaded && rewardedAd) go();
+                else { loadAd(); go(); }
+            }
+        };
+        loadAd();
+    })();
 }
 const g = globalThis;
 const isWechat = typeof g.wx !== 'undefined' && typeof g.wx.createCanvas === 'function';

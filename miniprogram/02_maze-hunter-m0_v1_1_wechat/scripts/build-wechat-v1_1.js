@@ -4714,6 +4714,34 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     if (typeof wx.onError === 'function') {
         wx.onError(() => {});
     }
+    // ⑤ 激励视频广告层（看广告续命）：AD_UNIT_ID 留空占位，流量主位需在公众平台「流量主」开通后填；
+    // 未开通/加载失败时 __mazeAd.show 走 cb(false)，provideRevive 再兜底提示「广告暂未开放」，不卡续命入口。
+    (() => {
+        let rewardedAd = null;
+        let loaded = false;
+        const AD_UNIT_ID = ''; // 流量主位，老泡儿开通流量主后在此处填
+        const loadAd = () => {
+            if (!wx || !wx.createRewardedVideoAd) return;
+            try {
+                rewardedAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
+                rewardedAd.onLoad(() => { loaded = true; });
+                rewardedAd.onError(() => { loaded = false; });
+                rewardedAd.onClose(() => { loaded = false; rewardedAd = null; });
+                rewardedAd.load().catch(() => {});
+            } catch (e) {}
+        };
+        globalThis.__mazeAd = {
+            show: (cb) => {
+                const go = () => {
+                    if (!rewardedAd) { loadAd(); cb && cb(false); return; }
+                    rewardedAd.show().then(() => { cb && cb(true); }).catch(() => { loadAd(); cb && cb(false); });
+                };
+                if (loaded && rewardedAd) go();
+                else { loadAd(); go(); }
+            }
+        };
+        loadAd();
+    })();
 }`;
     if (js.indexOf(beforeBootAnchor) >= 0) js = js.replace(beforeBootAnchor, () => wxCommon + '\n' + beforeBootAnchor);
     else if (js.indexOf(beforeBootLf) >= 0) js = js.replace(beforeBootLf, () => wxCommon + '\n' + beforeBootLf);
