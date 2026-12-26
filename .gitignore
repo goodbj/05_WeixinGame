@@ -58,3 +58,6 @@ project.private.config.json
 
 # 旁白合成中间产物目录（make_promo_narration_qr.py 可一键重出，不入库）
 /miniprogram/03_multiplication-king/promo_narration/
+
+# 蛟龙大战临时体检目录（体检报告/日志/设计草稿，见效即弃，不入库）
+/miniprogram/02_maze-hunter-m0_v1_1_wechat/Teme/
