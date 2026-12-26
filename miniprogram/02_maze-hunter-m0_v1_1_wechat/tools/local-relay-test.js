@@ -71,7 +71,10 @@ const srv = spawn('node', ['server/local-relay.js', String(PORT)], { stdio: ['ig
 let srvErr = '';
 srv.stderr.on('data', (d) => { srvErr += d; });
 
+let finished = false;
 function done(code) {
+    if (finished) return;
+    finished = true;
     if (srvErr) console.log('SERVER STDERR:', srvErr);
     srv.kill();
     console.log('----');
@@ -123,6 +126,9 @@ function testClients() {
             }, 120);
         }
         if (m.t === 'snapshot' && m.players.length === 2) {
+            // 单条开火意图偶发撞上建局初期 phase 未就绪被内核丢弃（shoot 要求 phase=playing），
+            // 轮询补发直到出弹，杜绝偶发 FAIL（内核 0.1 秒连发节流会自然挡住重复弹）。
+            if (!gotBullet && sendB) sendB({ t: 'input', seq: 2, shoot: true });
             const pb = m.players.find((p) => p.id === playerBId);
             if (pb && pb.desiredDir.y === 1 && !gotTurn) {
                 gotTurn = true;
@@ -145,7 +151,7 @@ function testClients() {
                 setTimeout(() => {
                     assert(seenB.indexOf('leave') >= 0, '掉线后同房另一客户端收到 leave');
                     b.end();
-                    done(fail === 0 ? 0 : 1);
+                    testResume();
                 }, 250);
             }
         }
@@ -159,4 +165,60 @@ function testClients() {
             if (a) a.end(); if (b) b.end(); done(1);
         }
     }, 4000);
+}
+
+/** 重连接管：同一 token 在 30 秒存档窗口内回来，服务端应回 resumed 且 playerId 不变 */
+function testResume() {
+    const ROOM = '7799';
+    const TOKEN = 'tok-resume-1';
+    let firstId = null;
+    const c1 = connectWs(PORT, (send) => send({ t: 'hello', roomId: ROOM, name: '龙R', token: TOKEN }), (m) => {
+        if (m.t !== 'welcome') return;
+        firstId = m.playerId;
+        assert(m.token === TOKEN, '服务端把重连凭证 token 回给客户端');
+        assert(m.resumed === false && m.max === 4, '首次进房 resumed=false 且下发房间上限');
+        c1.end();
+        setTimeout(() => {
+            const c2 = connectWs(PORT, (send) => send({ t: 'hello', roomId: ROOM, name: '龙R', token: TOKEN }), (m2) => {
+                if (m2.t !== 'welcome') return;
+                assert(m2.resumed === true, '同一 token 30 秒内重连：服务端按存档接管');
+                assert(m2.playerId === firstId, '重连接管后 playerId 与掉线前一致');
+                c2.end();
+                setTimeout(testRoomCap, 250);
+            });
+        }, 300);
+    });
+}
+
+/** 房间上限：4 人房第 5 个玩家应收到 full 并被拒 */
+function testRoomCap() {
+    const ROOM = '9100';
+    const clients = [];
+    let fullSeen = false;
+    for (let i = 0; i < 5; i++) {
+        clients.push(connectWs(PORT, (send) => send({ t: 'hello', roomId: ROOM, name: '龙' + i }), (m) => {
+            if (m.t === 'full') {
+                fullSeen = true;
+                assert(m.max === 4, '第 5 个玩家进 4 人房收到 full（房间上限生效）');
+                clients.forEach((c) => { try { c.end(); } catch (e) {} });
+                setTimeout(testRoomsEndpoint, 250);
+            }
+        }));
+    }
+    setTimeout(() => { if (!fullSeen) { assert(false, '房间满员未收到 full'); done(1); } }, 3000);
+}
+
+/** 房间列表端点：联调时查哪间房几个人 */
+function testRoomsEndpoint() {
+    http.get('http://127.0.0.1:' + PORT + '/rooms', (res) => {
+        let body = '';
+        res.on('data', (d) => { body += d; });
+        res.on('end', () => {
+            let list = null;
+            try { list = JSON.parse(body); } catch (e) {}
+            assert(list && list.ok === true && Array.isArray(list.rooms), '/rooms 返回房间列表');
+            assert(list && list.publicRoom === '7788', '/rooms 标出常开公共房间号');
+            done(fail === 0 ? 0 : 1);
+        });
+    }).on('error', (e) => { assert(false, '/rooms 可访问: ' + e.message); done(1); });
 }

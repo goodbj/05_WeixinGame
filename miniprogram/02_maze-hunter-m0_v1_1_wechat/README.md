@@ -83,16 +83,30 @@ grep -n 'netEnabled: false' game.js  # 单机态产物开关必须为 false
 ```bash
 # 先把 dev-net.js 里 netEnabled 改 true，host 填 ws://<本机局域网IP>:8787/ws
 node scripts/build-wechat-v1_1.js
-node tools/local-relay-test.js  # 本地联调服务器回归（14 PASS：hello/join/快照/转向/子弹/NPC推进/leave）
-node tools/dev-net-snapshot-test.js # 服务端权威快照回归（13 PASS：双人房连接+意图→权威子弹闭环）
+node tools/local-relay-test.js     # 本地权威服务器回归（29 PASS：握手/欢迎/快照/转向/子弹/NPC/leave/token 重连接管/房间上限/rooms）
+node tools/dev-net-reconnect-test.js # 客户端断线自动重连回归（8 PASS：退避重连+token 接管原龙+状态机）
+node tools/dev-net-snapshot-test.js  # 服务端权威快照回归（13 PASS：双人房连接+意图→权威子弹闭环）
 # 验证完把 netEnabled 改回 false 重建，送审产物保持纯单机
 ```
+
+**服务器健壮性（2026-12-26 完善）**：`server/local-relay.js` 除权威 20Hz tick 外，还带四件套——
+
+| 能力 | 行为 |
+|---|---|
+| 重连接管 | 掉线时按 token 存档龙位 30 秒，同 token 回来直接接管原龙原位置，`welcome.resumed=true` |
+| 心跳清扫 | 20 秒无消息判死连接主动断开；过期 token 存档与空房 5 秒一轮回收 |
+| 房间上限 | 单房最多 4 条龙，第 5 个收到 `{t:'full'}` 并被拒，客户端提示换房 |
+| 输入限流 | 单连接每秒最多 60 条消息，超了丢弃，防卡顿狂发拖垮 tick |
+
+另有 `GET /rooms` 端点联调查房用；空房（`local` 锚点不在）直接跳过权威步进，避免内核空转抛错。
 
 **单机/联网开关（2026-12-25 拍板）**：`dev-net.js` 恒内联进 `game.js`（一个包不分叉），`netEnabled` 是唯一开关，控制的是「联机选项是否可见」：
 
 - `false` → 纯单机：首页不出现任何联机选项/入口，不创建 devNet、不连任何服务器，离线练习/送审微信小游戏用这个；
 - `true` → 首页出现「当前模式：单机/联网（点击切换）」，玩家自己选；选联机后点「开始」才建 WS 连接并走服务端权威；选单机或不开则纯本地推进，永不卡死；
 - 切换后重跑 `node scripts/build-wechat-v1_1.js` 即生效，无第二套构建命令。
+- **连接状态上屏**（2026-12-26）：首页模式行显示「联网·已连接 / 连接中 / 重连中」；局内掉线弹「掉线了，正在重连…」、重连成功弹「已重连，继续开战」。客户端 1/2/4/8 秒指数退避自动重连（最多 8 次），重连 hello 回带服务端下发的 token，服务端 30 秒存档窗口内接管原龙。
+- **快照超时只提示不切换**：连上但 5 秒收不到快照只标 `stale` 让界面提示，绝不擅自切回单机（防双权威打架）。
 
 ### 微信开发者工具真机/模拟器验证（2026-12-21 通过）
 

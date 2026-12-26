@@ -1395,7 +1395,14 @@ function drawHome(ctx, app) {
     // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
     if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
         const modeY = startY + 60;
-        text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+        // 联网模式把连接状态挂到模式名后面：连接中/已连接/重连中一眼可见
+        const modeName = app.netMode === 'net'
+            ? t('netModeNet') + (app.netState === 'open' ? '·' + t('netOn')
+                : app.netState === 'connecting' ? '·' + t('netConnecting')
+                : app.netState === 'reconnecting' ? '·' + t('netReconnecting')
+                : '')
+            : t('netModeSingle');
+        text(ctx, t('switchMode') + '：' + modeName + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
     }
     // 我的最高分：卡片即战绩入口（点它进战绩）
     const rec = app.records || loadRecords();
@@ -4031,6 +4038,8 @@ function drawSettingsPanel(ctx, app) {
             // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
             if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
                 app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                // 切回单机就断开 WS（自动重连一并停），别在首页挂条没人管的连接
+                if (app.netMode === 'single' && typeof devNet !== 'undefined' && devNet) devNet.close();
                 return true;
             }
             if (nearHome(HOME_START, x, y)) {
@@ -4311,48 +4320,98 @@ const devNetIifeSrc = `
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
-    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
+    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
+    // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
+    // 连接状态上屏（connecting/open/reconnecting/closed）+ 5 秒无快照标记 stale（只提示，不擅自切单机）。
     class LocalNetClient {
-        constructor(roomId, onSnapshot) {
+        constructor(roomId, onSnapshot, onState) {
             this.roomId = roomId;
             this.onSnapshot = onSnapshot;
+            this.onState = onState || null;
             this.ws = null;
             this.playerId = null;
+            this.token = null;          // 服务端下发的重连凭证，重连时原样带回
             this.seq = 0;
             this.pingTimer = 0;
             this.lastSnapshotTs = 0;
-            this.state = 'closed';
+            this.state = 'closed';      // closed | connecting | open | reconnecting
             this.latest = null;
+            this.autoReconnect = true;
+            this.reconnectAttempts = 0;
+            this.reconnectTimer = 0;
+            this.stale = false;         // 连上但 5 秒没收到快照（网络卡/服务端假死）
+            this.roomFull = false;
+        }
+        _notify() {
+            if (!this.onState) return;
+            try { this.onState(this.state, this); } catch (e) {}
         }
         connect() {
+            this.autoReconnect = true;
+            this.roomFull = false;
+            this.reconnectAttempts = 0;
+            return this._open();
+        }
+        _open() {
             const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET && globalThis.__MAZE_DEV_NET.host) || '';
-            if (!host) return false;
-            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
+            if (!host) { this.state = 'closed'; this._notify(); return false; }
+            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') { this.state = 'closed'; this._notify(); return false; }
             this.state = 'connecting';
+            this._notify();
             try {
-                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
-            } catch (e) { this.state = 'closed'; return false; }
+                this.ws = wx.connectSocket({ url: host, fail: () => { this._onDrop(); } });
+            } catch (e) { this._onDrop(); return false; }
             if (this.ws && typeof this.ws.onOpen === 'function') {
                 this.ws.onOpen(() => {
                     this.state = 'open';
-                    this.send({ t: 'hello', roomId: this.roomId });
+                    this.reconnectAttempts = 0;
+                    this.stale = false;
+                    this.lastSnapshotTs = nowMs();
+                    // hello 带上 token：服务端 30 秒存档窗口内直接接管原龙原位置
+                    this.send({ t: 'hello', roomId: this.roomId, token: this.token || undefined });
+                    this._notify();
                 });
             }
             if (this.ws && typeof this.ws.onMessage === 'function') {
                 this.ws.onMessage((res) => {
                     let msg;
                     try { msg = JSON.parse(res.data); } catch (e) { return; }
-                    if (msg.t === 'welcome') this.playerId = msg.playerId;
-                    else if (msg.t === 'snapshot') {
+                    if (msg.t === 'welcome') {
+                        this.playerId = msg.playerId;
+                        if (msg.token) this.token = msg.token;
+                    } else if (msg.t === 'full') {
+                        // 房间满：不再重连，交给界面提示换房
+                        this.roomFull = true;
+                        this.autoReconnect = false;
+                        this.state = 'closed';
+                        this._notify();
+                    } else if (msg.t === 'snapshot') {
                         this.latest = msg;
                         this.lastSnapshotTs = nowMs();
+                        this.stale = false;
                         if (this.onSnapshot) this.onSnapshot(msg);
                     }
                 });
             }
-            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this.state = 'closed'; });
-            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this.state = 'closed'; });
+            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this._onDrop(); });
+            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this._onDrop(); });
             return true;
+        }
+        _onDrop() {
+            if (this.state === 'closed' || this.state === 'reconnecting') return;
+            this.ws = null;
+            if (!this.autoReconnect || this.reconnectAttempts >= 8) {
+                this.state = 'closed';
+                this._notify();
+                return;
+            }
+            this.state = 'reconnecting';
+            this._notify();
+            const delay = Math.min(8000, 1000 * Math.pow(2, this.reconnectAttempts));
+            this.reconnectAttempts++;
+            const self = this;
+            if (this.reconnectTimer) { try { clearTimeout(this.reconnectTimer); } catch (e) {} }
+            this.reconnectTimer = setTimeout(() => { self.reconnectTimer = 0; self._open(); }, delay);
         }
         send(obj) {
             if (!this.ws || this.state !== 'open') return false;
@@ -4367,12 +4426,17 @@ const devNetIifeSrc = `
             if (this.state !== 'open') return;
             this.pingTimer += dt;
             if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
+            // 连上却长时间收不到快照：只标 stale 让界面提示，绝不擅自切回单机（双权威打架）
+            if (this.lastSnapshotTs && nowMs() - this.lastSnapshotTs > 5000) this.stale = true;
         }
         close() {
+            this.autoReconnect = false;
+            if (this.reconnectTimer) { try { clearTimeout(this.reconnectTimer); } catch (e) {} this.reconnectTimer = 0; }
             if (this.ws && typeof this.ws.close === 'function') {
                 try { this.ws.close({}); } catch (e) {}
             }
             this.state = 'closed';
+            this._notify();
         }
     }`;
 
@@ -4452,10 +4516,19 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
             e.moveProgress = se.moveProgress || 0;
             return e;
         });
+    }, (state) => {
+        // 连接状态上屏：首页模式行显示「已连接/重连中」，局内掉线重连弹横幅提示
+        app.netState = state;
+        if (state === 'reconnecting') setBanner(t('netReconnect'));
+        else if (state === 'open' && app.netStatePrev === 'reconnecting') setBanner(t('netResumed'));
+        else if (state === 'closed' && app.netStatePrev && app.netStatePrev !== 'closed') setBanner(t('netDisconnected'));
+        app.netStatePrev = state;
     }) : null;
     // 默认单机，不自动联网：netEnabled 只控制「联机选项是否可见」，
     // 玩家在首页选「联机」后才 connect；选单机或 netEnabled=false 则纯本地推进。
     app.netMode = 'single';
+    app.netState = 'closed';
+    app.netStatePrev = '';
 `;
 
 // 4x8. 单机 / 网络同代码库 · 后台配置开关（一个包不分叉）
@@ -4501,7 +4574,8 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
         "        const netOn = !!(devNet && devNet.state === 'open');\r\n" +
         "        const isNet = app.netMode === 'net' && netOn;\r\n" +
         "        if (app.screen === 'playing' && !generating && !isNet)\r\n            app.game.update(dt);\r\n" +
-        "        if (isNet) devNet.tick(dt);");
+        "        // 回首页/暂停也继续 tick：心跳 ping 不停，否则服务端 20 秒判死连接 → 首页反复重连\r\n" +
+        "        if (app.netMode === 'net' && devNet) devNet.tick(dt);");
     const drawAnchor = '    drawCreature(ctx, g.player, g.elapsed, false);';
     if (!js.includes(drawAnchor)) die('联机开关：绘制锚点未找到');
     js = js.replace(drawAnchor, '    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);\r\n' + drawAnchor);
@@ -4673,7 +4747,8 @@ if (process.env.MAZE_RELEASE === '1') {
         const isNet = app.netMode === 'net' && netOn;
         if (app.screen === 'playing' && !generating && !isNet)
             app.game.update(dt);
-        if (isNet) devNet.tick(dt);`,
+        // 回首页/暂停也继续 tick：心跳 ping 不停，否则服务端 20 秒判死连接 → 首页反复重连
+        if (app.netMode === 'net' && devNet) devNet.tick(dt);`,
         `        if (app.screen === 'playing' && !generating)
             app.game.update(dt);`);
 
@@ -4681,13 +4756,22 @@ if (process.env.MAZE_RELEASE === '1') {
     r(`    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
     if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
         const modeY = startY + 60;
-        text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+        // 联网模式把连接状态挂到模式名后面：连接中/已连接/重连中一眼可见
+        const modeName = app.netMode === 'net'
+            ? t('netModeNet') + (app.netState === 'open' ? '·' + t('netOn')
+                : app.netState === 'connecting' ? '·' + t('netConnecting')
+                : app.netState === 'reconnecting' ? '·' + t('netReconnecting')
+                : '')
+            : t('netModeSingle');
+        text(ctx, t('switchMode') + '：' + modeName + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
     }`, '');
 
     // E. 首页模式切换 tap 块
     r(`            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
             if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
                 app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                // 切回单机就断开 WS（自动重连一并停），别在首页挂条没人管的连接
+                if (app.netMode === 'single' && typeof devNet !== 'undefined' && devNet) devNet.close();
                 return true;
             }`, '');
 

@@ -3116,6 +3116,9 @@ const I18N = {
         fire: '开火', start: '开始', pause: '暂停', resume: '继续',
         startTitle: '蛟龙大战', startHint: '点击 ▶ 开始', startTip: '长吃短 · 短躲长 · 打尾减节 · 吃果变长',
         netModeSingle: '单机', netModeNet: '联网', switchMode: '当前模式',
+        netConnecting: '连接中…', netOn: '已连接', netReconnecting: '重连中…',
+        netReconnect: '掉线了，正在重连…', netResumed: '已重连，继续开战',
+        netDisconnected: '连接已断开', netFull: '房间已满，换个房间试试',
         paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
@@ -3139,6 +3142,9 @@ const I18N = {
         fire: 'Fire', start: 'Start', pause: 'Pause', resume: 'Resume',
         startTitle: 'Dragon Duel', startHint: 'Tap ▶ Start', startTip: 'Eat to grow · Dodge bigger foes · Shoot tails',
         netModeSingle: 'Single', netModeNet: 'Online', switchMode: 'Current mode',
+        netConnecting: 'Connecting…', netOn: 'Connected', netReconnecting: 'Reconnecting…',
+        netReconnect: 'Dropped — reconnecting…', netResumed: 'Reconnected, back in the fight',
+        netDisconnected: 'Disconnected', netFull: 'Room is full — try another room',
         paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
@@ -5701,7 +5707,14 @@ function drawPauseOverlay(ctx, started) {
         text(ctx, t('startHint'), cx, cy + 18, 16, '#ffd9c4', 'center', '700');
         text(ctx, t('startTip'), cx, cy + 42, 10, '#9fc3d1', 'center');
         if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
-            text(ctx, t('switchMode') + '：' + (app.netMode === 'net' ? t('netModeNet') : t('netModeSingle')) + '（点击切换）', cx, cy + 60, 13, '#9fc3d1', 'center');
+            // 联网模式把连接状态挂到模式名后面：连接中/已连接/重连中一眼可见
+            const modeName = app.netMode === 'net'
+                ? t('netModeNet') + (app.netState === 'open' ? '·' + t('netOn')
+                    : app.netState === 'connecting' ? '·' + t('netConnecting')
+                    : app.netState === 'reconnecting' ? '·' + t('netReconnecting')
+                    : '')
+                : t('netModeSingle');
+            text(ctx, t('switchMode') + '：' + modeName + '（点击切换）', cx, cy + 60, 13, '#9fc3d1', 'center');
         }
     }
     else {

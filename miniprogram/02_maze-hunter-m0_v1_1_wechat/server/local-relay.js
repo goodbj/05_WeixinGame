@@ -9,6 +9,13 @@
  * 同网段不做域名校验、不要求 wss；本机局域网 IP 192.168.1.5，手机连同一 WiFi 即可。
  * 本文件是「本地测试服务器」，不是生产后端；生产部署见 docs/蛟龙大战-独立Web联机版部署策划.md。
  *
+ * 2026-12-26 完善（本地可验证，不碰生产）：
+ *   ① 重连接管：客户端带 token 重连，30 秒存档窗口内原龙原位置续上，不用从零开局
+ *   ② 心跳清扫：20 秒无消息的死连接主动断开；过期 token 存档与空房一起回收
+ *   ③ 房间上限：单房最多 4 条龙，超员回 {t:'full'} 并断开，客户端提示换房
+ *   ④ 输入限流：单连接每秒最多 60 条消息，超了丢弃，防卡顿狂发拖垮 tick
+ *   ⑤ /rooms 端点：联调时查哪间房几个人，方便两台手机手动进同一间
+ *
  * 启动：node server/local-relay.js [port]   默认 8787
  */
 'use strict';
@@ -22,8 +29,14 @@ const PORT = Number(process.argv[2] || 8787);
 const TICK_MS = 50; // 20Hz 权威 tick，与网络版策划一致
 const SNAPSHOT_EVERY = 2; // 每 2 tick 广播一次快照（10Hz），足够本地联调
 const FIXED_DT = TICK_MS / 1000;
+// 联机健壮性四件套（2026-12-26 完善）：重连窗口 / 房间上限 / 心跳超时 / 输入限流
+const MAX_PLAYERS = 4;           // 单房最多 4 条龙，超了直接回 full 并断开
+const TOKEN_TTL_MS = 30000;      // 掉线后 30 秒内带同一 token 回来可接管原龙原位置
+const IDLE_TIMEOUT_MS = 20000;   // 20 秒一条消息都没有 = 死连接，主动清掉
+const MAX_MSG_PER_SEC = 60;      // 单连接每秒最多 60 条消息（输入意图 + ping），超了丢弃
 
-const rooms = new Map(); // roomId -> { id, seed, game, players: Map, tick, createdAt }
+const rooms = new Map(); // roomId -> { id, seed, game, players: Map, gone: Map, tick, createdAt }
+const conns = new Set(); // 全部活跃连接 { ws, socket, player }，心跳超时清扫用
 let connSeq = 0;
 // 常开公共房间：玩家随进随出，地图常驻服务端，不随空房删除
 const PUBLIC_ROOM_ID = '7788';
@@ -121,6 +134,9 @@ function roomSnapshot(room) {
 /** 20Hz 权威推进：服务端跑完整 Game，不信任客户端坐标/分数。 */
 function stepRoom(room) {
     room.tick++;
+    // 空房（公共房允许无人常驻）：内核 step() 里 getLocalPlayer() 为 null 会抛
+    // Cannot read properties of null (reading 'shootFlash')，没人可模拟就直接跳过。
+    if (!room.game.getLocalPlayer()) return;
     try {
         room.game.step(FIXED_DT);
     } catch (e) {
@@ -139,7 +155,8 @@ function createRoom(roomId, seed) {
     const g = createGame(template, seed, {});
     // 服务端权威内核里的单机锚点 'local' 绑定到首个加入者；
     // 其余多玩家通过 players Map 参与 AI/碰撞/定位点，render 快照按 id 拆给各客户端。
-    const room = { id: roomId, seed, template, game: g, players: new Map(), tick: 0, createdAt: Date.now() };
+    // gone：掉线玩家的「龙位存档」（token -> 位置/长度/颜色），30 秒内重连可原样接管。
+    const room = { id: roomId, seed, template, game: g, players: new Map(), gone: new Map(), tick: 0, createdAt: Date.now() };
     rooms.set(roomId, room);
     return room;
 }
@@ -150,7 +167,20 @@ const SPAWNS = [
 const server = http.createServer((req, res) => {
     if (req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, rooms: rooms.size, tickMs: TICK_MS, authoritative: 'game' }));
+        res.end(JSON.stringify({ ok: true, rooms: rooms.size, tickMs: TICK_MS, authoritative: 'game', maxPlayers: MAX_PLAYERS }));
+        return;
+    }
+    // 房间列表：联调时看哪间房有几个人，方便两台手机手动进同一间
+    if (req.url === '/rooms') {
+        const list = [];
+        for (const room of rooms.values()) {
+            list.push({
+                id: room.id, players: room.players.size, max: MAX_PLAYERS,
+                tick: room.tick, createdAt: room.createdAt, seed: room.seed,
+            });
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, publicRoom: PUBLIC_ROOM_ID, rooms: list }));
         return;
     }
     res.writeHead(404); res.end('not found');
@@ -175,15 +205,35 @@ server.on('upgrade', (req, socket) => {
         socket.write(Buffer.concat([head, data]));
     }};
 
+    // 连接登记：心跳超时清扫靠它，close 时摘掉
+    const conn = { ws, socket, player: null, createdAt: Date.now() };
+    conns.add(conn);
+
     let buf = Buffer.alloc(0);
     let player = null;
+    let winStart = Date.now(); // 输入限流滑动窗口起点
+    let winCount = 0;          // 窗口内消息计数
     const close = () => {
         if (ws.readyState !== 1) return;
         ws.readyState = 3;
+        conns.delete(conn);
+        // 对端 FIN 到达时把服务端这半边也收尾，别留半开连接占着文件描述符
+        try { socket.end(); } catch (e) {}
         if (player && player.room) {
             const room = player.room;
             room.players.delete(player.id);
             const wasAnchor = room.game.getLocalPlayer() === player.entity;
+            // 掉线不立刻抹掉龙：按 token 暂存 30 秒（位置/长度/颜色），
+            // 期间同一 token 回来直接接管原龙，不用从零开局。
+            if (player.token) {
+                room.gone.set(player.token, {
+                    id: player.id, name: player.name, color: player.color,
+                    cells: player.entity.cells.map((c) => ({ x: c.x, y: c.y })),
+                    dir: player.entity.dir ? { x: player.entity.dir.x, y: player.entity.dir.y } : { x: 1, y: 0 },
+                    length: player.entity.cells.length,
+                    expireAt: Date.now() + TOKEN_TTL_MS,
+                });
+            }
             room.game.removePlayer(player.id);
             // 首个锚点掉线时，把 'local' 指向仍在房内的玩家，保证权威内核不空转
             if (wasAnchor) {
@@ -192,7 +242,7 @@ server.on('upgrade', (req, socket) => {
                 if (next) room.game.players.set('local', room.game.players.get(next));
             }
             broadcast(room, { t: 'leave', id: player.id });
-            // 常开公共房间不随空房删除；如需只删除非公共房间，取消下面注释
+            // 常开公共房间不随空房删除；非公共空房由清扫器按 5 秒周期回收
             // if (room.players.size === 0 && room.id !== PUBLIC_ROOM_ID) rooms.delete(room.id);
         }
     };
@@ -221,30 +271,68 @@ server.on('upgrade', (req, socket) => {
             if (op !== 0x1) continue;
             let msg;
             try { msg = JSON.parse(payload.toString('utf8')); } catch (e) { continue; }
+            // 输入限流：单连接每秒超过 60 条消息直接丢弃（不处理、不回复、不断线），
+            // 防止真机卡顿时狂发意图把服务端 tick 拖垮。
+            const nowTs = Date.now();
+            if (nowTs - winStart > 1000) { winStart = nowTs; winCount = 0; }
+            if (++winCount > MAX_MSG_PER_SEC) continue;
+            if (player) player.lastSeen = nowTs;
             if (msg.t === 'hello') {
                 // 默认进常开公共房间；如客户端带 roomId 则进指定房间
                 const roomId = String(msg.roomId || PUBLIC_ROOM_ID);
                 let room = rooms.get(roomId);
                 if (!room) room = createRoom(roomId, (Date.now() + Math.floor(Math.random() * 100000)) >>> 0);
-                const id = 'p' + (++connSeq);
-                const color = ['#9dffe4', '#ffe27a', '#ff9fb0', '#8fc8e8'][room.players.size % 4];
-                const spawn = SPAWNS[room.players.size % SPAWNS.length];
+                // 房间满员：回 full 后直接断开，客户端据 t==='full' 提示换房
+                if (room.players.size >= MAX_PLAYERS) {
+                    send(ws, { t: 'full', roomId, max: MAX_PLAYERS });
+                    ws.readyState = 3;
+                    conns.delete(conn); // 没走 close()，这里手动摘连接登记，别漏在清扫表里
+                    try { socket.end(); } catch (e) {}
+                    return;
+                }
+                // 重连接管：客户端带同一 token 回来，且存档未过期 → 原龙原位置续上
+                const token = String(msg.token || '').slice(0, 64) || ('t' + (++connSeq) + '-' + Date.now().toString(36));
+                const resume = room.gone.get(token) || null;
+                const first = room.players.size === 0;
+                const id = resume ? resume.id : 'p' + (++connSeq);
+                const color = resume ? resume.color
+                    : ['#9dffe4', '#ffe27a', '#ff9fb0', '#8fc8e8'][room.players.size % 4];
+                const spawn = resume && resume.cells.length
+                    ? { x: resume.cells[0].x, y: resume.cells[0].y }
+                    : SPAWNS[room.players.size % SPAWNS.length];
+                const startDir = resume ? (resume.dir || { x: 1, y: 0 }) : { x: 1, y: 0 };
+                const startLen = resume && resume.length ? resume.length : TUNING.initialLength;
                 let entity;
-                if (room.players.size === 0) {
+                if (first) {
                     // 首位玩家直接接管内核自带的 'local' 实体，保证单机计分/命数/复活逻辑原样跑
-                    entity = room.game.makeCreature('player', spawn, { x: 1, y: 0 }, TUNING.initialLength);
+                    entity = room.game.makeCreature('player', spawn, startDir, startLen);
                 } else {
-                    entity = room.game.addPlayer(id, spawn, { x: 1, y: 0 }, TUNING.initialLength);
+                    entity = room.game.addPlayer(id, spawn, startDir, startLen);
+                }
+                if (resume && resume.cells.length) {
+                    // 恢复原龙：整条身子按存档铺回去，别让重连玩家缩成一颗头
+                    entity.cells = resume.cells.map((c) => ({ x: c.x, y: c.y }));
+                    entity.trail = entity.cells.map((c) => ({ x: c.x, y: c.y }));
+                    entity.lastHead = { x: entity.cells[0].x, y: entity.cells[0].y };
+                    room.gone.delete(token);
                 }
                 entity.id = id;
                 entity.color = color;
                 entity.accent = color;
                 room.game.players.set(id, entity);
-                if (room.players.size === 0) room.game.players.set('local', entity);
-                player = { id, ws, room, name: msg.name || id, color, entity };
+                if (first) room.game.players.set('local', entity);
+                player = {
+                    id, ws, room, color, entity, token,
+                    name: msg.name || (resume ? resume.name : id),
+                    lastSeen: Date.now(),
+                };
+                conn.player = player;
                 room.players.set(id, player);
-                send(ws, { t: 'welcome', playerId: id, roomId, seed: room.seed, tickMs: TICK_MS });
-                broadcast(room, { t: 'join', id, roomId });
+                send(ws, {
+                    t: 'welcome', playerId: id, roomId, seed: room.seed, tickMs: TICK_MS,
+                    token, resumed: !!resume, players: room.players.size, max: MAX_PLAYERS,
+                });
+                broadcast(room, { t: 'join', id, roomId, name: player.name });
                 send(ws, roomSnapshot(room));
             } else if (player && msg.t === 'input') {
                 player.room.game.applyIntent(player.id, { turn: msg.turn, shoot: msg.shoot });
@@ -282,6 +370,24 @@ server.on('upgrade', (req, socket) => {
 });
 
 setInterval(() => { for (const room of rooms.values()) stepRoom(room); }, TICK_MS);
+
+// 清扫器（5 秒一轮）：死连接、过期龙位存档、非公共空房一起收
+setInterval(() => {
+    const now = Date.now();
+    for (const c of conns) {
+        const last = c.player ? c.player.lastSeen : c.createdAt;
+        if (now - last > IDLE_TIMEOUT_MS) {
+            try { c.socket.destroy(); } catch (e) {}
+        }
+    }
+    for (const room of rooms.values()) {
+        for (const [token, snap] of room.gone) {
+            if (now > snap.expireAt) room.gone.delete(token);
+        }
+        if (room.players.size === 0 && room.id !== PUBLIC_ROOM_ID) rooms.delete(room.id);
+    }
+}, 5000);
+
 server.listen(PORT, '0.0.0.0', () => {
     console.log('[蛟龙大战] 本地权威联调服务器已启动: ws://<本机局域网IP>:' + PORT + '/ws');
     console.log('[蛟龙大战] 健康检查: http://127.0.0.1:' + PORT + '/health');
