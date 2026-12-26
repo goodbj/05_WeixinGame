@@ -197,45 +197,32 @@
     if (typeof px !== 'number' || typeof py !== 'number') return;
     // 强制重布局，确保 view.sx/sy 与当前画面一致
     layout();
-    // 生成多个候选逻辑坐标，兼容不同机型坐标系
-    // 微信 clientX/clientY 是 CSS 像素；但不同机型 windowWidth 全局变量可能是 CSS 或物理像素
+    // ★ 单一权威映射：微信 clientX/clientY 是 CSS 像素，以 CSS 窗口尺寸换算到 1280×720 逻辑坐标。
+    //   删掉旧的三候选并发（cands[2]=[px,py] 把 CSS 像素当逻辑坐标，会在画面上
+    //   与方块不重合的位置产生“幽灵热点”——点哪儿都可能误触方块）。
     var info = null;
     try { info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) {}
     var cssW = (info && info.windowWidth) || (view.sx * SW);
     var cssH = (info && info.windowHeight) || (view.sy * SH);
-    var cands = [
-      [px / view.sx, py / view.sy],
-      [px * SW / cssW, py * SH / cssH],
-      [px, py]
-    ];
-    // 右下角音乐按钮（逻辑坐标 1222,660 半径 28），判断第一个候选即可
-    var m1 = cands[0], m2 = cands[1];
-    if ((m1 && Math.abs(m1[0] - 1222) < 34 && Math.abs(m1[1] - 660) < 34) ||
-        (m2 && Math.abs(m2[0] - 1222) < 34 && Math.abs(m2[1] - 660) < 34)) {
-      musicOn = !musicOn; return;
-    }
+    var lx = px * SW / cssW;
+    var ly = py * SH / cssH;
+    // 右下角音乐按钮（逻辑坐标 1222,660 半径 28）
+    if (Math.abs(lx - 1222) < 34 && Math.abs(ly - 660) < 34) { musicOn = !musicOn; return; }
     if (state.phase === 'menu') { startLevel(0); return; }
     if (state.phase === 'over') {
       // 决斗失败：双按钮——回主页 / 原地复活续打；胜利：点哪儿都进下一关
       if (state.playerHP <= 0) {
-        for (var c2 = 0; c2 < cands.length; c2++) {
-          var m3 = cands[c2];
-          if (!m3) continue;
-          if (m3[0] >= 400 && m3[0] <= 624 && m3[1] >= 582 && m3[1] <= 654) { goToMenu(); return; }
-          if (m3[0] >= 656 && m3[0] <= 880 && m3[1] >= 582 && m3[1] <= 654) { revive(); return; /* 流量起来前用 revive() 裸复活；启用广告时改 showRewardAd(revive) */ }
-        }
+        if (lx >= 400 && lx <= 624 && ly >= 582 && ly <= 654) { goToMenu(); return; }
+        if (lx >= 656 && lx <= 880 && ly >= 582 && ly <= 654) { revive(); return; /* 流量起来前用 revive() 裸复活；启用广告时改 showRewardAd(revive) */ }
         return;
       }
       startLevel(state.level < LEVELS.length - 1 ? state.level + 1 : 0); return;
     }
     if (state.phase !== 'playing' || state.frozen) return;
-    for (var c = 0; c < cands.length; c++) {
-      var cx = cands[c][0], cy = cands[c][1];
-      for (var i = 0; i < state.blocks.length; i++) {
-        var b = state.blocks[i];
-        if (b.dead) continue;
-        if (cx >= b.x && cx <= b.x + b.size && cy >= b.y && cy <= b.y + b.size) { onBlockClick(b); return; }
-      }
+    for (var i = 0; i < state.blocks.length; i++) {
+      var b = state.blocks[i];
+      if (b.dead) continue;
+      if (lx >= b.x && lx <= b.x + b.size && ly >= b.y && ly <= b.y + b.size) { onBlockClick(b); return; }
     }
   }
   function onBlockClick(block) {
@@ -588,9 +575,11 @@
       g.textBaseline = 'alphabetic'; // 恢复默认，免影响别处
       ctx.globalAlpha = 1;
     }
-    // 底部操作提示
-    g.fillStyle = 'rgba(255,235,200,.9)'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center';
-    g.fillText('点中正确的答案即可拔枪射击 · 连击越高伤害越猛', 640, 694);
+    // 底部操作提示（加大加粗，竖着挪高避开手机底部手势条，加深色给描边）
+    g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 4;
+    g.fillStyle = '#fff'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+    g.fillText('点中正确的答案即可拔枪射击 · 连击越高伤害越猛', 640, 672);
+    g.shadowBlur = 0; // 恢复默认，免影响别处
     // 右下角音乐开关：金边圆形 + ♪ / ♪̸
     var mx = 1222, my = 660, mr = 28;
     g.fillStyle = 'rgba(40,22,8,.85)'; g.strokeStyle = '#d4a017'; g.lineWidth = 2;
