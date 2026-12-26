@@ -2550,6 +2550,15 @@ js = replaceFunction(js, 'generateMaze', mazeGenNew);
 if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失败');
 }
 
+// 4h-13. 摄像机平滑跟随（2026-12-27）：不再按逻辑格一格一格跳，按龙头渲染插值坐标指数平滑逼近
+//       真源 HTML 已带 cameraTargetOf/cameraTick/cameraOf，这里只做换图/重开时清掉旧相机，
+//       避免从上一张图的相机位置飞过来；主循环 cameraTick 已随真源 HTML 一并带入。
+{
+    const clearAnchor = '        shake = 0;\r\n        app.shake = 0;';
+    if (!js.includes(clearAnchor)) die('平滑摄像机：startLevel 相机复位锚点未找到');
+    js = js.replace(clearAnchor, clearAnchor + '\r\n        app.cam = null;');
+}
+
 // 4c9. NPC 开火随机化（老泡儿 2026-12-23）：总频率不动，但间隔在 [min,max] 基础上
 //      再叠随机乘子 0.45~1.75 并夹在 [min*0.45, max*1.75]，打乱"固定间隔"的节奏感；
 //      追尾目标 0.6s 一枪不动，预警/死胡同禁射不变。
@@ -4018,6 +4027,7 @@ function drawSettingsPanel(ctx, app) {
         '        control.joyId = -1; control.joyX = 0; control.joyY = 0;\r\n' +
         '        control.fire = false; control.restart = false;\r\n' +
         '        shake = 0; app.shake = 0;\r\n' +
+        '        app.cam = null;\r\n' +
         '        generating = false; app.generating = false;\r\n' +
         '        resultSaved = false;\r\n' +
         '    };');

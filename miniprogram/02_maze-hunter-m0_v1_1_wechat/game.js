@@ -11,7 +11,7 @@ if (typeof globalThis !== 'undefined') {
         roomId: '7788',
         // 单机大地图试玩开关：true → 单机也按 mapCols/mapRows 生成地图，相机自动跟随；
         // 13×17 标准地图时相机保持静止。送审前改回 false 重建。
-        singleMapTest: false,
+        singleMapTest: true,
         mapCols: 26,
         mapRows: 34,
     };
@@ -3402,8 +3402,8 @@ const TUNING = {
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
     const ENV_OVERRIDES = {
-        enemiesOnField: 3,
-        killsToWin: 10,
+        enemiesOnField: 10,
+        killsToWin: 30,
         beaconRollInterval: 1,
         beaconMax: 10,
         beaconRedBoost: 1,
@@ -8080,22 +8080,46 @@ function drawOverlay(ctx, app) {
     }
         text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
 }
-/** 摄像机：地图比视口大（网络版大地图）时跟随本机玩家，玩家始终居中；
+/** 摄像机目标位置：地图比视口大时跟随本机玩家插值后的连续头坐标，玩家始终居中；
  *  走到地图边缘不再居中，可以走到屏幕边缘（cam 夹在 [0, 地图尺寸-视口尺寸]）。
  *  单机 13×17 地图正好等于视口，cam 恒为 (0,0)，画面与原来完全一致。 */
-function cameraOf(game) {
+function cameraTargetOf(game) {
     const viewW = VIEW_W, viewH = MAP_ROWS * CELL;
     const maze = game.maze;
     const worldW = maze.cols * CELL, worldH = maze.rows * CELL;
     let x = 0, y = 0;
     const p = game.getLocalPlayer ? game.getLocalPlayer() : game.player;
     if (p && p.cells && p.cells.length) {
-        const hx = (p.cells[0].x + 0.5) * CELL;
-        const hy = (p.cells[0].y + 0.5) * CELL;
+        // 与 drawCreature 同一套插值：头沿 trail[0]←trail[1] 连续滑动，不再一格一格跳
+        const t = Math.min(1, Math.max(0, p.moveProgress || 0));
+        const cur = p.trail && p.trail[0] ? p.trail[0] : p.cells[0];
+        const prev = p.trail && p.trail[1] ? p.trail[1] : cur;
+        // 与 drawCreature 一致：pts[0] 是屏幕 y（含 HUD_TOP），相机只需世界 y
+        const hx = (prev.x + (cur.x - prev.x) * t + 0.5) * CELL;
+        const hy = (prev.y + (cur.y - prev.y) * t + 0.5) * CELL;
         if (worldW > viewW) x = Math.max(0, Math.min(worldW - viewW, hx - viewW / 2));
         if (worldH > viewH) y = Math.max(0, Math.min(worldH - viewH, hy - viewH / 2));
     }
     return { x, y };
+}
+/** 摄像机当前位置：指数平滑逼近目标（用帧间隔 dt 算系数，帧率无关），消除一格一格的跳进感。 */
+function cameraTick(app, dt) {
+    if (!app || !app.game) return;
+    const target = cameraTargetOf(app.game);
+    // 首次渲染/换图/重开时直接对齐目标，避免从上一张图的旧相机位置飞过来
+    if (!app.cam || app.camGame !== app.game) {
+        app.cam = { x: target.x, y: target.y };
+        app.camGame = app.game;
+        return;
+    }
+    const k = 1 - Math.exp(-Math.min(0.05, Math.max(0, dt)) * 12); // 时间常数 ~83ms，跟手不拖沓
+    app.cam.x += (target.x - app.cam.x) * k;
+    app.cam.y += (target.y - app.cam.y) * k;
+}
+function cameraOf(game) {
+    const app = typeof globalThis !== 'undefined' ? globalThis.__mazeHunter : null;
+    if (app && app.cam && app.game === game) return app.cam;
+    return cameraTargetOf(game);
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
 function render(ctx, app, options = {}) {
@@ -8600,6 +8624,7 @@ function boot() {
         app.runActive = true;
         shake = 0;
         app.shake = 0;
+        app.cam = null;
         resultSaved = false;
         if (started && !paused) bgm.play(app.level); // 过关/换关切对应关卡 BGM；初始建局等点开始再播
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
@@ -8741,6 +8766,7 @@ function boot() {
         control.fire = false; control.restart = false;
         app.navGuide = null;
         shake = 0; app.shake = 0;
+        app.cam = null;
         generating = false; app.generating = false;
         resultSaved = false;
     };
@@ -8961,6 +8987,7 @@ function boot() {
         }
         shake = Math.max(0, shake - dt * 26);
         app.shake = shake;
+        cameraTick(app, dt); // 摄像机指数平滑跟随（按帧间隔，帧率无关）
         hud.time = app.game.elapsed;
         hud.score = runScore + app.game.score; // 分数跨关累加显示（本轮累计 + 当前关实时）
         hud.kills = app.game.kills;

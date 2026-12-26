@@ -1033,15 +1033,31 @@ ok('摄像机跟随：地图比视口大时玩家居中、到边不再居中；�
     // 26×34 = 624×816 世界；视口 312×408 → 相机范围 x 0..312、y 0..408
     const g = t.createGame(t.generateMaze(4242, { cols: 26, rows: 34 }), 4242);
     const p = g.getLocalPlayer();
-    p.cells[0] = { x: 12, y: 17 }; // 正中 → 相机居中
+    const setHead = (x, y) => {
+        p.cells[0] = { x, y };
+        if (p.trail) { p.trail[0] = { x, y }; p.trail[1] = { x, y }; }
+        p.moveProgress = 0;
+    };
+    setHead(12, 17); // 正中 → 相机居中
     let cam = t.cameraOf(g);
     assert(cam.x === 144 && cam.y === 216, '玩家在正中应居中，实为 ' + cam.x + ',' + cam.y);
-    p.cells[0] = { x: 0, y: 0 }; // 左上角 → 贴边不居中
+    setHead(0, 0); // 左上角 → 贴边不居中
     cam = t.cameraOf(g);
     assert(cam.x === 0 && cam.y === 0, '玩家到左上边缘相机应停在 0,0，实为 ' + cam.x + ',' + cam.y);
-    p.cells[0] = { x: 25, y: 33 }; // 右下角 → 贴另一边
+    setHead(25, 33); // 右下角 → 贴另一边
     cam = t.cameraOf(g);
     assert(cam.x === 312 && cam.y === 408, '玩家到右下边缘相机应停在 312,408，实为 ' + cam.x + ',' + cam.y);
+    // 帧间插值：头从 (12,17) 滑向 (13,17) 时，相机目标应连续居中在两个格之间，不再一格一跳
+    setHead(12, 17);
+    p.trail[0] = { x: 13, y: 17 };
+    p.moveProgress = 0.5;
+    cam = t.cameraOf(g);
+    assert(Math.abs(cam.x - 156) < 0.01 && Math.abs(cam.y - 216) < 0.01,
+        '龙插值在两格之间时相机目标应连续居中，实为 ' + cam.x + ',' + cam.y);
+    // 真实主循环平滑：cameraTick 应按帧间隔指数逼近目标，单帧不直接跳到终点
+    assert(src.indexOf('cameraTick(app, dt);') >= 0, '主循环应挂 cameraTick 做指数平滑');
+    assert(src.indexOf('1 - Math.exp(-Math.min(0.05, Math.max(0, dt)) * 12)') >= 0, '平滑系数应按 dt 计算，帧率无关');
+    assert(src.indexOf('app.cam = null;') >= 0, '换图/重开应清掉旧相机，避免飞镜');
     // 单机 13×17：地图 = 视口，相机恒 (0,0)
     const single = t.createGame(t.generateMaze(4242), 4242);
     cam = t.cameraOf(single);
@@ -1641,7 +1657,9 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
     }
     const path = T.navFindPath(app.game.maze, head, target);
     assert(target && path && path.length > 1, '应能找到近处目标路径');
-    tapAt((target.x + 0.5) * 24, 64 + (target.y + 0.5) * 24);
+    // 大地图下屏幕点要加相机偏移换回世界格（单机 13×17 时 cam=(0,0)，两者等价）
+    const cam = T.cameraOf(app.game);
+    tapAt((target.x + 0.5) * 24 - cam.x, 64 + (target.y + 0.5) * 24 - cam.y);
     assert(app.navGuide && app.navGuide.path.length === path.length, '点击道路格应建立引导');
     assert(app.game.player.desiredDir.x === path[1].x - path[0].x &&
            app.game.player.desiredDir.y === path[1].y - path[0].y, '应立即朝路径第一步转向');
