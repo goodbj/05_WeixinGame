@@ -40,6 +40,8 @@
       { "type": "file", "value": "make_promo_assets.py" },
       { "type": "file", "value": "make_promo_video.py" },
       { "type": "file", "value": "make_promo_narration_qr.py" },
+      { "type": "file", "value": "make_cover_poster.py" },
+      { "type": "file", "value": "make_promo_from_recording.py" },
       { "type": "folder", "value": "promo_narration" },
       { "type": "file", "value": "verify.cjs" },
       { "type": "file", "value": "code.fortify.config.json" },
