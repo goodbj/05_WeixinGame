@@ -5397,39 +5397,41 @@ function drawCorpse(ctx, corpse) {
 }
 function drawMaze(ctx, maze, time, level) {
     const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
+    // 地图实际尺寸（网络版大地图随服务器下发；单机 13×17 时与视口相等）
+    const mw = maze.cols * CELL, mh = maze.rows * CELL;
     ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.fillRect(0, HUD_TOP, mw, mh);
     // 背景星尘网格
     ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
-    for (let x = 0; x <= MAP_COLS; x++) {
+    for (let x = 0; x <= maze.cols; x++) {
         ctx.beginPath();
         ctx.moveTo(x * CELL, HUD_TOP);
-        ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL);
+        ctx.lineTo(x * CELL, HUD_TOP + mh);
         ctx.stroke();
     }
-    for (let y = 0; y <= MAP_ROWS; y++) {
+    for (let y = 0; y <= maze.rows; y++) {
         ctx.beginPath();
         ctx.moveTo(0, HUD_TOP + y * CELL);
-        ctx.lineTo(VIEW_W, HUD_TOP + y * CELL);
+        ctx.lineTo(mw, HUD_TOP + y * CELL);
         ctx.stroke();
     }
     // 边框环：地图边界一圈（边框格开放可通行，NPC 从这圈出现）——淡青底 + 外圈发光描边
     ctx.fillStyle = pal.border;
-    for (let x = 0; x < MAP_COLS; x++) {
+    for (let x = 0; x < maze.cols; x++) {
         ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL);
-        ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL);
+        ctx.fillRect(x * CELL, HUD_TOP + (maze.rows - 1) * CELL, CELL, CELL);
     }
-    for (let y = 0; y < MAP_ROWS; y++) {
+    for (let y = 0; y < maze.rows; y++) {
         ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL);
-        ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL);
+        ctx.fillRect((maze.cols - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL);
     }
     ctx.strokeStyle = pal.stroke;
     ctx.lineWidth = 2;
-    ctx.strokeRect(1, HUD_TOP + 1, VIEW_W - 2, MAP_ROWS * CELL - 2);
+    ctx.strokeRect(1, HUD_TOP + 1, mw - 2, mh - 2);
     ctx.strokeStyle = pal.stroke2;
     ctx.lineWidth = 1;
-    ctx.strokeRect(0.5, HUD_TOP + 0.5, VIEW_W - 1, MAP_ROWS * CELL - 1);
+    ctx.strokeRect(0.5, HUD_TOP + 0.5, mw - 1, mh - 1);
     for (let y = 0; y < maze.rows; y++) {
         for (let x = 0; x < maze.cols; x++) {
             if (!maze.isWall(x, y))
@@ -5636,17 +5638,42 @@ function drawOverlay(ctx, app) {
     }
     text(ctx, t('tapRestart'), cx, cy + 130, 10, '#6f96a3', 'center');
 }
+/** 摄像机：地图比视口大（网络版大地图）时跟随本机玩家，玩家始终居中；
+ *  走到地图边缘不再居中，可以走到屏幕边缘（cam 夹在 [0, 地图尺寸-视口尺寸]）。
+ *  单机 13×17 地图正好等于视口，cam 恒为 (0,0)，画面与原来完全一致。 */
+function cameraOf(game) {
+    const viewW = VIEW_W, viewH = MAP_ROWS * CELL;
+    const maze = game.maze;
+    const worldW = maze.cols * CELL, worldH = maze.rows * CELL;
+    let x = 0, y = 0;
+    const p = game.getLocalPlayer ? game.getLocalPlayer() : game.player;
+    if (p && p.cells && p.cells.length) {
+        const hx = (p.cells[0].x + 0.5) * CELL;
+        const hy = (p.cells[0].y + 0.5) * CELL;
+        if (worldW > viewW) x = Math.max(0, Math.min(worldW - viewW, hx - viewW / 2));
+        if (worldH > viewH) y = Math.max(0, Math.min(worldH - viewH, hy - viewH / 2));
+    }
+    return { x, y };
+}
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
 function render(ctx, app, options = {}) {
     var _a, _b;
     const { game, hud } = app;
     const time = game.elapsed;
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-    // 屏幕震动只作用在世界层，HUD 保持稳定
+    // 屏幕震动与摄像机只作用在世界层，HUD 保持稳定
     ctx.save();
+    // 世界层裁到视口（HUD 下沿 ~ 底部操作栏上沿）：大地图平移时不会画进 HUD/操作栏
+    ctx.beginPath();
+    ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.clip();
     if (app.shake > 0.1) {
         ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
     }
+    // 摄像机平移：世界层本来就把 HUD_TOP 烤进 y 坐标，这里只减相机偏移
+    // （世界坐标 (x,y) → 屏幕 (x*CELL - cam.x, HUD_TOP + y*CELL - cam.y)；单机 cam=(0,0) 时等于不变）
+    const cam = cameraOf(game);
+    ctx.translate(-cam.x, -cam.y);
     drawMaze(ctx, game.maze, time, app.level);
     if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
     for (const f of game.fruits)
@@ -6245,7 +6272,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, setLang };
+globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, cameraOf, setLang };
 
 })();
 

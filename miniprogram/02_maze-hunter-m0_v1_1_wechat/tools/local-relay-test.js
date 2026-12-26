@@ -91,6 +91,10 @@ setTimeout(() => {
             try { health = JSON.parse(body); } catch (e) {}
             assert(health && health.ok === true && health.tickMs === 50 && health.authoritative === 'game',
                 '/health 返回 20Hz 权威 Game 内核');
+            const netCfg = require('../server/net-config.js').NET_CONFIG;
+            assert(health && health.config && health.config.mapCols === netCfg.mapCols && health.config.mapRows === netCfg.mapRows
+                && health.config.enemiesOnField === netCfg.enemiesOnField && health.config.npcTotal === netCfg.npcTotal,
+                '/health 带网络版房间配置（地图大小 / NPC 在场 / NPC 总数）');
             testClients();
         });
     }).on('error', (e) => { assert(false, '/health 可访问: ' + e.message); done(1); });
@@ -112,6 +116,13 @@ function testClients() {
             assert(m.phase === 'playing' && typeof m.score === 'number', '快照含服务端权威局状态');
             assert(Array.isArray(m.enemies) && m.enemies.length > 0 && m.enemies[0].cells.length > 0, '快照含服务端权威 NPC');
             assert(Array.isArray(m.bullets) && Array.isArray(m.fruits), '快照含服务端权威子弹与果子');
+            const netCfg = require('../server/net-config.js').NET_CONFIG;
+            assert(m.mazeRows.length === netCfg.mapRows && m.mazeRows[0].length === netCfg.mapCols,
+                '快照迷宫尺寸按网络配置生成（' + netCfg.mapCols + '×' + netCfg.mapRows + '）');
+            assert(m.killsToWin === netCfg.npcTotal, '快照带 NPC 总数量 killsToWin=' + netCfg.npcTotal);
+            assert(m.enemies.length <= netCfg.enemiesOnField, '在场 NPC 数不超过配置 enemiesOnField');
+            const spawnOpen = m.players.every((p) => m.mazeRows[p.y] && m.mazeRows[p.y][p.x] === '.');
+            assert(spawnOpen, '多人大地图出生点都落在开放格上');
         }
         if (m.t === 'leave') gotLeave = true;
     });

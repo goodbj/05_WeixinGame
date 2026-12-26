@@ -146,7 +146,11 @@ setTimeout(() => {
             const client = new nt.LocalNetClient(ROOM, (snap) => {
                 if (!checkedSnap) {
                     checkedSnap = true;
-                    assert(snap.mazeRows && snap.mazeRows.length === 17, '真实快照含 17 行迷宫');
+                    // 网络版地图尺寸/NPC 总数读服务端配置（server/net-config.js），客户端跟着快照走
+                    const netCfg = require('../server/net-config.js').NET_CONFIG;
+                    assert(snap.mazeRows && snap.mazeRows.length === netCfg.mapRows && snap.mazeRows[0].length === netCfg.mapCols,
+                        '真实快照迷宫尺寸应等于网络配置 ' + netCfg.mapCols + '×' + netCfg.mapRows);
+                    assert(snap.killsToWin === netCfg.npcTotal, '真实快照带 NPC 总数量（killsToWin=' + netCfg.npcTotal + '）');
                     assert(snap.enemies.length > 0 && snap.enemies[0].cells.length > 0, '真实快照含 NPC 实体');
                     assert(snap.players.length >= 1, '真实快照含玩家实体');
                     assert(typeof snap.score === 'number' && typeof snap.phase === 'string', '真实快照含权威局状态');

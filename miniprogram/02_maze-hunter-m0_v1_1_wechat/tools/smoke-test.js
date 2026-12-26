@@ -984,7 +984,7 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
 ok('全空彩蛋图：3% 概率直取预写全空模板，同第5关做法', () => {
     const t = sandbox.__mazeTest;
     assert(src.indexOf('function buildOpenMaze()') >= 0, '应有预写全空模板 buildOpenMaze');
-    assert(src.indexOf('if (((seed >>> 0) % 100) < 3) return buildOpenMaze();') >= 0, 'generateMaze 应 3% 概率直取全空模板');
+    assert(src.indexOf('if (COLS === 13 && ROWS === 17 && ((seed >>> 0) % 100) < 3) return buildOpenMaze();') >= 0, 'generateMaze 应 3% 概率直取全空模板（只对 13×17 单机图）');
     let open = 0, normal = 0;
     for (let i = 0; i < 100; i++) {
         const m = t.generateMaze(i);
@@ -997,6 +997,57 @@ ok('全空彩蛋图：3% 概率直取预写全空模板，同第5关做法', () 
         } else normal++;
     }
     assert(open === 3 && normal === 97, '100 个 seed 应精确 3 张全空 + 97 张 V5，实为 ' + open + '/' + normal);
+});
+
+ok('网络版大地图：generateMaze 可配尺寸（单机 13×17 默认不变），26×34 全连通', () => {
+    const t = sandbox.__mazeTest;
+    assert(src.indexOf('function generateMaze(seed, opts)') >= 0, 'generateMaze 应接受尺寸参数 opts');
+    const big = t.generateMaze(4242, { cols: 26, rows: 34 });
+    assert(big.rows.length === 34 && big.rows[0].length === 26, '大地图应为 34 行 × 26 列，实为 ' + big.rows.length + '×' + big.rows[0].length);
+    assert(big.rows.every((r) => r.length === 26), '大地图每行都应 26 列');
+    assert(big.playerSpawn.every((v) => Number.isInteger(v)) && big.enemySpawns.length === 4, '大地图出生点与四角出生区齐全');
+    assert(big.id !== 'maze-open', '大地图不命中 13×17 全空彩蛋');
+    let open = 0;
+    for (const row of big.rows) for (const ch of row) if (ch === '.') open++;
+    const seen = new Set(['0,0']), q = [[0, 0]];
+    while (q.length) {
+        const [x, y] = q.shift();
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy, key = nx + ',' + ny;
+            if (nx < 0 || ny < 0 || nx >= 26 || ny >= 34 || seen.has(key) || big.rows[ny][nx] === '#') continue;
+            seen.add(key); q.push([nx, ny]);
+        }
+    }
+    assert(seen.size === open, '大地图应全连通（可达 ' + seen.size + ' / 开放 ' + open + '）');
+    const def = t.generateMaze(4242);
+    assert(def.rows.length === 17 && def.rows[0].length === 13, '不传尺寸仍是单机 13×17');
+});
+
+ok('摄像机跟随：地图比视口大时玩家居中、到边不再居中；单机 13×17 恒 (0,0)', () => {
+    const t = sandbox.__mazeTest;
+    assert(typeof t.cameraOf === 'function', '__mazeTest 应导出 cameraOf');
+    assert(src.indexOf('const cam = cameraOf(game);') >= 0 && src.indexOf('ctx.translate(-cam.x, -cam.y);') >= 0,
+        'render 世界层应做摄像机平移');
+    assert(src.indexOf('ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);') >= 0, '世界层应裁到视口（不画进 HUD/操作栏）');
+    assert(src.indexOf('const mw = maze.cols * CELL, mh = maze.rows * CELL;') >= 0, 'drawMaze 应按迷宫实际尺寸绘制');
+    // 26×34 = 624×816 世界；视口 312×408 → 相机范围 x 0..312、y 0..408
+    const g = t.createGame(t.generateMaze(4242, { cols: 26, rows: 34 }), 4242);
+    const p = g.getLocalPlayer();
+    p.cells[0] = { x: 12, y: 17 }; // 正中 → 相机居中
+    let cam = t.cameraOf(g);
+    assert(cam.x === 144 && cam.y === 216, '玩家在正中应居中，实为 ' + cam.x + ',' + cam.y);
+    p.cells[0] = { x: 0, y: 0 }; // 左上角 → 贴边不居中
+    cam = t.cameraOf(g);
+    assert(cam.x === 0 && cam.y === 0, '玩家到左上边缘相机应停在 0,0，实为 ' + cam.x + ',' + cam.y);
+    p.cells[0] = { x: 25, y: 33 }; // 右下角 → 贴另一边
+    cam = t.cameraOf(g);
+    assert(cam.x === 312 && cam.y === 408, '玩家到右下边缘相机应停在 312,408，实为 ' + cam.x + ',' + cam.y);
+    // 单机 13×17：地图 = 视口，相机恒 (0,0)
+    const single = t.createGame(t.generateMaze(4242), 4242);
+    cam = t.cameraOf(single);
+    assert(cam.x === 0 && cam.y === 0, '单机 13×17 相机恒为 0,0');
+    // 网络版快照回传 NPC 总数量，HUD 目标跟着服务器走
+    assert(src.indexOf('if (snap.killsToWin) TUNING.killsToWin = snap.killsToWin;') >= 0, '客户端应从快照同步 killsToWin');
 });
 
 ok('NPC 开火随机化：间隔抖动打乱固定节奏，总频率不变', () => {

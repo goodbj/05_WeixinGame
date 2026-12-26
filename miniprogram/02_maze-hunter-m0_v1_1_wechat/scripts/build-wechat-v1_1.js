@@ -1658,36 +1658,39 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     //       通道=提亮通透走廊 + 清晰网格；墙=压暗实心砖 + 亮顶边/亮描边，凸起感一眼分明。
     const mazeNew = `function drawMaze(ctx, maze, time, level) {
     const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
+    // 地图实际尺寸（网络版大地图随服务器下发；单机 13×17 时与视口相等）
+    const mw = maze.cols * CELL, mh = maze.rows * CELL;
     ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.fillRect(0, HUD_TOP, mw, mh);
     // 通道提亮层：让「路」比「墙」明显亮，夜里一眼可辨（不改五关 palette 原值）
-    const corridor = ctx.createLinearGradient(0, HUD_TOP, 0, HUD_TOP + MAP_ROWS * CELL);
+    const corridor = ctx.createLinearGradient(0, HUD_TOP, 0, HUD_TOP + mh);
     corridor.addColorStop(0, 'rgba(120,200,245,0.13)');
     corridor.addColorStop(1, 'rgba(80,160,210,0.07)');
     ctx.fillStyle = corridor;
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
-    // 确定性星光（坐标由序号取模，不碰 rng，不闪成一片）
-    for (let i = 0; i < 24; i++) {
-        const sx = ((i * 79 + 5) % (VIEW_W - 4)) + 2;
-        const sy = HUD_TOP + ((i * 131 + 7) % (MAP_ROWS * CELL - 4)) + 2;
+    ctx.fillRect(0, HUD_TOP, mw, mh);
+    // 确定性星光（坐标由序号取模，不碰 rng，不闪成一片）；数量按地图面积等比放大
+    const starCount = Math.round(24 * (maze.cols * maze.rows) / (13 * 17));
+    for (let i = 0; i < starCount; i++) {
+        const sx = ((i * 79 + 5) % (mw - 4)) + 2;
+        const sy = HUD_TOP + ((i * 131 + 7) % (mh - 4)) + 2;
         const tw = 0.3 + 0.7 * Math.abs(Math.sin(time * 1.5 + i * 1.9));
         ctx.fillStyle = 'rgba(190,235,255,' + (tw * 0.32).toFixed(3) + ')';
         ctx.fillRect(sx, sy, 2, 2);
     }
     ctx.strokeStyle = pal.grid; ctx.lineWidth = 1;
-    for (let x = 0; x <= MAP_COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL); ctx.stroke(); }
-    for (let y = 0; y <= MAP_ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(VIEW_W, HUD_TOP + y * CELL); ctx.stroke(); }
+    for (let x = 0; x <= maze.cols; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + mh); ctx.stroke(); }
+    for (let y = 0; y <= maze.rows; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(mw, HUD_TOP + y * CELL); ctx.stroke(); }
     // 通道格线提亮（用 pal.wallTop 取主题色，低透明不抢戏）
     ctx.strokeStyle = 'rgba(' + pal.wallTop + ',0.14)'; ctx.lineWidth = 1;
-    for (let x = 1; x < MAP_COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + MAP_ROWS * CELL); ctx.stroke(); }
-    for (let y = 1; y < MAP_ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(VIEW_W, HUD_TOP + y * CELL); ctx.stroke(); }
+    for (let x = 1; x < maze.cols; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, HUD_TOP); ctx.lineTo(x * CELL, HUD_TOP + mh); ctx.stroke(); }
+    for (let y = 1; y < maze.rows; y++) { ctx.beginPath(); ctx.moveTo(0, HUD_TOP + y * CELL); ctx.lineTo(mw, HUD_TOP + y * CELL); ctx.stroke(); }
     ctx.fillStyle = pal.border;
-    for (let x = 0; x < MAP_COLS; x++) { ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL); ctx.fillRect(x * CELL, HUD_TOP + (MAP_ROWS - 1) * CELL, CELL, CELL); }
-    for (let y = 0; y < MAP_ROWS; y++) { ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL); ctx.fillRect((MAP_COLS - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL); }
+    for (let x = 0; x < maze.cols; x++) { ctx.fillRect(x * CELL, HUD_TOP, CELL, CELL); ctx.fillRect(x * CELL, HUD_TOP + (maze.rows - 1) * CELL, CELL, CELL); }
+    for (let y = 0; y < maze.rows; y++) { ctx.fillRect(0, HUD_TOP + y * CELL, CELL, CELL); ctx.fillRect((maze.cols - 1) * CELL, HUD_TOP + y * CELL, CELL, CELL); }
     ctx.strokeStyle = pal.stroke; ctx.lineWidth = 2;
-    ctx.strokeRect(1, HUD_TOP + 1, VIEW_W - 2, MAP_ROWS * CELL - 2);
+    ctx.strokeRect(1, HUD_TOP + 1, mw - 2, mh - 2);
     ctx.strokeStyle = pal.stroke2; ctx.lineWidth = 1;
-    ctx.strokeRect(0.5, HUD_TOP + 0.5, VIEW_W - 1, MAP_ROWS * CELL - 1);
+    ctx.strokeRect(0.5, HUD_TOP + 0.5, mw - 1, mh - 1);
     // 墙砖：压暗实心砖 + 亮顶边/亮描边（跟提亮的通道形成明确明暗反差）
     for (let y = 0; y < maze.rows; y++) {
         for (let x = 0; x < maze.cols; x++) {
@@ -1957,11 +1960,12 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         }
         return { id: 'maze-open', name: '全空彩蛋', rows, playerSpawn: player, enemySpawns };
     }
-    function generateMaze(seed) {
-    // 3% 彩蛋：全空无墙开阔图，直接取预写模板（同第5关做法）
-    if (((seed >>> 0) % 100) < 3) return buildOpenMaze();
+    function generateMaze(seed, opts) {
+    // 地图尺寸可配：单机不传 opts 走默认 13×17；网络版服务端传 { cols, rows } 生成大地图
+    const COLS = ((opts && opts.cols) | 0) || 13, ROWS = ((opts && opts.rows) | 0) || 17;
+    // 3% 彩蛋：全空无墙开阔图，直接取预写模板（同第5关做法）；只对单机标准 13×17 生效
+    if (COLS === 13 && ROWS === 17 && ((seed >>> 0) % 100) < 3) return buildOpenMaze();
     // V31 原型：禁 3xN 及以上空场（任意 3x3 全空块都不允许），边路禁放砖、纳入全图判定
-    const COLS=13, ROWS=17;
     const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
     const at=(g,x,y)=>(x<0||y<0||x>=COLS||y>=ROWS)?'#':g[y][x];
     function openConnected(g){const seen=new Set(['0,0']),q=[[0,0]];for(let h=0;h<q.length;h++){const[x,y]=q[h];for(const[dx,dy]of DIRS){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(seen.has(k)||g[ny][nx]==='#')continue;seen.add(k);q.push([nx,ny]);}}let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.')o++;return seen.size===o;}
@@ -1974,7 +1978,8 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     // 3x3 全空块个数 = 3xN / 4xN / 更大空场的充要指标
     function big3(g){let n=0,spots=[];for(let y=0;y<ROWS-2;y++)for(let x=0;x<COLS-2;x++){let ok=true;for(let dy=0;dy<3&&ok;dy++)for(let dx=0;dx<3;dx++)if(g[y+dy][x+dx]!=='.'){ok=false;break;}if(ok){n++;spots.push([x,y]);}}return {n,spots};}
     function blobOk(g){const seen=new Set();for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){if(g[y][x]!=='#'||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);let mnx=x,mxx=x,mny=y,mxy=y;for(let h=0;h<q.length;h++){const[cx,cy]=q[h];mnx=Math.min(mnx,cx);mxx=Math.max(mxx,cx);mny=Math.min(mny,cy);mxy=Math.max(mxy,cy);for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='#')continue;s.add(k);seen.add(k);q.push([nx,ny]);}}if(s.size>8||(mxx-mnx+1)>5||(mxy-mny+1)>5)return false;}return true;}
-    function makeCorridor(rng){const c=new Set(),len=5+rng.int(4),width=2;if(rng.int(2)===0){const cy=7+rng.int(2),sx=2+rng.int(COLS-2-len);for(let x=sx;x<sx+len;x++)for(let w=0;w<width;w++)c.add(x+','+(cy+w));}else{const cx=5+rng.int(2),sy=3+rng.int(ROWS-4-len);for(let y=sy;y<sy+len;y++)for(let w=0;w<width;w++)c.add((cx+w)+','+y);}return c;}
+    // 主走廊位置按地图中心算（13×17 时 = 原写死的 7 / 5），大地图同样落在正中
+    function makeCorridor(rng){const c=new Set(),len=5+rng.int(4),width=2;if(rng.int(2)===0){const cy=Math.floor(ROWS/2)-1+rng.int(2),sx=2+rng.int(COLS-2-len);for(let x=sx;x<sx+len;x++)for(let w=0;w<width;w++)c.add(x+','+(cy+w));}else{const cx=Math.floor(COLS/2)-1+rng.int(2),sy=3+rng.int(ROWS-4-len);for(let y=sy;y<sy+len;y++)for(let w=0;w<width;w++)c.add((cx+w)+','+y);}return c;}
     // 连续 w 行/列全空的带数（4xN / 3xN / 2xN 空场）
     function wideSpots(g,w){const out=[];for(let y=0;y+w<=ROWS;y++)for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w&&ok;dy++)if(g[y+dy][x]!=='.')ok=false;if(ok)out.push([x,y,0]);}for(let x=0;x+w<=COLS;x++)for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w&&ok;dx++)if(g[y][x+dx]!=='.')ok=false;if(ok)out.push([x,y,1]);}return out;}
     function doubleRatio(g){const d=new Set();let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'){o++;if(x+1<COLS&&y+1<ROWS&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.'){d.add(x+','+y);d.add((x+1)+','+y);d.add(x+','+(y+1));d.add((x+1)+','+(y+1));}}return o?d.size/o:0;}
@@ -2052,6 +2057,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       const valid=()=>openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&big3(g).n===0
         &&!hasMiddleShape(g)&&!hasLoneDead(g);
       for(let guard=0;guard<12;guard++){
+        if(bigMapDeadline&&Date.now()>bigMapDeadline)return false;
         const djNow=deadJunction(g);
         if(djNow===0)return true;
         let did=false;
@@ -2095,6 +2101,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         &&maxCorridorRun(g)<=4&&maxCornerChain(g)<=2;
       const badCells=()=>{const bad=new Set();for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)bad.add(k);}return bad;};
       for(let guard=0;guard<48;guard++){
+        if(bigMapDeadline&&Date.now()>bigMapDeadline)return false;
         const bad=badCells();if(!bad.size)return true;
         let did=false;
         for(const k of bad){
@@ -2126,6 +2133,9 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
 
       function genOnce(seed,relax,targetDead) {
       const rng=new MazeRng(((seed>>>0)||1)^0x5bf03635);
+      // 大地图（网络版配置放大后）单候选时间闸：13×17 单机不设闸，行为/随机序列与原来逐字节一致
+      // （generateMaze 作用域变量，fixLoneOpen/fixDeadJunction 也读它）
+      bigMapDeadline=(COLS===13&&ROWS===17)?0:Date.now()+2000;
       // —— 老泡儿定策：2格死端是主力，候选池优先挑 deadLen2 多的图 ——
       // ① 只建 2 格通道死端 / 3 砖块死端，不建 1 格孤零零死端
       // ② 候选池按「完美2格死端数」排序（dj=0 是孤空挂岔，必须清）
@@ -2212,6 +2222,14 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         }
       }
       if(!placedDead)g[1][3]='#';
+      // 大地图兜底分支不查孤空死端：死端摆完已带孤空死端/死端数超标的候选直接判废换下一个，
+      // 别让补砖阶段在必败状态里空转（26×34 实测某个 seed 单候选能磨 38 秒）
+      if(bigMapDeadline){
+        const _de=deadEnds(g);
+        if(_de<1||_de>targetDead||hasLoneDead(g)){
+          return {g,deadKinds,relax,targetDead,big3:big3(g).n,diag:diagWall(g),tiny:tinyJunction(g),dbl:1,conn:false,dead:_de,mid:hasMiddleShape(g),neck:0,run:0,blob:false,dj:1,d2:0,lone:true,longBent:false};
+        }
+      }
       // ② 按老泡儿顺序补空场：4xN → 3xN → 2xN，剩余即保留的双通道
       const fitAndScore=(cells,mode)=>{
         for(const[x,y]of cells){if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')return null;}
@@ -2229,10 +2247,11 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       const pool4=[[1,2],[2,2],[2,3],[2,4],[4,2]];     // 4xN：1x2 / 2x2 / 2xN
       const poolN=[[1,1],[1,2],[2,1],[1,3],[3,1],[1,4],[4,1]]; // 3xN / 2xN：1x1 / 1x2 / 1xN（横竖排列）
       let walls=0;
-      const wallCap=88+rng.int(8);
+      const wallCap=Math.round((COLS-2)*(ROWS-2)*0.533)+rng.int(8); // 墙数上限按内圈面积等比缩放（13×17 = 88）
       const fillStage=(mode,pool,goal)=>{
         for(let iter=0;iter<320;iter++){
           if(walls>=wallCap||goal())break;
+          if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
           let spots=mode===4?wideSpots(g,4).filter(s=>s[2]===0):mode===3?big3(g).spots.map(s=>[s[0],s[1],0]):[];
           if(mode===2){spots=[];for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')spots.push([x,y,0]);}
           if(!spots.length)break;
@@ -2259,6 +2278,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         for(let iter=0;iter<160;iter++){
           const sp=big3(g).spots;
           if(!sp.length||walls>=wallCap)break;
+          if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
           let doneE=false;
           for(const[sx,sy]of sp){
             const cands=poolN.slice();for(let i=cands.length-1;i>0;i--){const j=rng.int(i+1);const t=cands[i];cands[i]=cands[j];cands[j]=t;}
@@ -2282,6 +2302,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       const finish2x2=()=>{
         for(let iter=0;iter<600;iter++){
           if(walls>=wallCap||doubleRatio(g)<=dblTarget)break;
+          if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
           const spots=[];
           for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)
             if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')spots.push([x,y]);
@@ -2320,7 +2341,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       // 每关随机 1~2 个死端 + 10%~30% 双排收手线（由 seed 确定）
       const targetDead = 1 + ((seed >>> 0) % 2);
       const dblTarget = 0.10 + ((seed >>> 0) % 21) / 100;
-      var best_r = null, fallback_r = null;
+      var best_r = null, fallback_r = null, bigMapDeadline = 0;
       // 16 候选：死端岔口化残留靠候选池挑 dj=0 的图；24 候选残留数不降（那几个 seed 的候选池里就没 dj=0 图），回退省时间
       for (var a = 0; a < 8; a++) {
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 4 ? 0 : 1, targetDead);
@@ -2383,6 +2404,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       function postValidDbl(g){return postValid(g)&&doubleRatio(g)<=dblTarget+0.005;}
       for(var guard=0;guard<32;guard++){
         if(maxNarrowLine(best_r.g)<=7)break;
+        if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
         var cut=null;
         // 找最长窄走廊的中段，拆它旁边一块内圈墙（上下/左右任选一个能过的）
         for(let y=0;y<ROWS&&!cut;y++)for(let x=0;x<COLS&&!cut;x++){
@@ -2415,6 +2437,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
       function postDblOk(g){return doubleRatio(g)<=dblTarget+0.005;}
       for(var dg=0;dg<80;dg++){
         if(postDblOk(best_r.g))break;
+        if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
         var before=doubleRatio(best_r.g),pick=null;
         for(var y=0;y<ROWS-1&&!pick;y++)for(var x=0;x<COLS-1&&!pick;x++){
           if(!(best_r.g[y][x]==='.'&&best_r.g[y][x+1]==='.'&&best_r.g[y+1][x]==='.'&&best_r.g[y+1][x+1]==='.'))continue;
@@ -2472,6 +2495,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         return null;
       }
       for(var lbg=0;lbg<40;lbg++){
+        if(bigMapDeadline&&Date.now()>bigMapDeadline)break;
         var path=findLongBent(best_r.g);if(!path)break;
         var fix=null;
         // 从拐弯点往外试补墙：把拐弯后的通路掐断，让死端退回直通道或更短。
@@ -4088,7 +4112,9 @@ function drawSettingsPanel(ctx, app) {
             return true;
         }
         if (y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < MAP_COLS * CELL) {
-            const gx = Math.floor(x / CELL), gy = Math.floor((y - HUD_TOP) / CELL);
+            // 大地图摄像机平移：屏幕点 → 世界格（单机 cam=(0,0) 时与原算式一致）
+            const cam = cameraOf(app.game);
+            const gx = Math.floor((x + cam.x) / CELL), gy = Math.floor((y - HUD_TOP + cam.y) / CELL);
             const path = navFindPath(app.game.maze, app.game.player.cells[0], { x: gx, y: gy });
             if (path) {
                 app.navGuide = { path, stepsLeft: path.length - 1 };
@@ -4459,6 +4485,8 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
         g.lives = snap.lives === undefined ? g.lives : snap.lives;
         g.headLives = snap.headLives === undefined ? g.headLives : snap.headLives;
         g.enemiesRemaining = snap.enemiesRemaining === undefined ? g.enemiesRemaining : snap.enemiesRemaining;
+        // 网络版 NPC 总数量/胜利门槛由服务器配置下发，HUD 的「目标」跟着服务器走
+        if (snap.killsToWin) TUNING.killsToWin = snap.killsToWin;
         g.respawnTimer = snap.respawnTimer || 0;
         g.respawnSpot = snap.respawnSpot || null;
         g.respawnDir = snap.respawnDir || null;

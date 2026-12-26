@@ -14,7 +14,7 @@
 
 - 扣命顺序定稿、撤封顶（轮次/命数/头命无上限）、音乐默认关、消尾无免疫、对撞免疫不防子弹
 - 龙外形 10 种头尾、虫巢衍生头尾、5 关难度梯度（speedScale 1.0→1.8）、头命库存跨关同步
-- 逻辑分辨率固定 312×600，CELL=24，MAP 13×17
+- 逻辑分辨率固定 312×600，CELL=24，单机 MAP 13×17（网络版地图大小/NPC 数量读 `server/net-config.js`，地图大于视口时自动摄像机跟随）
 
 **不是** `02_maze-hunter-m0/` 那个老 M0 原型（那版是初始 5 节/75 秒一局/18 节封顶，跟 V1.1 不是一版）。
 
@@ -28,10 +28,13 @@
 ├── scripts/
 │   └── build-wechat-v1_1.js      # 转换脚本：从网页版真源抽 JS + 微信端适配 + 深空水晶舱 UI
 └── tools/
-    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（50 项，单机态）
+    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（52 项，单机态）
     ├── coord-test.js             # 触摸坐标换算行为测试（13 项，含顶部声音/语言热区）
-    ├── local-relay-test.js       # 本地联调服务器回归（14 项，联网态）
-    └── dev-net-snapshot-test.js  # 服务端权威快照回归（13 项，联网态）
+    ├── local-relay-test.js       # 本地联调服务器回归（34 项，联网态）
+    └── dev-net-snapshot-test.js  # 服务端权威快照回归（14 项，联网态）
+server/
+├── local-relay.js                # 本地权威联调服务器（20Hz tick，零依赖）
+└── net-config.js                 # 网络版房间配置：地图大小 / NPC 在场数量 / NPC 总数量
 ```
 
 ## 三、微信端适配（相对网页版只改这几处）
@@ -72,7 +75,7 @@
 
 ```bash
 node scripts/build-wechat-v1_1.js   # dev-net.js 里 netEnabled=false
-node tools/smoke-test.js     # 50 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向）
+node tools/smoke-test.js     # 52 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向、网络版大地图可配尺寸、摄像机跟随）
 node tools/coord-test.js     # 13 PASS（含顶栏声音/语言/开始暂停热区）
 grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
 grep -n 'netEnabled: false' game.js  # 单机态产物开关必须为 false
@@ -83,9 +86,9 @@ grep -n 'netEnabled: false' game.js  # 单机态产物开关必须为 false
 ```bash
 # 先把 dev-net.js 里 netEnabled 改 true，host 填 ws://<本机局域网IP>:8787/ws
 node scripts/build-wechat-v1_1.js
-node tools/local-relay-test.js     # 本地权威服务器回归（29 PASS：握手/欢迎/快照/转向/子弹/NPC/leave/token 重连接管/房间上限/rooms）
+node tools/local-relay-test.js     # 本地权威服务器回归（34 PASS：握手/欢迎/快照/转向/子弹/NPC/leave/token 重连接管/房间上限/rooms/网络配置）
 node tools/dev-net-reconnect-test.js # 客户端断线自动重连回归（8 PASS：退避重连+token 接管原龙+状态机）
-node tools/dev-net-snapshot-test.js  # 服务端权威快照回归（13 PASS：双人房连接+意图→权威子弹闭环）
+node tools/dev-net-snapshot-test.js  # 服务端权威快照回归（14 PASS：双人房连接+意图→权威子弹闭环+网络配置下发的 26×34 迷宫/killsToWin）
 # 验证完把 netEnabled 改回 false 重建，送审产物保持纯单机
 ```
 
@@ -99,6 +102,17 @@ node tools/dev-net-snapshot-test.js  # 服务端权威快照回归（13 PASS：�
 | 输入限流 | 单连接每秒最多 60 条消息，超了丢弃，防卡顿狂发拖垮 tick |
 
 另有 `GET /rooms` 端点联调查房用；空房（`local` 锚点不在）直接跳过权威步进，避免内核空转抛错。
+
+**网络版房间配置（2026-12-26）**：单机保持 13×17 / 3 在场 / 10 总数不变；网络版房间读 `server/net-config.js`（改完重启 `local-relay.js` 生效）：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `mapCols` / `mapRows` | 26 / 34 | 地图大小（含边框一圈）；服务端按此生成迷宫并随快照下发 `mazeRows` |
+| `enemiesOnField` | 6 | 场上同时在场 NPC 数 |
+| `npcTotal` | 30 | 本局 NPC 总数量 = 击杀胜利门槛（快照带 `killsToWin`，客户端 HUD 目标跟着服务器走） |
+
+- **大地图摄像机跟随**：地图比视口（13×17）大时，世界层自动跟随本机玩家居中；走到地图边缘不再居中，可走到屏幕边缘；HUD/摇杆/开火/按钮/结算页固定在屏幕坐标。单机 13×17 时相机恒为 (0,0)，画面与原来完全一致。点格引导也按相机偏移换算回世界格。
+- **服务端生成**：`generateMaze(seed, { cols, rows })` 参数化（不传仍是 13×17，单机随机序列逐字节不变）；大地图单候选带 2 秒时间闸，避免个别 seed 卡生成。`/health` 返回 `config` 方便联调核对。
 
 **单机/联网开关（2026-12-25 拍板）**：`dev-net.js` 恒内联进 `game.js`（一个包不分叉），`netEnabled` 是唯一开关，控制的是「联机选项是否可见」：
 
