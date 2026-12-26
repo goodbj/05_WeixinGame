@@ -9,11 +9,7 @@ if (typeof globalThis !== 'undefined') {
         netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
-        // 单机大地图试玩开关：true → 单机也按 mapCols/mapRows 生成地图，相机自动跟随；
-        // 13×17 标准地图时相机保持静止。送审前改回 false 重建。
-        singleMapTest: true,
-        mapCols: 26,
-        mapRows: 34,
+        // 单机地图尺寸不在这配：走 tuning.env 的 mapCols/mapRows（不写 = 标准 13×17 = 相机静止）。
     };
 }
 
@@ -3104,11 +3100,13 @@ if (typeof globalThis !== 'undefined') {
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
-    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
-    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
-    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
-    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
-        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
+    // 单机大地图：尺寸走 tuning.env 的 mapCols/mapRows（不写=13×17=标准图=相机静止）。
+    //   超过 13×17 才是大地图，摄像机自动跟随；敌龙搜索半径 targetSearchRange 同样在
+    //   tuning.env 调（大地图别留 1000 全图，按需调小避免 10 条龙围攻）。
+    const MAP_W = 26;
+    const MAP_H = 34;
+    const SINGLE_MAP_OPTS = (MAP_W !== 13 || MAP_H !== 17)
+        ? { cols: MAP_W, rows: MAP_H }
         : null;
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
     // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
@@ -3404,6 +3402,8 @@ const TUNING = {
     const ENV_OVERRIDES = {
         enemiesOnField: 10,
         killsToWin: 30,
+        mapCols: 26,
+        mapRows: 34,
         beaconRollInterval: 1,
         beaconMax: 10,
         beaconRedBoost: 1,
@@ -3415,7 +3415,7 @@ const TUNING = {
         ringEscapeAfter: 0.6,
         ringReentryWeight: 0.02,
         ringMaxCells: 30,
-        targetSearchRange: 1000,
+        targetSearchRange: 14,
         tailChaseChance: 0.5,
         maxLives: 3,
         respawnInvincible: 1.6,

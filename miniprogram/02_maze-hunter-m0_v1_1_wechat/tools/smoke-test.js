@@ -87,9 +87,16 @@ ok('触摸坐标换算：clientX/clientY → 逻辑坐标（铺满+居中逆变�
     touchHandlers.end[0]({ changedTouches: [{ identifier: 1 }] });
 });
 
-ok('规则：TUNING 撤封顶（killsToWin=10, maxLength=NPC_BODY）', () => {
+ok('规则：TUNING 撤封顶（killsToWin 默认 10、tuning.env 可覆盖, maxLength=NPC_BODY）', () => {
     const t = sandbox.__mazeTest;
-    assert(t.TUNING.killsToWin === 10, 'killsToWin 应为 10');
+    // killsToWin 游戏内默认 10；tuning.env 里写了就以 env 为准（构建时 ENV_OVERRIDES 覆盖）
+    let expectKills = 10;
+    const envFile = path.join(__dirname, '..', 'tuning.env');
+    if (fs.existsSync(envFile)) {
+        const mm = fs.readFileSync(envFile, 'utf8').match(/^\s*killsToWin\s*=\s*(\d+)\s*$/m);
+        if (mm) expectKills = parseInt(mm[1], 10);
+    }
+    assert(t.TUNING.killsToWin === expectKills, 'killsToWin 应为 ' + expectKills + '（tuning.env 可调），实为 ' + t.TUNING.killsToWin);
     assert(t.TUNING.maxLength === 8, 'maxLength 应为 8');
     assert(t.TUNING.extraLifeScore === 200, 'extraLifeScore 应为 200');
 });

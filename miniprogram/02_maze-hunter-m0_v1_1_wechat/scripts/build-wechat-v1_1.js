@@ -38,6 +38,14 @@ function envCode() {
         keys.map((k) => '        ' + k + ': ' + ENV_OVERRIDES[k] + ',').join('\n') +
         '\n    };';
 }
+// 单机大地图尺寸（tuning.env 可配，缺省 13×17 = 标准图 = 相机静止）：
+//   mapCols / mapRows 控制单机生成的地图尺寸；超过 13×17 才是大地图，摄像机自动跟随。
+const MAP_SIZE_OPTS = (() => {
+    const c = parseInt(ENV_OVERRIDES.mapCols, 10);
+    const r = parseInt(ENV_OVERRIDES.mapRows, 10);
+    if (Number.isFinite(c) && Number.isFinite(r) && c > 0 && r > 0) return { cols: c, rows: r };
+    return { cols: 13, rows: 17 }; // 标准图
+})();
 
 let html = fs.readFileSync(WEB_HTML, 'utf8');
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -4356,11 +4364,13 @@ const devNetIifeSrc = `
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
-    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
-    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
-    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
-    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
-        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
+    // 单机大地图：尺寸走 tuning.env 的 mapCols/mapRows（不写=13×17=标准图=相机静止）。
+    //   超过 13×17 才是大地图，摄像机自动跟随；敌龙搜索半径 targetSearchRange 同样在
+    //   tuning.env 调（大地图别留 1000 全图，按需调小避免 10 条龙围攻）。
+    const MAP_W = ${MAP_SIZE_OPTS.cols};
+    const MAP_H = ${MAP_SIZE_OPTS.rows};
+    const SINGLE_MAP_OPTS = (MAP_W !== 13 || MAP_H !== 17)
+        ? { cols: MAP_W, rows: MAP_H }
         : null;
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
     // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
@@ -4634,7 +4644,7 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
 
     // 单机大地图试玩：把单机所有 generateMaze 调用统一换成带尺寸参数的版本
     //   SINGLE_MAP_OPTS=null 时等价于原调用（13×17，摄像机静止）；
-    //   dev-net.js 打开 singleMapTest=true 时按 mapCols/mapRows 生成大地图，摄像机自动跟随。
+    //   tuning.env 里 mapCols/mapRows 开大后按该尺寸生成大地图，摄像机自动跟随。
     const genCalls = [
         'generateMaze(demoSeed)',
         'generateMaze(HELP_DEMO_SEED)',
@@ -4827,6 +4837,8 @@ if (process.env.MAZE_RELEASE === '1') {
 
 	    	    // A. IIFE 注入块：开关三常量 + LocalNetClient 整类（与注入共用 devNetIifeSrc）
 	    r(devNetIifeSrc, '');
+	    // A2. 单机大地图尺寸参数随 IIFE 一起被剥了，generateMaze 调用尾巴还原成原样（13×17 标准图）
+	    js = js.split(', SINGLE_MAP_OPTS || undefined)').join(')');
 
 	    // B. 快照回调 + devNet 声明 + app.netMode='single'
     r(devNetDeclSrc, '');
@@ -4966,77 +4978,3 @@ if (process.env.MAZE_RELEASE !== '1' && fs.existsSync(DEV_NET_FILE)) {
 fs.writeFileSync(OUT_JS, (header + (devNetCode ? devNetCode + '\r\n' : '') + js).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8');
 console.log(`构建完成: ${OUT_JS}`);
 console.log(`  HTML script ${beforeLen} → game.js ${(header + js).length} 字节`);
-    // 后台配置开关（dev-net.js 恒内联，一个包不分叉）：netEnabled=false 纯单机；true 单机+联网都带
-    const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
-    const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
-    const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
-    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
-    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
-    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
-    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
-        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
-        : null;
-    // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
-    class LocalNetClient {
-        constructor(roomId, onSnapshot) {
-            this.roomId = roomId;
-            this.onSnapshot = onSnapshot;
-            this.ws = null;
-            this.playerId = null;
-            this.seq = 0;
-            this.pingTimer = 0;
-            this.lastSnapshotTs = 0;
-            this.state = 'closed';
-            this.latest = null;
-        }
-        connect() {
-            const host = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET && globalThis.__MAZE_DEV_NET.host) || '';
-            if (!host) return false;
-            if (typeof wx === 'undefined' || typeof wx.connectSocket !== 'function') return false;
-            this.state = 'connecting';
-            try {
-                this.ws = wx.connectSocket({ url: host, fail: () => { this.state = 'closed'; } });
-            } catch (e) { this.state = 'closed'; return false; }
-            if (this.ws && typeof this.ws.onOpen === 'function') {
-                this.ws.onOpen(() => {
-                    this.state = 'open';
-                    this.send({ t: 'hello', roomId: this.roomId });
-                });
-            }
-            if (this.ws && typeof this.ws.onMessage === 'function') {
-                this.ws.onMessage((res) => {
-                    let msg;
-                    try { msg = JSON.parse(res.data); } catch (e) { return; }
-                    if (msg.t === 'welcome') this.playerId = msg.playerId;
-                    else if (msg.t === 'snapshot') {
-                        this.latest = msg;
-                        this.lastSnapshotTs = nowMs();
-                        if (this.onSnapshot) this.onSnapshot(msg);
-                    }
-                });
-            }
-            if (this.ws && typeof this.ws.onClose === 'function') this.ws.onClose(() => { this.state = 'closed'; });
-            if (this.ws && typeof this.ws.onError === 'function') this.ws.onError(() => { this.state = 'closed'; });
-            return true;
-        }
-        send(obj) {
-            if (!this.ws || this.state !== 'open') return false;
-            try { this.ws.send({ data: JSON.stringify(obj) }); return true; } catch (e) { return false; }
-        }
-        /** 客户端只上报输入意图，不报坐标/分数（服务端权威口径） */
-        sendIntent(intent) {
-            return this.send({ t: 'input', seq: ++this.seq, turn: intent.turn, shoot: !!intent.shoot });
-        }
-        ping() { return this.send({ t: 'ping', ts: Date.now() }); }
-        tick(dt) {
-            if (this.state !== 'open') return;
-            this.pingTimer += dt;
-            if (this.pingTimer >= 5) { this.pingTimer = 0; this.ping(); }
-        }
-        close() {
-            if (this.ws && typeof this.ws.close === 'function') {
-                try { this.ws.close({}); } catch (e) {}
-            }
-            this.state = 'closed';
-        }
-    };
