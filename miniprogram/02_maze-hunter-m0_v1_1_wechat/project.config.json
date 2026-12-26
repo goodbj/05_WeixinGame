@@ -1,5 +1,5 @@
 {
-  "description": "蛟龙大战 V1.1 微信小游戏（网页版单文件抽出移植；AppID 测试号，不碰生产）",
+  "description": "蛟龙大战 V1.1 微信小游戏（网页版单文件抽出移植；AppID 正式号 wx9e9af85fa1dd2884）",
   "packOptions": {
     "ignore": [
       {
@@ -54,7 +54,7 @@
   },
   "compileType": "game",
   "libVersion": "2.32.3",
-  "appid": "wx180412ccc1fa40e6",
+  "appid": "wx9e9af85fa1dd2884",
   "projectname": "maze-hunter-v1-1-wechat",
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
