@@ -54,6 +54,9 @@ project.private.config.json
 /miniprogram/03_multiplication-king/03_乘法格斗王_物料/*
 !/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/
 /miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/*
+# README、制作脚本副本随宣传物料一起归档入库（Issue #1 交付：物料入库 commit+push）
+!/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/README.md
+!/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/制作脚本/
 !/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/推广视频/
 
 # 旁白合成中间产物目录（make_promo_narration_qr.py 可一键重出，不入库）
