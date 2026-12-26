@@ -9,6 +9,11 @@ if (typeof globalThis !== 'undefined') {
         netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
+        // 单机大地图试玩开关：true → 单机也按 mapCols/mapRows 生成地图，相机自动跟随；
+        // 13×17 标准地图时相机保持静止。送审前改回 false 重建。
+        singleMapTest: false,
+        mapCols: 26,
+        mapRows: 34,
     };
 }
 
@@ -3099,6 +3104,12 @@ if (typeof globalThis !== 'undefined') {
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
+    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
+    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
+    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
+    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
+        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
+        : null;
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
     // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
     // 连接状态上屏（connecting/open/reconnecting/closed）+ 5 秒无快照标记 stale（只提示，不擅自切单机）。
@@ -7090,7 +7101,7 @@ function helpDemoCreate(page) {
     TUNING.enemyFireMin = 999; TUNING.enemyFireMax = 999;
     TUNING.chaseChance = 0; TUNING.tailChaseInterval = 999;
     const demoSeed = demoIdx === 2 ? 203 : HELP_DEMO_SEED; // 打尾巴用自带 y=10 真死端通道（x=11 尽头、x=12 实墙）的 1-1 真地图
-    const template = generateMaze(demoSeed);
+    const template = generateMaze(demoSeed, SINGLE_MAP_OPTS || undefined);
     const game = createGame(template, demoSeed);
     applyLevel(1, 1);
     for (const k of Object.keys(saved)) TUNING[k] = saved[k];
@@ -7389,7 +7400,7 @@ function drawHelpButtons(ctx) {
 }
 /** 第 1 页「点击操作」专用演示局初始状态：真 1-1 迷宫 + 真龙 + 7 格导航路径 + 时间线。 */
 function tapHelpCreate() {
-    const tpl = generateMaze(HELP_DEMO_SEED);
+    const tpl = generateMaze(HELP_DEMO_SEED, SINGLE_MAP_OPTS || undefined);
     const maze = new Maze(tpl);
     const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
     // 挑一条 7 格（上限）且多拐弯的路径：点击位置与整条轨迹都在龙头上方，远离底部提示卡，不被挡住
@@ -8529,7 +8540,7 @@ function boot() {
                         round: nextRound,
                         template: nextLevel === LEVELS.length
                             ? buildLevel5Maze()
-                            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)),
+                            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined),
                     };
                 } catch (e) {
                     nextTemplateCache = null; // 预生成失败不打断自由活动，点下一关再走异步兜底
@@ -8559,7 +8570,7 @@ function boot() {
             nextTemplateCache = null;
             currentTemplate = app.level === LEVELS.length
                 ? buildLevel5Maze()
-                : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+                : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined);
         }
         app.game = makeGame();
         app.navGuide = null;
@@ -8655,7 +8666,7 @@ function boot() {
     app.nextMap = () => { startLevelAsync(app.level); }; // N 键：再随机一张同关新图
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
-    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
+    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined);
     hud.mapName = currentTemplate.name;
     app.game = makeGame();
     const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;
@@ -8719,7 +8730,7 @@ function boot() {
         applyLevel(1);
         resetRunCounters();
         nextTemplateCache = null;
-        currentTemplate = generateMaze(Date.now() & 0x7fffffff);
+        currentTemplate = generateMaze(Date.now() & 0x7fffffff, SINGLE_MAP_OPTS || undefined);
         currentTemplate.level = 1; currentTemplate.round = 1;
         app.game = makeGame();
         hud.score = 0; hud.kills = 0; hud.time = 0;
@@ -9133,6 +9144,7 @@ globalThis.__mazeTest.getRunActive = () => !!(globalThis.__mazeHunter && globalT
 
 globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
 globalThis.__mazeTest.NET_DEV = NET_DEV;
+globalThis.__mazeTest.SINGLE_MAP_OPTS = SINGLE_MAP_OPTS;
 globalThis.__mazeTest.LocalNetClient = LocalNetClient;
 
 // 服务端权威内核导出（仅 Node require 时生效；微信/浏览器不进此分支）

@@ -4346,6 +4346,12 @@ const devNetIifeSrc = `
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
+    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
+    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
+    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
+    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
+        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
+        : null;
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
     // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
     // 连接状态上屏（connecting/open/reconnecting/closed）+ 5 秒无快照标记 stale（只提示，不擅自切单机）。
@@ -4613,7 +4619,24 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
     js = js.replace(probeAnchor, probeAnchor + '\r\n' +
         'globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;\r\n' +
         'globalThis.__mazeTest.NET_DEV = NET_DEV;\r\n' +
+        'globalThis.__mazeTest.SINGLE_MAP_OPTS = SINGLE_MAP_OPTS;\r\n' +
         'globalThis.__mazeTest.LocalNetClient = LocalNetClient;');
+
+    // 单机大地图试玩：把单机所有 generateMaze 调用统一换成带尺寸参数的版本
+    //   SINGLE_MAP_OPTS=null 时等价于原调用（13×17，摄像机静止）；
+    //   dev-net.js 打开 singleMapTest=true 时按 mapCols/mapRows 生成大地图，摄像机自动跟随。
+    const genCalls = [
+        'generateMaze(demoSeed)',
+        'generateMaze(HELP_DEMO_SEED)',
+        'generateMaze(Date.now() ^ (Math.random() * 0x7fffffff))',
+        'generateMaze(Date.now() & 0x7fffffff)',
+    ];
+    for (const gc of genCalls) {
+        if (!js.includes(gc)) die('单机大地图试玩：生成调用锚点未找到 ' + gc);
+        const idx = gc.indexOf('(');
+        const gcWithOpts = gc.slice(0, idx + 1) + gc.slice(idx + 1, -1) + ', SINGLE_MAP_OPTS || undefined)';
+        js = js.split(gc).join(gcWithOpts);
+    }
 }
 
 // 4x8b. 服务端复用同一套权威逻辑内核：game.js 在 Node 下 require 时只导出内核，不 boot、不碰 wx/DOM。
@@ -4838,6 +4861,7 @@ if (process.env.MAZE_RELEASE === '1') {
     // G. __mazeTest 探针（引用已被剥的常量/类）
     r(`globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;`, '');
     r(`globalThis.__mazeTest.NET_DEV = NET_DEV;`, '');
+    r(`globalThis.__mazeTest.SINGLE_MAP_OPTS = SINGLE_MAP_OPTS;`, '');
     r(`globalThis.__mazeTest.LocalNetClient = LocalNetClient;`, '');
 
     // H. restart 两处：只去 sendIntent 尾句，保留 restart 逻辑（单机重开按钮不能废）
@@ -4936,6 +4960,12 @@ console.log(`  HTML script ${beforeLen} → game.js ${(header + js).length} 字�
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
+    // 单机大地图试玩开关：只影响单机 generateMaze 的尺寸，不动 netEnabled
+    //   singleMapTest=false（默认）→ 单机 13×17，摄像机恒 (0,0)
+    //   singleMapTest=true        → 单机按 mapCols/mapRows 生成（如 26×34），摄像机自动跟随
+    const SINGLE_MAP_OPTS = (DEV_NET && DEV_NET.singleMapTest)
+        ? { cols: (DEV_NET.mapCols | 0) || 26, rows: (DEV_NET.mapRows | 0) || 34 }
+        : null;
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标
     class LocalNetClient {
         constructor(roomId, onSnapshot) {

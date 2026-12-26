@@ -17,5 +17,10 @@ if (typeof globalThis !== 'undefined') {
         netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
+        // 单机大地图试玩开关：true → 单机也按 mapCols/mapRows 生成地图，相机自动跟随；
+        // 13×17 标准地图时相机保持静止。送审前改回 false 重建。
+        singleMapTest: false,
+        mapCols: 26,
+        mapRows: 34,
     };
 }
