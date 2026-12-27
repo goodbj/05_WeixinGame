@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>蛟龙大战 · 音效候选试听台</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 24px 80px; background:#07131d; color:#cbe9e2;
+         font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  h1 { font-size:22px; color:#8affdc; margin:0 0 6px; }
+  .sub { font-size:13px; color:#7fa8b8; margin-bottom:16px; }
+  .picks { position:sticky; top:0; z-index:9; background:rgba(7,19,29,.94); backdrop-filter:blur(6px);
+           border:1px solid #1d4a55; border-radius:12px; padding:10px 14px; margin-bottom:18px;
+           display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; font-size:13px; }
+  .picks b { color:#ffd45c; font-weight:600; }
+  .picks .val { color:#8affdc; }
+  .picks button { margin-left:auto; background:#124055; color:#cbe9e2; border:1px solid #2a7a8a;
+                  border-radius:8px; padding:5px 12px; font-size:12px; cursor:pointer; }
+  .picks button:hover { background:#17536d; }
+  h2 { font-size:17px; color:#fff; margin:26px 0 2px; }
+  h2 span { font-size:12px; color:#7fa8b8; font-weight:400; margin-left:8px; }
+  .hint { font-size:12px; color:#6f97a5; margin-bottom:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
+  .card { background:#0d2230; border:1px solid #1d4a55; border-radius:12px; padding:12px 14px;
+          transition:border-color .15s, box-shadow .15s; }
+  .card.playing { border-color:#8affdc; box-shadow:0 0 16px rgba(138,255,220,.22); }
+  .card.picked { border-color:#ffd45c; box-shadow:0 0 14px rgba(255,212,92,.18); }
+  .top { display:flex; align-items:baseline; gap:8px; }
+  .no { font-size:11px; color:#ffd45c; letter-spacing:1px; min-width:24px; }
+  .name { font-size:16px; font-weight:700; color:#fff; }
+  .dur { margin-left:auto; font-size:11px; color:#5e8794; }
+  .desc { font-size:12px; color:#8fb3bf; margin:4px 0 8px; line-height:1.55; min-height:2.6em; }
+  .row { display:flex; gap:8px; align-items:center; }
+  audio { flex:1; height:34px; min-width:0; }
+  .pick { flex:none; background:#102c3b; color:#9fd8cf; border:1px solid #25596b; border-radius:8px;
+          padding:6px 10px; font-size:12px; cursor:pointer; white-space:nowrap; }
+  .pick:hover { background:#163b4e; }
+  .card.picked .pick { background:#ffd45c; color:#1a2b12; border-color:#ffd45c; font-weight:700; }
+  .playall { background:#102c3b; color:#8affdc; border:1px solid #2a7a8a; border-radius:8px;
+             padding:4px 10px; font-size:12px; cursor:pointer; margin-left:10px; }
+  .playall:hover { background:#163b4e; }
+  .footer { margin-top:28px; font-size:12px; color:#557982; line-height:1.9; }
+  .toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:#124055;
+           color:#8affdc; border:1px solid #2a7a8a; border-radius:8px; padding:8px 16px; font-size:13px;
+           opacity:0; pointer-events:none; transition:opacity .2s; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+  <h1>蛟龙大战 · 音效候选试听台</h1>
+  <div class="sub">四组共 35 个程序化合成音效。点 ▶ 试听，满意的点「选它」，选完把顶栏里的编号回给老泡儿（或直接说编号）即可。</div>
+  <div class="picks" id="picks"></div>
+  <div id="groups"></div>
+  <div class="footer">
+    说明：全部音效由 <code>gen_sfx.py</code> 程序化合成（numpy + scipy），无外部素材，可无限重生成、可自由调频/时长/衰减。<br>
+    您选中的编号我会按同样参数精修后接进游戏（网页版 + 微信版），也可按需改更短/更响/更 Q。
+  </div>
+  <div class="toast" id="toast"></div>
+<script>
+const GROUPS = [{"id": "fire", "title": "① 开火音效", "sub": "10 个候选 · Q 版吐泡泡", "hint": "点 ▶ 试听，觉得对味就点「选它」。想要更亮/更闷/更短都可以说编号。", "items": [{"slug": "01_classic_bo", "name": "经典啵泡泡", "desc": "圆润“啵”一声，上升滑音，最经典的 Q 版吐泡泡", "src": "fire/01_classic_bo.mp3", "dur": 0.16, "loop": false}, {"slug": "02_double_bo", "name": "双连啵啵", "desc": "「啵、啵」两连发，间隔 70ms，节奏感强", "src": "fire/02_double_bo.mp3", "dur": 0.24, "loop": false}, {"slug": "03_boing_bubble", "name": "弹跳泡泡", "desc": "带点“boing”回弹感的弹力泡泡，圆滚滚", "src": "fire/03_boing_bubble.mp3", "dur": 0.2, "loop": false}, {"slug": "04_triple_bulu", "name": "啵噜噜三连", "desc": "三颗小泡连吐：嘟噜噜往上走，俏皮", "src": "fire/04_triple_bulu.mp3", "dur": 0.23, "loop": false}, {"slug": "05_gudu_bubble", "name": "水泡咕嘟", "desc": "偏低沉的咕嘟水泡，湿润软乎", "src": "fire/05_gudu_bubble.mp3", "dur": 0.26, "loop": false}, {"slug": "06_crisp_bubble", "name": "清脆小泡", "desc": "高频亮脆的「啵叮」，最轻快", "src": "fire/06_crisp_bubble.mp3", "dur": 0.13, "loop": false}, {"slug": "07_chubby_bubble", "name": "胖嘟嘟大泡", "desc": "低沉饱满的大泡泡，憨憨的", "src": "fire/07_chubby_bubble.mp3", "dur": 0.26, "loop": false}, {"slug": "08_zhiji_launch", "name": "啵唧弹射", "desc": "快速上滑带点弹射气流感，出膛利索", "src": "fire/08_zhiji_launch.mp3", "dur": 0.16, "loop": false}, {"slug": "09_candy_bubble", "name": "糖果泡泡", "desc": "泡泡炸开再带一颗亮晶晶的小高音，甜甜的", "src": "fire/09_candy_bubble.mp3", "dur": 0.2, "loop": false}, {"slug": "10_lazy_bubble", "name": "悠悠气泡", "desc": "慢悠悠带点晃动的软泡泡，后面跟一颗小尾泡", "src": "fire/10_lazy_bubble.mp3", "dur": 0.28, "loop": false}]}, {"id": "tail", "title": "② 击中龙尾 · 击破音效", "sub": "10 个候选 · 尾节被打断/击破", "hint": "注意区分「打中一下」和「一节尾巴断掉」的感觉，挑一个打起来最解压的。", "items": [{"slug": "01_crisp_snap", "name": "脆皮崩断", "desc": "啪一声脆断 + 低音垫底，干净利落", "src": "tail/01_crisp_snap.mp3", "dur": 0.28, "loop": false}, {"slug": "02_kacha_break", "name": "咔嚓折断", "desc": "双击「咔嚓」两段断，木头折断感", "src": "tail/02_kacha_break.mp3", "dur": 0.28, "loop": false}, {"slug": "03_bubble_burst", "name": "泡泡炸裂", "desc": "啵爆 + 噗通，Q 版软萌击破", "src": "tail/03_bubble_burst.mp3", "dur": 0.3, "loop": false}, {"slug": "04_wood_kaba", "name": "木头咔吧", "desc": "木鱼质感的咔吧，敲木头感强", "src": "tail/04_wood_kaba.mp3", "dur": 0.28, "loop": false}, {"slug": "05_metal_snap", "name": "金属脆断", "desc": "金属片崩断带余响，硬核一点", "src": "tail/05_metal_snap.mp3", "dur": 0.35, "loop": false}, {"slug": "06_heavy_punch", "name": "胖拳重击", "desc": "低音「咚」的重拳 + 碎裂，打击感最重", "src": "tail/06_heavy_punch.mp3", "dur": 0.36, "loop": false}, {"slug": "07_pull_bo", "name": "拔节啵", "desc": "「啵」地拔下一节，音高往下掉，轻巧省事", "src": "tail/07_pull_bo.mp3", "dur": 0.26, "loop": false}, {"slug": "08_shatter_crash", "name": "碎裂哗啦", "desc": "先断后碎，哗啦啦掉渣，碎片感足", "src": "tail/08_shatter_crash.mp3", "dur": 0.34, "loop": false}, {"slug": "09_slingshot_snap", "name": "弹弓崩断", "desc": "皮筋崩开的「崩」声 + 弹颤尾音", "src": "tail/09_slingshot_snap.mp3", "dur": 0.3, "loop": false}, {"slug": "10_aowu_tail", "name": "嗷呜断尾", "desc": "卡通小惨叫 + 断尾，「嗷呜——」最 Q 最可爱", "src": "tail/10_aowu_tail.mp3", "dur": 0.32, "loop": false}]}, {"id": "wall", "title": "③ 子弹击中金属墙", "sub": "5 个候选 · 清脆金属铛铛声", "hint": "墙是金属的，偏向清脆「铛铛」；喜欢更闷更沉也可以说编号。", "items": [{"slug": "01_crisp_dang", "name": "清脆小铛", "desc": "高频清亮的一声「铛」，余音短、最百搭", "src": "wall/01_crisp_dang.mp3", "dur": 0.3, "loop": false}, {"slug": "02_thick_steel_dang", "name": "厚壁钢铛", "desc": "厚金属墙的浑厚「铛——」，余音长一点、有分量", "src": "wall/02_thick_steel_dang.mp3", "dur": 0.5, "loop": false}, {"slug": "03_ding_dang_double", "name": "叮铛双响", "desc": "「铛 + 回弹小叮」，二次弹跳感", "src": "wall/03_ding_dang_double.mp3", "dur": 0.34, "loop": false}, {"slug": "04_thin_tin_ding", "name": "薄铁片叮", "desc": "薄铁皮那种尖亮「叮」，最清脆短促", "src": "wall/04_thin_tin_ding.mp3", "dur": 0.2, "loop": false}, {"slug": "05_spring_ring", "name": "钢簧余震", "desc": "带弹簧余震的「铛嘤～」，金属震感拉满", "src": "wall/05_spring_ring.mp3", "dur": 0.55, "loop": false}]}, {"id": "walk", "title": "④ 玩家行走音效", "sub": "10 个候选 · 嗡嗡沙沙（可循环播放）", "hint": "这组是循环步态音，已勾选循环；点一下会一直循环，再点暂停。", "items": [{"slug": "01_fine_rustle", "name": "细沙沙", "desc": "细碎沙沙声 + 轻脚步，最自然的走路", "src": "walk/01_fine_rustle.mp3", "dur": 0.5, "loop": true}, {"slug": "02_low_buzz_step", "name": "低嗡步", "desc": "低频嗡嗡底噪 + 沙沙，沉稳", "src": "walk/02_low_buzz_step.mp3", "dur": 0.5, "loop": true}, {"slug": "03_bug_buzz", "name": "小虫嗡嗡", "desc": "嗡嗡颤音 + 沙沙，虫感足", "src": "walk/03_bug_buzz.mp3", "dur": 0.5, "loop": true}, {"slug": "04_soft_pad_rustle", "name": "软垫沙沙", "desc": "闷一点的沙沙脚步，软绵绵", "src": "walk/04_soft_pad_rustle.mp3", "dur": 0.5, "loop": true}, {"slug": "05_grass_swish", "name": "草叶擦擦", "desc": "高频擦擦声带颗粒感，像踩草叶", "src": "walk/05_grass_swish.mp3", "dur": 0.5, "loop": true}, {"slug": "06_balanced_buzz_rustle", "name": "嗡嗡沙沙（均衡）", "desc": "嗡嗡与沙沙五五开，标准版", "src": "walk/06_balanced_buzz_rustle.mp3", "dur": 0.5, "loop": true}, {"slug": "07_light_patter", "name": "轻快哒哒", "desc": "轻快小脚步「哒哒」+ 沙沙，Q 版轻巧", "src": "walk/07_light_patter.mp3", "dur": 0.5, "loop": true}, {"slug": "08_dragon_scale_rub", "name": "龙鳞摩擦", "desc": "带鳞片唰唰感的沙沙，贴合龙角色", "src": "walk/08_dragon_scale_rub.mp3", "dur": 0.5, "loop": true}, {"slug": "09_electric_gadfly", "name": "电虻嗡沙", "desc": "嗡嗡带电感颤音 + 沙沙，最「嗡」", "src": "walk/09_electric_gadfly.mp3", "dur": 0.5, "loop": true}, {"slug": "10_lazy_shuffle", "name": "懒洋洋拖步", "desc": "慢吞吞拖地的沙沙声，悠哉", "src": "walk/10_lazy_shuffle.mp3", "dur": 0.8, "loop": true}]}];
+const KEY = 'jl-sfx-picks-v1';
+let picks = {};
+try { picks = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { picks = {}; }
+const groupsEl = document.getElementById('groups');
+const picksEl = document.getElementById('picks');
+const toastEl = document.getElementById('toast');
+let curAudio = null, curCard = null, playQueue = [];
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+}
+function savePicks() { try { localStorage.setItem(KEY, JSON.stringify(picks)); } catch (e) {} }
+function renderPicks() {
+  const parts = GROUPS.map(g => {
+    const picked = g.items.filter(it => picks[g.id] === it.slug);
+    const v = picked.length ? (picked[0].slug.slice(0, 2) + ' ' + picked[0].name) : '—';
+    return `<span><b>${g.title.replace(/^[①②③④]\s*/, '')}：</b><span class="val">${v}</span></span>`;
+  });
+  picksEl.innerHTML = parts.join('') + `<button id="copyBtn">复制我的选择</button>`;
+  document.getElementById('copyBtn').onclick = () => {
+    const txt = GROUPS.map(g => {
+      const picked = g.items.filter(it => picks[g.id] === it.slug);
+      return `${g.title.replace(/^[①②③④]\s*/, '')}：${picked.length ? picked[0].slug.slice(0, 2) + ' ' + picked[0].name : '未选'}`;
+    }).join('；');
+    const done = () => toast('已复制：' + txt);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(done, () => toast('复制失败，请手动抄一下顶栏编号'));
+    } else { toast('复制失败，请手动抄一下顶栏编号'); }
+  };
+}
+GROUPS.forEach(g => {
+  const sec = document.createElement('section');
+  sec.innerHTML = `<h2>${g.title}<span>${g.sub}</span></h2><div class="hint">${g.hint}</div><div class="grid"></div>`;
+  const grid = sec.querySelector('.grid');
+  const cards = [];
+  g.items.forEach((it, idx) => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    const num = it.slug.slice(0, 2);
+    c.innerHTML = `<div class="top"><span class="no">NO.${num}</span><span class="name">${it.name}</span><span class="dur">${it.dur.toFixed(2)}s</span></div>` +
+      `<div class="desc">${it.desc}</div>` +
+      `<div class="row"><audio controls preload="metadata" src="${it.src}"${it.loop ? ' loop' : ''}></audio>` +
+      `<button class="pick">选它</button></div>`;
+    const a = c.querySelector('audio');
+    const btn = c.querySelector('.pick');
+    a.addEventListener('play', () => {
+      if (curAudio && curAudio !== a) { curAudio.pause(); }
+      curAudio = a; curCard = c;
+      document.querySelectorAll('.card.playing').forEach(x => x.classList.remove('playing'));
+      c.classList.add('playing');
+    });
+    a.addEventListener('pause', () => c.classList.remove('playing'));
+    a.addEventListener('ended', () => c.classList.remove('playing'));
+    btn.addEventListener('click', () => {
+      if (picks[g.id] === it.slug) { delete picks[g.id]; }
+      else { picks[g.id] = it.slug; toast('已选：' + g.title.replace(/^[①②③④]\s*/, '') + ' → ' + num + ' ' + it.name); }
+      savePicks(); syncCards(); renderPicks();
+    });
+    c._pickBtn = btn; c._slug = it.slug; c._group = g.id;
+    grid.appendChild(c); cards.push(c);
+  });
+  sec.querySelector('h2').insertAdjacentHTML('beforeend', '<button class="playall">▶ 本组连播</button>');
+  sec.querySelector('.playall').addEventListener('click', () => {
+    playQueue = cards.map(c => c.querySelector('audio'));
+    playNext();
+  });
+  groupsEl.appendChild(sec);
+});
+function playNext() {
+  if (!playQueue.length) return;
+  const a = playQueue.shift();
+  const wasLoop = a.loop;   // 连播时临时关循环，播完恢复
+  const onEnded = () => {
+    a.loop = wasLoop;
+    a.removeEventListener('ended', onEnded);
+    a.removeEventListener('pause', onPause);
+    setTimeout(playNext, 60);
+  };
+  const onPause = () => {
+    if (a.ended) return;
+    a.loop = wasLoop;
+    a.removeEventListener('ended', onEnded);
+    a.removeEventListener('pause', onPause);
+    playQueue = [];
+  };
+  a.addEventListener('ended', onEnded);
+  a.addEventListener('pause', onPause);
+  a.loop = false;
+  a.currentTime = 0;
+  a.play().catch(() => {});
+}
+function syncCards() {
+  document.querySelectorAll('.card').forEach(c => {
+    c.classList.toggle('picked', picks[c._group] === c._slug);
+    c._pickBtn.textContent = picks[c._group] === c._slug ? '✓ 已选' : '选它';
+  });
+}
+syncCards(); renderPicks();
+</script>
+</body>
+</html>
