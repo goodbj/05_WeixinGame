@@ -419,6 +419,7 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     // 病根：真机 JSCore 无 AudioContext，原 createSfx 直接 failed=true → 所有音效没了。
     // 修复：优先 wx.createWebAudioContext（2.19+，接口兼容）。这里造一个只提供 wx 版、无全局 AudioContext 的 sandbox。
     // 老泡儿 2026-12-27：shoot 升级成「噪声爆裂 + 出膛脆响 + 低频 thump + 金属 click」四层合成，stub 补噪声节点。
+    // 老泡儿 2026-12-28：选定 NO.01 经典啵泡泡（fire/01_classic_bo）——泡泡上滑 1 路振荡器 + 2 路噪声（高频击点 + 轻气声）。
     let oscCount = 0, noiseCount = 0;
     const playedFreqs = [];
     const webAudioStub = {
@@ -475,11 +476,11 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     const sfx = sb3.__mazeTest.createSfx();
     const before = oscCount, beforeNoise = noiseCount; // boot 阶段可能已建过若干节点，只认本次增量
     sfx.play('shoot');
-    assert(noiseCount - beforeNoise === 2, 'shoot 应新增 2 路噪声（带通爆裂 + 高通脆响），实为 ' + (noiseCount - beforeNoise));
-    assert(oscCount - before === 2, 'shoot 应新增 2 个 oscillator（低频 thump + 金属 click），实为 ' + (oscCount - before));
-    assert(playedFreqs.indexOf(190) >= 0, 'shoot 应含 190Hz 低频 thump（打击感）');
+    assert(noiseCount - beforeNoise === 2, 'shoot 应新增 2 路噪声（高频击点 + 轻气声），实为 ' + (noiseCount - beforeNoise));
+    assert(oscCount - before === 1, 'shoot 应新增 1 个 oscillator（泡泡上滑 420→1350），实为 ' + (oscCount - before));
+    assert(playedFreqs.indexOf(420) >= 0, 'shoot 应含 420Hz 泡泡起音（经典啵泡泡）');
     assert(playedFreqs.indexOf(880) < 0, '有噪声节点时不应再走旧的 880Hz 方波音');
-    // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（回退旧 blip 880Hz），不能静默
+    // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
         state: 'running', currentTime: 0, destination: {},
@@ -493,8 +494,26 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     const sfxOld = sb4.__mazeTest.createSfx();
     const beforeOld = osc2;
     sfxOld.play('shoot');
-    assert(osc2 - beforeOld === 3, '无噪声节点环境 shoot 应回退旧音（thump + click + 880 回退），实为 ' + (osc2 - beforeOld));
-    assert(freq2.indexOf(880) >= 0, '回退时应含旧 880Hz 音');
+    assert(osc2 - beforeOld === 2, '无噪声节点环境 shoot 应回退发声（泡泡上滑 + 660Hz 回退），实为 ' + (osc2 - beforeOld));
+    assert(freq2.indexOf(660) >= 0, '回退时应含 660Hz 回退音（不能静默）');
+});
+
+// 老泡儿 2026-12-28 选定音效接线：开火=NO.01 经典啵泡泡 / 击中龙尾=NO.01 脆皮崩断 / 撞金属墙=NO.04 薄铁片叮；行走不加音。
+ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall) + wall 限流', () => {
+    // ① 开火：经典啵泡泡（上滑 420→1350 + 击点 + 轻气声 + 无噪声回退）
+    assert(src.indexOf("blip(420, 0.13, 'sine', 0.9, 1350)") >= 0, 'shoot 应含 420→1350 泡泡上滑');
+    assert(src.indexOf("case 'wall'") >= 0, 'createSfx 应有 wall 分支（薄铁片叮）');
+    // ② 击中龙尾：脆皮崩断（脆裂噪声 + 1850 小铃 + 160 下潜 + 尾泡）
+    assert(src.indexOf("noiseBurst(0.07, 0.9, 'bandpass', 2400, 0.9, 800)") >= 0, 'hit 应含脆皮崩断脆裂噪声');
+    assert(src.indexOf("blip(160, 0.17, 'sine', 0.75, 62)") >= 0, 'hit 应含 160→62 低频下潜');
+    // ③ 撞金属墙：子弹撞墙分支发 onWallHit（只在 hitType==='wall' 播，飞出边界仍静默）
+    assert(src.indexOf("if (hitType === 'wall' && this.events && this.events.onWallHit)") >= 0,
+        '撞墙分支应调 onWallHit（飞出边界不播）');
+    assert(src.indexOf("onWallHit: () => sfx.play('wall')") >= 0, 'makeGame 应把 onWallHit 挂到 sfx.play(wall)');
+    // ④ wall 限流：60ms 内只播一次，连续撞墙不叠糊
+    assert(src.indexOf('if (now - lastWall < 60)') >= 0, 'wall 音效应有 60ms 限流防叠音');
+    // ⑤ 行走不加音（老泡儿 2026-12-28 拍板）
+    assert(src.indexOf("case 'walk'") < 0, '行走不应加音效（老泡儿选定不加）');
 });
 
 ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {

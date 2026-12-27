@@ -3389,14 +3389,14 @@ function createSfx() {
             return null;
         }
     };
-    const blip = (freq, dur, type, gain, slideTo) => {
+    const blip = (freq, dur, type, gain, slideTo, delay) => {
         const ac = ensure();
         if (!ac)
             return;
         try {
             const osc = ac.createOscillator();
             const g = ac.createGain();
-            const t0 = ac.currentTime;
+            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout
             osc.type = type;
             osc.frequency.setValueAtTime(freq, t0);
             if (slideTo !== undefined)
@@ -3471,23 +3471,46 @@ function createSfx() {
         }
         catch { return false; }
     };
+    // 金属墙音效限流（老泡儿 2026-12-28）：子弹连续撞墙时别叠成一锅糊，60ms 内只播一次。
+    let lastWall = 0;
     return {
         unlock() { ensure(); },
         play(name) {
             switch (name) {
                 case 'shoot': {
-                    // 老泡儿 2026-12-27：原 880→440 方波下滑太单薄没打击感。
-                    // 四层合成：①枪口噪声爆裂（带通扫落）②出膛高频脆响 ③低频 thump 下潜 ④金属 click
-                    const okNoise = noiseBurst(0.09, 0.11, 'bandpass', 2400, 0.9, 420); // ① 枪口爆裂
-                    noiseBurst(0.045, 0.05, 'highpass', 3200, 0.7);                  // ② 出膛脆响
-                    blip(190, 0.11, 'sine', 0.11, 52);                               // ③ 低频冲击（胸口感）
-                    blip(1250, 0.035, 'square', 0.025, 320);                         // ④ 枪口金属 click
-                    if (!okNoise) blip(880, 0.08, 'square', 0.05, 440);              // 无噪声节点环境回退旧音
+                    // 老泡儿 2026-12-28 选定 NO.01 经典啵泡泡（试听台 fire/01_classic_bo）：
+                    // 上滑正弦泡泡 420→1350 + 高频轻击点 + 轻气声，Q 版吐泡泡味。
+                    blip(420, 0.13, 'sine', 0.9, 1350);                          // 泡泡上滑
+                    const okNoise = noiseBurst(0.006, 0.25, 'highpass', 3000);   // 高频击点
+                    noiseBurst(0.07, 0.16, 'bandpass', 1200, 0.8, 350);         // 轻气声
+                    if (!okNoise) blip(660, 0.09, 'sine', 0.07, 990);          // 无噪声节点环境回退
                     break;
                 }
-                case 'hit':
-                    blip(300, 0.1, 'sawtooth', 0.07, 180);
+                case 'hit': {
+                    // 老泡儿 2026-12-28 选定 NO.01 脆皮崩断（试听台 tail/01_crisp_snap）：
+                    // 脆裂噪声 + 高频小铃 + 低频下潜 + 尾泡轻爆。
+                    noiseBurst(0.07, 0.9, 'bandpass', 2400, 0.9, 800);        // 脆裂
+                    blip(1850, 0.09, 'sine', 0.35);                            // 高频小铃
+                    blip(3730, 0.06, 'sine', 0.12);                            // 泛音
+                    blip(160, 0.17, 'sine', 0.75, 62);                         // 低频下潜
+                    blip(420, 0.05, 'sine', 0.25, 1100, 0.035);                // 尾泡轻爆
                     break;
+                }
+                case 'wall': {
+                    // 老泡儿 2026-12-28 选定 NO.04 薄铁片叮（试听台 wall/04_thin_tin_ding）：
+                    // 金属薄片非谐泛音列（2450 ×1/1.6/2.4/3.3）+ 高频击点 + 轻体感，50ms 限流防叠音。
+                    const now = Date.now();
+                    if (now - lastWall < 60)
+                        break;
+                    lastWall = now;
+                    blip(2450, 0.18, 'sine', 0.8);                              // 基音
+                    blip(3920, 0.14, 'sine', 0.65);                              // ×1.6
+                    blip(5880, 0.11, 'sine', 0.5);                              // ×2.4
+                    blip(8085, 0.09, 'sine', 0.35);                              // ×3.3
+                    blip(588, 0.06, 'sine', 0.12);                              // 轻体感
+                    noiseBurst(0.003, 0.8, 'highpass', 3500);                   // 击点
+                    break;
+                }
                 case 'kill':
                     blip(520, 0.25, 'triangle', 0.09, 130);
                     break;
@@ -4678,6 +4701,9 @@ class Game {
                 continue;
             }
             if (b.life <= 0 || hitType === 'wall') {
+                // 撞墙音（老泡儿 2026-12-28 选定 NO.04 薄铁片叮）：只在撞墙分支播，飞出边界静默回收不播。
+                if (hitType === 'wall' && this.events && this.events.onWallHit)
+                    this.events.onWallHit();
                 this.burst(b.x, b.y, '#9de8ff', 4);
                 this.bullets.splice(i, 1);
                 continue;
@@ -6066,6 +6092,7 @@ function boot() {
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
+        onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 选定 NO.04 薄铁片叮）
         onKill: (victim, _p, isHead) => {
             sfx.play('kill');
             shake = 8;
