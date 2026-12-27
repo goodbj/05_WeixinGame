@@ -574,6 +574,12 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(game.player.alive === false, 'scheduleRespawn 后玩家应非 alive');
     assert(game.respawnTimer === 2.0, 'respawnTimer 应为 2.0');
     assert(game.respawnSpot && game.respawnDir, '应有出生点与随机方向');
+    // 老泡儿 2026-12-27：已阵亡（等 2 秒重生预告）点开火不许再发射子弹
+    assert(src.indexOf('if (!lpShoot || !lpShoot.alive || (this.respawnTimer || 0) > 0 || !lpShoot.cells || !lpShoot.cells.length)') >= 0,
+        'shoot() 应拦截已阵亡/重生预告期的开火');
+    game.bullets.length = 0; game.shootCooldown = 0;
+    game.shoot();
+    assert(game.bullets.filter((b) => b.owner === 'player').length === 0, '重生预告期（已阵亡）点开火不应发射子弹');
     // 倒计时未到：update 不复活（碰撞闸已静态确认，不造假敌人跑全 update 以免缺字段）
     game.update(0.05);
     assert(game.player.alive === false && game.respawnTimer > 0, '2 秒内不应复活');
@@ -581,6 +587,9 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     game.respawnTimer = 0.001; game.update(0.05);
     assert(game.player.alive === true, '倒计时结束应复活');
     assert(game.player.invincible >= 1.5, '复活后应有 ~2 秒防撞免疫，实为 ' + game.player.invincible);
+    game.bullets.length = 0; game.shootCooldown = 0;
+    game.shoot();
+    assert(game.bullets.filter((b) => b.owner === 'player').length === 1, '复活后开火应恢复正常（1 颗玩家子弹）');
 });
 
 ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.play(death)', () => {

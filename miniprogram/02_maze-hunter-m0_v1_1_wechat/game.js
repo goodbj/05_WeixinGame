@@ -5079,6 +5079,11 @@ class Game {
             return;
         this.shootCooldown = 0.1;
         this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
+        // 老泡儿 2026-12-27：玩家已阵亡不许开火——有命死亡后等 2 秒重生预告期（alive=false / respawnTimer>0）
+        // 原来这里不查，死了点开火还能从旧头位置吐子弹；全命没了（phase=dead）已由上一行挡掉。
+        const lpShoot = this.getLocalPlayer();
+        if (!lpShoot || !lpShoot.alive || (this.respawnTimer || 0) > 0 || !lpShoot.cells || !lpShoot.cells.length)
+            return;
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
         // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
