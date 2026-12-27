@@ -14,10 +14,13 @@ const OUT_JS = path.join(__dirname, '..', 'game.js');
 // 集中难度配置（tuning.env，老泡儿改这一个文件即可全局调难度）。
 // 解析成 KEY=VALUE 映射；值保留原样（数字/算术表达式原样注入，其他做字符串）。
 const ENV_FILE = path.join(__dirname, '..', 'tuning.env');
-const ENV_OVERRIDES = (() => {
-    const map = {};
+const ENV_OVERRIDES = {};
+// 三档地图预设（mapSmall*/mapMedium*/mapLarge*/mapDefaultSize）单独收：它们不进全局 ENV_OVERRIDES，
+// 而是由 applySingleMapPreset 在切档时覆盖 TUNING（老泡儿 2026-12-27 改 tuning.env 中图 6→8 时发现这里没读）。
+const MAP_ENV = {};
+(() => {
     let raw = '';
-    try { raw = fs.readFileSync(ENV_FILE, 'utf8'); } catch (e) { return map; }
+    try { raw = fs.readFileSync(ENV_FILE, 'utf8'); } catch (e) { return; }
     const isMapPresetKey = (k) => k === 'mapDefaultSize' || /^map(Small|Medium|Large)/.test(k);
     for (const line of raw.split(/\r?\n/)) {
         const s = line.trim();
@@ -26,10 +29,10 @@ const ENV_OVERRIDES = (() => {
         if (eq < 0) continue;
         const key = s.slice(0, eq).trim();
         const val = s.slice(eq + 1).trim();
-        if (!key || !val || isMapPresetKey(key)) continue;
-        map[key] = /^[0-9.+\-*/() ]+$/.test(val) ? val : JSON.stringify(val);
+        if (!key || !val) continue;
+        if (isMapPresetKey(key)) { MAP_ENV[key] = val; continue; }
+        ENV_OVERRIDES[key] = /^[0-9.+\-*/() ]+$/.test(val) ? val : JSON.stringify(val);
     }
-    return map;
 })();
 function envCode(skip) {
     const keys = Object.keys(ENV_OVERRIDES).filter((k) => !skip || !skip(k));
@@ -43,7 +46,7 @@ function envCode(skip) {
 const MAP_PRESET_ORDER = ['small', 'medium', 'large'];
 const MAP_PRESETS = (() => {
     const n = (k, d) => {
-        const v = parseInt(ENV_OVERRIDES[k], 10);
+        const v = parseInt(MAP_ENV[k], 10);
         return Number.isFinite(v) && v > 0 ? v : d;
     };
     return {
@@ -67,8 +70,8 @@ const MAP_PRESETS = (() => {
         },
     };
 })();
-const MAP_DEFAULT_SIZE = MAP_PRESET_ORDER.indexOf(ENV_OVERRIDES.mapDefaultSize) >= 0
-    ? ENV_OVERRIDES.mapDefaultSize : 'small';
+const MAP_DEFAULT_SIZE = MAP_PRESET_ORDER.indexOf(MAP_ENV.mapDefaultSize) >= 0
+    ? MAP_ENV.mapDefaultSize : 'small';
 
 let html = fs.readFileSync(WEB_HTML, 'utf8');
 const m = html.match(/<script>([\s\S]*?)<\/script>/);

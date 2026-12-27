@@ -1019,6 +1019,14 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
     assert(vg.player.cells[0].x !== before.x || vg.player.cells[0].y !== before.y,
         'victory_delay 期间玩家应能自由移动');
     assert(vg.player.cells.length > lenBefore, 'victory_delay 期间应能吃到果子长大');
+    // 老泡儿 2026-12-27：过关不再奖励 300 分（victory_delay → victory 分数不变）
+    assert(src.indexOf('this.score += 300;') < 0, '过关不应再奖励 300 分');
+    vg.fruits = []; vg.fruitTimer = 999;
+    const scoreAtDelayEnd = vg.score;
+    vg.victoryDelayTimer = 0.01;
+    vg.update(0.05);
+    assert(vg.phase === 'victory', 'victory_delay 倒计时结束应进入 victory');
+    assert(vg.score === scoreAtDelayEnd, '过关进入 victory 不应额外加分，实为 +' + (vg.score - scoreAtDelayEnd));
     // ② NPC 短记忆 + 仅真路口低频换向，边道不再频繁绕圈
     assert(src.indexOf('if (!e.recentCells) e.recentCells = [];') >= 0 && src.indexOf('e.recentCells.push(hk);') >= 0,
         'NPC 应记录最近走过格');
@@ -1160,7 +1168,7 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（
     assert(src.indexOf("rageOn: '⚠ {0} ENRAGED!',") >= 0, '英文横幅也不应报秒数');
     assert(src.indexOf('秒！') < 0 || src.indexOf("rageOn: '⚠ {0} 狂暴暴走！'") >= 0, '狂暴横幅不写倒计时');
     assert((src.match(/this\.updateRage\(dt\);/g) || []).length === 1, 'updateRage 每帧只能调一次');
-    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必中标先预警；推进 3 秒后 rageWarnTimer 归0、rageTimer 置 10~20；
+    // 动态：只剩 1 只已落地 NPC，固定 rng=0.1(<0.3) 推进 10 秒 → 必中标先预警；预警（tuning.env rageWarnSeconds）走完进入 rageTimer 10~20；
     // 再推进 20 秒后 rageTimer 归0；补第二只 NPC → 检定重置、不激活。
     t.applyLevel(1, 1);
     const g = t.createGame(t.generateMaze(42), 42);
@@ -1171,7 +1179,8 @@ ok('NPC狂暴机制：最后1只每10秒30%概率、先红圈闪烁3秒预警（
     for (let i = 0; i < 200; i++) g.updateRage(0.05);
     assert(e.rageWarnTimer === t.TUNING.rageWarnSeconds,
         '10 秒后应中标先预警 ' + t.TUNING.rageWarnSeconds + ' 秒，实为 rageWarnTimer=' + e.rageWarnTimer);
-    for (let i = 0; i < 61; i++) g.updateRage(0.05); // 再推 3 秒+1 帧，预警结束进入狂暴（兼容浮点余数）
+    const warnFrames = Math.ceil(t.TUNING.rageWarnSeconds / 0.05) + 1; // 预警走完 +1 帧兼容浮点余数
+    for (let i = 0; i < warnFrames; i++) g.updateRage(0.05);
     assert(Math.abs(e.rageWarnTimer) < 1e-6 && e.rageTimer >= 10 && e.rageTimer <= 20,
         '预警结束应进入狂暴 10~20 秒，实为 rageTimer=' + e.rageTimer + ' warnTimer=' + e.rageWarnTimer);
     const base = t.speedForLength(e.cells.length);
@@ -1964,7 +1973,7 @@ ok('tuning.env：navMaxSteps 与地图三档预设（小13×17 中26×34 大40×
             envNum('map' + cap + 'TargetSearchRange') === range, name + ' 预设应与 tuning.env 的 map' + cap + '* 一致');
     };
     check('small', 13, 17, 3, 10, 1000);
-    check('medium', 26, 34, 6, 20, 14);
+    check('medium', 26, 34, 8, 20, 14);
     check('large', 40, 40, 10, 30, 16);
     assert(envText.match(/^\s*mapDefaultSize\s*=\s*small\s*$/m), 'env 默认地图档位应为 small');
     // 中图实际生成：26×34 尺寸正确
@@ -2027,7 +2036,7 @@ ok('设置页「地图大小」三档：单机显示、点击切换并持久化�
     // 小→中
     tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
     assert(T.getMapSize() === 'medium' && wxStub._store['maze-hunter-map-size'] === 'medium', '点「中」应切到中图并持久化');
-    assert(T.TUNING.enemiesOnField === 6 && T.TUNING.killsToWin === 20 && T.TUNING.targetSearchRange === 14, '中图应套用预设 6/20/14');
+    assert(T.TUNING.enemiesOnField === 8 && T.TUNING.killsToWin === 20 && T.TUNING.targetSearchRange === 14, '中图应套用预设 8/20/14');
     assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 26, rows: 34 }), '中图 getSingleMapOpts 应为 26×34');
     // 中→大
     tapAt(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);

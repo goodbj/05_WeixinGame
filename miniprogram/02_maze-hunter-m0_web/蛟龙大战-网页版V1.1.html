@@ -4321,7 +4321,7 @@ class Game {
             // 吃果子在 updateFruits 里已处理（玩家分+1/长一节），无需重复。
             if (this.victoryDelayTimer <= 0) {
                 this.phase = 'victory';
-                this.score += 300;
+                // 老泡儿 2026-12-27：过关不再奖励 300 分（分数只来自实际打怪/吃果/对撞）
                 if (this.events && this.events.onVictory) this.events.onVictory();
             }
             return;

@@ -3438,7 +3438,7 @@ const TUNING = {
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
-    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":6,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":10,"killsToWin":30,"targetSearchRange":16}};
+    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":8,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":10,"killsToWin":30,"targetSearchRange":16}};
     const MAP_PRESET_ORDER = ["small","medium","large"];
     const MAP_DEFAULT_SIZE = "small";
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
@@ -3452,7 +3452,7 @@ const TUNING = {
         beaconMax: 10,
         beaconRedBoost: 1,
         beaconAvoidDeadEnd: 1,
-        rageWarnSeconds: 3,
+        rageWarnSeconds: 2,
         rageSpeedMul: 1.95,
         ringInnerExitChance: 0.8,
         ringStayWeight: 0.06,
@@ -5130,7 +5130,7 @@ class Game {
             // 吃果子在 updateFruits 里已处理（玩家分+1/长一节），无需重复。
             if (this.victoryDelayTimer <= 0) {
                 this.phase = 'victory';
-                this.score += 300;
+                // 老泡儿 2026-12-27：过关不再奖励 300 分（分数只来自实际打怪/吃果/对撞）
                 if (this.events && this.events.onVictory) this.events.onVictory();
             }
             return;
