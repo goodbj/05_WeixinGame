@@ -488,9 +488,10 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(playedFreqs.indexOf(520) >= 0 && playedFreqs.indexOf(160) >= 0, 'hitEnemy 应含 520Hz 起音与 160Hz 低频弹射');
     const beforePlayer = oscCount, beforePlayerNoise = noiseCount;
     sfx.play('hitPlayer');
-    assert(oscCount - beforePlayer === 4, 'hitPlayer 应新增 4 个 oscillator（主泡+LFO+谐波+尾泡），实为 ' + (oscCount - beforePlayer));
+    assert(oscCount - beforePlayer === 6, 'hitPlayer 应新增 6 个 oscillator（主泡+LFO+二次谐波+三次谐波+低频受击+尾泡），实为 ' + (oscCount - beforePlayer));
     assert(noiseCount - beforePlayerNoise === 2, 'hitPlayer 应新增 2 路噪声（主泡击点+尾泡击点），实为 ' + (noiseCount - beforePlayerNoise));
-    assert(playedFreqs.indexOf(320) >= 0 && playedFreqs.indexOf(350) >= 0, 'hitPlayer 应含 320Hz 主泡与 350Hz 尾泡');
+    assert(playedFreqs.indexOf(320) >= 0 && playedFreqs.indexOf(350) >= 0 && playedFreqs.indexOf(640) >= 0 && playedFreqs.indexOf(1280) >= 0 && playedFreqs.indexOf(190) >= 0,
+        'hitPlayer 应含 320Hz 主泡、350Hz 尾泡与 640/1280Hz 提亮谐波、190Hz 受击低频');
     // 撞 NPC 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋）：撞击 + 三声「哇—哇—哇」下行
     const beforeCrash = oscCount, beforeCrashNoise = noiseCount;
     sfx.play('crashLose');
@@ -508,9 +509,9 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     // 吃果金币音（老泡儿 2026-12-28）：B5→E6 经典金币双音 + 亮泛音（3 osc）
     const beforeCoin = oscCount, beforeCoinNoise = noiseCount;
     sfx.play('coin');
-    assert(oscCount - beforeCoin === 3, 'coin 应新增 3 个 oscillator（B5 起音 + E6 落音 + 亮泛音），实为 ' + (oscCount - beforeCoin));
+    assert(oscCount - beforeCoin === 4, 'coin 应新增 4 个 oscillator（B5 起音 + E6 落音 + 高八度亮泛音 + 高泛音尾），实为 ' + (oscCount - beforeCoin));
     assert(noiseCount === beforeCoinNoise, 'coin 不应新增噪声');
-    assert(playedFreqs.indexOf(988) >= 0 && playedFreqs.indexOf(1319) >= 0, 'coin 应含 988Hz→1319Hz 金币双音');
+    assert(playedFreqs.indexOf(988) >= 0 && playedFreqs.indexOf(1319) >= 0 && playedFreqs.indexOf(2638) >= 0, 'coin 应含 988Hz→1319Hz 金币双音与 2638Hz 亮泛音');
     // 爆头拔节啵（老泡儿 2026-12-28 选定 NO.07）：主音 900→300 + 谐波 + 小上滑泡 + 低音垫底 + 轻击点噪声（4 osc + 1 noise）
     const beforeHead = oscCount, beforeHeadNoise = noiseCount;
     sfx.play('headshot');
@@ -554,9 +555,11 @@ ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall)
     assert(src.indexOf("case 'hitEnemy'") >= 0 && src.indexOf("bubbleBlip(520, 0.10, 0.9, 1900, 0.06, 60)") >= 0,
         'hitEnemy 应含 fire/08 啵唧弹射 520→1900 上滑泡泡');
     assert(src.indexOf("blip(160, 0.08, 'sine', 0.25, 70)") >= 0, 'hitEnemy 应含 160→70 低频弹射感');
-    assert(src.indexOf("case 'hitPlayer'") >= 0 && src.indexOf("bubbleBlip(320, 0.20, 0.85, 820, 0.07, 18)") >= 0,
-        'hitPlayer 应含 fire/10 悠悠气泡 320→820 晃动主泡');
-    assert(src.indexOf("bubbleBlip(350, 0.08, 0.4, 880, 0, 0, 0.15)") >= 0, 'hitPlayer 应含 0.15s 后的小尾泡');
+    assert(src.indexOf("case 'hitPlayer'") >= 0 && src.indexOf("bubbleBlip(320, 0.20, 1.0, 820, 0.07, 18)") >= 0,
+        'hitPlayer 应含 fire/10 悠悠气泡 320→820 晃动主泡（满幅提响）');
+    assert(src.indexOf("blip(1280, 0.16, 'sine', 0.14, 3280)") >= 0 && src.indexOf("blip(190, 0.10, 'sine', 0.40, 75)") >= 0,
+        'hitPlayer 应有 1280Hz 提亮谐波与 190Hz 受击低频（明显化）');
+    assert(src.indexOf("bubbleBlip(350, 0.08, 0.55, 880, 0, 0, 0.15)") >= 0, 'hitPlayer 应含 0.15s 后的小尾泡（加响）');
     assert(src.indexOf("case 'hit':") < 0, '旧的 hit 分支应已被 hitEnemy/hitPlayer 取代');
     assert(src.indexOf("_b.call(_a, victim, 'enemy')") >= 0, '玩家子弹打中 NPC 尾巴应传 enemy 方向');
     assert(src.indexOf("_f.call(_e, p, 'player')") >= 0, 'NPC 子弹打中玩家尾巴应传 player 方向');
@@ -667,8 +670,9 @@ ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆�
 ok('老泡儿四项（2026-12-28）：吃果金币音 / 1UP·0.1UP 分音 / 爆头 NO.07 拔节啵 / 撞墙 NO.02 咔嚓折断', () => {
     // ① 吃果：onFruit 非满级播 coin（吃金币双音 B5→E6）；满级仍 bonus
     assert(src.indexOf("case 'coin'") >= 0, 'createSfx 应有 coin 吃金币分支');
-    assert(src.indexOf("blip(988, 0.07, 'square', 0.07)") >= 0 && src.indexOf("blip(1319, 0.24, 'square', 0.07, undefined, 0.07)") >= 0,
-        'coin 应含 988→1319Hz 经典金币双音（延迟 70ms）');
+    assert(src.indexOf("blip(988, 0.06, 'square', 0.2)") >= 0 && src.indexOf("blip(1319, 0.14, 'square', 0.2, undefined, 0.06)") >= 0,
+        'coin 应含 988→1319Hz 经典金币双音（响亮 gain 0.2，延迟 60ms）');
+    assert(src.indexOf("blip(2638, 0.12, 'square', 0.07, undefined, 0.06)") >= 0, 'coin 应含 2638Hz 高八度亮泛音（清脆）');
     assert(src.indexOf("onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'coin');") >= 0,
         'onFruit 非满级应播 coin 吃金币音（满级仍 bonus）');
     // ② 1UP / 0.1UP 分别有不同音（微信版早已加了 lifeUp / headLife，保持不动）
