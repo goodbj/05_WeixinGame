@@ -1885,7 +1885,9 @@ function drawTouchControls(ctx, app) {
     js = replaceFunction(js, 'drawMaze', mazeNew);
 
     // 4h-5. 结算遮罩「深空水晶框」（老泡儿 2026-12-22：过关UI丑，改成水晶框）。
-    //       铁律：按钮热区零改动——主按钮 cy+30..68、广告按钮 cy+76..108，位置尺寸原样。
+    //       老泡儿 2026-12-27：猎手阵亡页三个按钮太挤，重排拉开间距——
+    //       卡片 cy-126..cy+192（高 318），按钮宽 200：主按钮 cy+28 高 40、返回首页 cy+82 高 34、
+    //       看广告续命 cy+128 高 36，间距 14/12；热区常量 OVERLAY_MAIN/HOME/AD 与绘制逐像素对齐。
     const overlayNew = `function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
@@ -1900,74 +1902,74 @@ function drawTouchControls(ctx, app) {
     // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光
     ctx.save();
     ctx.shadowColor = keySoft + '0.45)'; ctx.shadowBlur = 26;
-    const card = ctx.createLinearGradient(cx - 150, cy - 110, cx + 150, cy + 140);
+    const card = ctx.createLinearGradient(cx - 150, cy - 126, cx + 150, cy + 192);
     card.addColorStop(0, 'rgba(16,42,72,0.97)');
     card.addColorStop(0.5, 'rgba(9,25,48,0.97)');
     card.addColorStop(1, 'rgba(6,16,34,0.97)');
     ctx.fillStyle = card;
-    roundedRect(ctx, cx - 150, cy - 110, 300, 250, 18); ctx.fill();
+    roundedRect(ctx, cx - 150, cy - 126, 300, 318, 18); ctx.fill();
     clearShadow(ctx);
     ctx.strokeStyle = keySoft + '0.85)'; ctx.lineWidth = 2;
-    roundedRect(ctx, cx - 149, cy - 109, 298, 248, 17); ctx.stroke();
+    roundedRect(ctx, cx - 149, cy - 125, 298, 316, 17); ctx.stroke();
     ctx.strokeStyle = keySoft + '0.28)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 145, cy - 105, 290, 240, 15); ctx.stroke();
+    roundedRect(ctx, cx - 145, cy - 121, 290, 308, 15); ctx.stroke();
     // 顶部高光条 + 斜向光束
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    roundedRect(ctx, cx - 132, cy - 101, 264, 2, 1); ctx.fill();
+    roundedRect(ctx, cx - 132, cy - 117, 264, 2, 1); ctx.fill();
     ctx.save(); ctx.globalAlpha = 0.07; ctx.fillStyle = UIK.sky;
-    ctx.beginPath(); ctx.moveTo(cx - 150, cy - 110); ctx.lineTo(cx - 50, cy - 110);
-    ctx.lineTo(cx - 110, cy + 140); ctx.lineTo(cx - 150, cy + 140); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 150, cy - 126); ctx.lineTo(cx - 50, cy - 126);
+    ctx.lineTo(cx - 110, cy + 192); ctx.lineTo(cx - 150, cy + 192); ctx.closePath(); ctx.fill();
     ctx.restore();
     ctx.restore();
     // 矢量徽记（奖杯/骷髅）+ 标题
-    const iconY = cy - 74;
+    const iconY = cy - 86;
     if (win) uiTrophy(ctx, cx - 92, iconY - 2, 11, UIK.gold);
     else uiSkull(ctx, cx - 92, iconY - 2, 10, UIK.coral);
     uiGlow(ctx, win ? t('victory') : t('defeat'), cx + 8, iconY, 27, win ? '#9dffe4' : '#ff9fb0', keySoft + '0.55)', 'center', '800');
     // 四角小水晶点缀
-    const corners = [[cx - 138, cy - 98], [cx + 138, cy - 98], [cx - 138, cy + 128], [cx + 138, cy + 128]];
+    const corners = [[cx - 138, cy - 114], [cx + 138, cy - 114], [cx - 138, cy + 180], [cx + 138, cy + 180]];
     ctx.fillStyle = keySoft + '0.7)';
     for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
     // 描述
     const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc', game.killsToWin || TUNING.killsToWin) : game.cause;
-    text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
+    text(ctx, desc, cx, cy - 54, 12, '#c5deea', 'center');
     // 得分 / 击败：玻璃小卡
-    uiGlass(ctx, cx - 120, cy - 28, 240, 28, 12, 0.55);
+    uiGlass(ctx, cx - 120, cy - 40, 240, 28, 12, 0.55);
     const shownScore = (app.runScore || 0) + game.score;
-    text(ctx, t('score') + ' ' + shownScore + '  ·  ' + t('kills') + ' ' + game.kills, cx, cy - 14, 15, '#ffe27a', 'center', '700');
+    text(ctx, t('score') + ' ' + shownScore + '  ·  ' + t('kills') + ' ' + game.kills, cx, cy - 26, 15, '#ffe27a', 'center', '700');
     // 新纪录 / 最佳
     if (shownScore > 0 && shownScore >= app.hud.best) {
-        uiGlow(ctx, t('newRecord'), cx, cy + 12, 12, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '700');
+        uiGlow(ctx, t('newRecord'), cx, cy, 12, '#9dffe4', 'rgba(49,226,200,0.5)', 'center', '700');
     } else {
-        text(ctx, t('best') + ' ' + app.hud.best, cx, cy + 12, 11, '#9fc3d1', 'center');
+        text(ctx, t('best') + ' ' + app.hud.best, cx, cy, 11, '#9fc3d1', 'center');
     }
-    // 主按钮（热区 cy+30..68 原样）：玻璃渐变 + 霓虹描边 + 光晕
+    // 主按钮（y cy+28 高 40，热区 OVERLAY_MAIN 对齐）：玻璃渐变 + 霓虹描边 + 光晕
     const mainLabel = win ? (app.level >= 5 ? t('playAgain') : t('nextLevel')) : t('playAgain');
     ctx.save();
     ctx.shadowColor = keySoft + '0.55)'; ctx.shadowBlur = 16;
-    const bg = ctx.createLinearGradient(cx - 84, cy + 20, cx - 84, cy + 58);
+    const bg = ctx.createLinearGradient(cx - 100, cy + 28, cx - 100, cy + 68);
     bg.addColorStop(0, win ? '#7ff0d8' : '#ff9aac');
     bg.addColorStop(1, win ? '#31c9ac' : '#e04560');
     ctx.fillStyle = bg;
-    roundedRect(ctx, cx - 84, cy + 20, 168, 38, 10); ctx.fill();
+    roundedRect(ctx, cx - 100, cy + 28, 200, 40, 11); ctx.fill();
     clearShadow(ctx);
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 83, cy + 21, 166, 36, 9); ctx.stroke();
+    roundedRect(ctx, cx - 99, cy + 29, 198, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, mainLabel, cx, cy + 39, 15, '#07131d', 'center', '700');
-    // 返回首页：结算卡主按钮正下方独立入口（胜/负都有），不靠点屏幕任意处猜意图
-    uiGlass(ctx, cx - 84, cy + 64, 168, 30, 10, 0.72);
+    text(ctx, mainLabel, cx, cy + 48, 15, '#07131d', 'center', '700');
+    // 返回首页：主按钮正下方独立入口（y cy+82 高 34，热区 OVERLAY_HOME 对齐），胜/负都有，不靠点屏幕任意处猜意图
+    uiGlass(ctx, cx - 100, cy + 82, 200, 34, 10, 0.72);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 83.5, cy + 64.5, 167, 29, 10); ctx.stroke(); ctx.restore();
-    text(ctx, t('backHome'), cx, cy + 79, 12, '#c5eaff', 'center', '700');
-    // 失败时：看广告续命（预留接口，热区 cy+98..130）
+    roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
+    text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
+    // 失败时：看广告续命（预留接口，y cy+128 高 36，热区 OVERLAY_AD 对齐）
     if (!win) {
-        uiGlass(ctx, cx - 84, cy + 98, 168, 32, 10, 0.7);
-        ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 83.5, cy + 98.5, 167, 31, 10); ctx.stroke();
-        text(ctx, t('reviveAd'), cx, cy + 114, 12, '#d2c4ff', 'center', '700');
+        uiGlass(ctx, cx - 100, cy + 128, 200, 36, 10, 0.7);
+        ctx.save(); ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 35, 10); ctx.stroke(); ctx.restore();
+        text(ctx, t('reviveAd'), cx, cy + 146, 12, '#d2c4ff', 'center', '700');
     }
-        text(ctx, t('tapRestart'), cx, cy + 142, 10, '#8fb8d8', 'center');
+    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
 }`;
     js = replaceFunction(js, 'drawOverlay', overlayNew);
 
@@ -4265,9 +4267,9 @@ function drawSettingsPanel(ctx, app) {
         '    const SET_MAP_SMALL = { x: 152, y: 392, w: 40, h: 28 };\r\n' +
         '    const SET_MAP_MEDIUM = { x: 196, y: 392, w: 40, h: 28 };\r\n' +
         '    const SET_MAP_LARGE = { x: 240, y: 392, w: 40, h: 28 };\r\n' +
-        '    const OVERLAY_MAIN = { x: 156, y: 307, w: 168, h: 38 };\r\n' +
-        '    const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };\r\n' +
-        '    const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };\r\n' +
+        '    const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };\r\n' +
+        '    const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };\r\n' +
+        '    const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };\r\n' +
         '    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };\r\n' +
         '    const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };\r\n' +
         '    const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };\r\n' +
@@ -5113,6 +5115,7 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
         'globalThis.__mazeTest.getLeftHand = () => LEFT_HAND;\r\n' +
         'globalThis.__mazeTest.drawHud = drawHud;\r\n' +
         'globalThis.__mazeTest.drawSettingsPanel = drawSettingsPanel;\r\n' +
+        'globalThis.__mazeTest.drawOverlay = drawOverlay;\r\n' +
         'globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\r\n' +
         'globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;\r\n' +
         'globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;\r\n' +

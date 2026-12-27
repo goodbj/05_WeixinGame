@@ -1857,7 +1857,7 @@ ok('局部点击引导：BFS 限距（格数由 tuning.env 的 navMaxSteps 配�
 
 ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开', () => {
     const T = sandbox.__mazeTest;
-    assert(typeof T.OVERLAY_MAIN === 'object' && T.OVERLAY_MAIN.w === 168, '结算页主按钮热区应存在');
+    assert(typeof T.OVERLAY_MAIN === 'object' && T.OVERLAY_MAIN.w === 200, '结算页主按钮热区应存在且宽 200');
     assert(src.includes('if (nearRect(OVERLAY_MAIN, x, y)) {'), '结算页应只认主按钮推进');
     assert(!/return true;\s*if \(app\.game\.phase === 'victory'\) app\.nextLevel\(\); else restart\(\);/.test(src),
         '结算页不应再有「点任意处直接下一关/重开」兜底');
@@ -1869,6 +1869,60 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '首页仍须点「开始游戏」按钮进入（联机模式点开始才建连）');
     assert(src.includes("if (!wasRunActive && app.netMode !== 'net' && typeof MAP_SIZE !== 'undefined' && MAP_SIZE !== 'small') startLevelAsync(app.level);"),
         '中/大地图点「开始游戏」应走异步生成（先画地图生成中）');
+});
+
+ok('猎手阵亡结算页三按钮重排：宽 200、间距拉开、热区与绘制对齐且在卡片内', () => {
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    app.restartGame();
+    app.setScreen('playing');
+    app.game.phase = 'dead';
+    app.game.cause = '被敌龙咬断了';
+    const rects = [];
+    let pathPts = [];
+    const rctx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'beginPath') return () => { pathPts = []; };
+            if (k === 'moveTo' || k === 'lineTo' || k === 'quadraticCurveTo') return (...a) => {
+                for (let i = 0; i + 1 < a.length; i += 2) pathPts.push([a[i], a[i + 1]]);
+            };
+            if (k === 'fill') return () => {
+                if (!pathPts.length) return;
+                const xs = pathPts.map(p => p[0]), ys = pathPts.map(p => p[1]);
+                const x = Math.min(...xs), y = Math.min(...ys);
+                rects.push({ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y });
+            };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    T.drawOverlay(rctx, app);
+    const btns = rects.filter(r => Math.abs(r.w - 200) < 0.01);
+    assert(btns.length === 3, '阵亡页应绘制 3 个宽 200 的按钮，实绘 ' + JSON.stringify(btns));
+    btns.sort((a, b) => a.y - b.y);
+    const [m, h, a] = btns;
+    assert(m.h === 40 && h.h === 34 && a.h === 36,
+        '三按钮高度应为主 40 / 首页 34 / 续命 36，实为 ' + [m.h, h.h, a.h].join('/'));
+    assert(h.y - (m.y + m.h) >= 12 && a.y - (h.y + h.h) >= 10,
+        '按钮垂直间距应拉开（≥12/≥10），实为 ' + (h.y - (m.y + m.h)) + '/' + (a.y - (h.y + h.h)));
+    const align = (name, b, r) => {
+        assert(Math.abs(b.x - (r.x + r.w / 2)) < 0.01 && Math.abs(b.y - (r.y + r.h / 2)) < 0.01 &&
+               b.w === r.w && b.h === r.h,
+            name + ' 热区应与绘制对齐，热区 ' + JSON.stringify(b) + ' 绘制 ' + JSON.stringify(r));
+    };
+    align('OVERLAY_MAIN', T.OVERLAY_MAIN, m);
+    align('OVERLAY_HOME', T.OVERLAY_HOME, h);
+    align('OVERLAY_AD', T.OVERLAY_AD, a);
+    const hit = (b) => ({ top: b.y - b.h / 2 - 4, bot: b.y + b.h / 2 + 4 });
+    assert(hit(m).bot <= hit(h).top && hit(h).bot <= hit(a).top, '三按钮命中区（含 4px 宽容）不应重叠');
+    const card = rects.find(r => Math.abs(r.w - 300) < 0.01 && Math.abs(r.h - 318) < 0.01);
+    assert(card, '应绘制 300×318 的结算主卡');
+    assert(card.y >= T.HUD_TOP && card.y + card.h <= T.HUD_TOP + 17 * T.CELL,
+        '结算卡应在迷宫区域内，实为 y ' + card.y + '..' + (card.y + card.h));
+    assert(a.y + a.h <= card.y + card.h && m.y >= card.y + 100, '三按钮应落在卡片内且与顶部信息留足间隔');
+    app.restartGame();
 });
 
 ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐只一致（多种子动态）', () => {
