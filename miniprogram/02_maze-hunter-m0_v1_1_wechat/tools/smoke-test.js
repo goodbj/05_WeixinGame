@@ -3349,6 +3349,53 @@ ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复�
     assert(env2.app.game.phase === 'playing' && env2.W.revive.result === 'direct', '无 wx.shareAppMessage 应直接复活（direct），实为 ' + env2.app.game.phase + ' ' + env2.W.revive.result);
 });
 
+// ===== 老泡儿 2026-12-28：PC 端原生键盘（wx.onKeyDown/onKeyUp，基础库 3.6.0+ 仅 PC 回调）=====
+ok('PC 键盘：wx.onKeyDown/onKeyUp 接入（WASD/方向键、空格/J 开火、P/Esc 暂停、N 换图）+ 按住去重 + 窗口失焦补 keyup + 老基础库降级', () => {
+    assert(src.indexOf("typeof wx.onKeyDown === 'function'") >= 0 && src.indexOf("typeof wx.onKeyUp === 'function'") >= 0,
+        'wx.onKeyDown/onKeyUp 应有 typeof 守卫（老基础库/手机端降级纯触屏）');
+    assert(src.indexOf('微信小游戏无键盘事件') < 0, '旧的「微信小游戏无键盘事件」noop 应已移除');
+    const keys = { down: [], up: [], win: [] };
+    const env = makeWxEnv({
+        onKeyDown: (h) => keys.down.push(h),
+        onKeyUp: (h) => keys.up.push(h),
+        onWindowStateChange: (h) => keys.win.push(h),
+    });
+    assert(keys.down.length === 1 && keys.up.length === 1 && keys.win.length === 1,
+        '应注册 onKeyDown/onKeyUp/onWindowStateChange，实为 ' + keys.down.length + '/' + keys.up.length + '/' + keys.win.length);
+    const down = (key) => keys.down.forEach((h) => h({ key }));
+    const up = (key) => keys.up.forEach((h) => h({ key }));
+    const app = env.app;
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    assert(app.screen === 'playing', '应先进入 playing');
+    // 方向：WASD + 方向键，大写 key（Shift 按住）也认（和浏览器 e.key.toLowerCase 对齐）
+    down('a'); assert(app.game.getLocalPlayer().desiredDir.x === -1 && app.game.getLocalPlayer().desiredDir.y === 0, 'A 应转向左'); up('a');
+    down('W'); assert(app.game.getLocalPlayer().desiredDir.y === -1 && app.game.getLocalPlayer().desiredDir.x === 0, 'W 应转向上'); up('W');
+    down('d'); assert(app.game.getLocalPlayer().desiredDir.x === 1, 'D 应转向右'); up('d');
+    down('ArrowDown'); assert(app.game.getLocalPlayer().desiredDir.y === 1, '↓ 应转向下'); up('ArrowDown');
+    // 空格/J 开火：control.fire 置位，keyup 复位
+    down(' '); assert(app.control.fire === true && app.game.bullets.some((b) => b.owner === 'player'), '空格应开火');
+    // 窗口失焦/最小化收不到 keyup：onWindowStateChange 主动补发抬起，control.fire 复位、按住集合清空
+    keys.win.forEach((h) => h({ state: 'minimize' }));
+    assert(app.control.fire === false, '窗口状态变化应补发 keyup 复位开火，实为 ' + app.control.fire);
+    up(' '); // 迟到的真 keyup 不应报错
+    // J 也能开火（冷却归零后再按）
+    app.game.shootCooldown = 0;
+    down('j'); assert(app.control.fire === true, 'J 应开火'); up('j');
+    assert(app.control.fire === false, '松开 J 应停火');
+    // P 暂停：按住自动重复只算一次；抬起再按才恢复
+    down('p'); assert(app.screen === 'paused', 'P 应暂停，实为 ' + app.screen);
+    down('p'); assert(app.screen === 'paused', '按住 P 的自动重复不应来回翻暂停');
+    up('p'); down('p'); assert(app.screen === 'playing', '抬起再按 P 应恢复，实为 ' + app.screen);
+    up('p');
+    // Esc 同样管暂停
+    down('Escape'); assert(app.screen === 'paused', 'Esc 应暂停，实为 ' + app.screen); up('Escape');
+    down('Escape'); assert(app.screen === 'playing', 'Esc 再按应恢复，实为 ' + app.screen); up('Escape');
+    // N 换图（同关随机新图）：startLevelAsync 同步置 generating
+    down('n'); assert(app.generating === true, 'N 应触发换图（generating）'); up('n');
+    // 空/异常事件不崩
+    keys.down.forEach((h) => { h({}); h(null); });
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
 

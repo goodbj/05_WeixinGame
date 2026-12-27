@@ -378,9 +378,10 @@ if (!js.includes(recordsAnchor)) die('本机战绩数据层锚点未找到（2b�
 js = js.replace(recordsAnchor, recordsLayer.trim() + '\n' + recordsAnchor);
 
 // ============================================================
-// 3. 键盘不可用 + 指针/触摸双发铁律：微信小游戏无键盘事件，onKeyDown 保持 noop；帮助页文案只写摇杆
+// 3. 指针/触摸双发铁律：微信端 pointer 回调禁用；键盘已接 wx.onKeyDown/onKeyUp（PC 端，2026-12-28）不再抹成 noop
 // ============================================================
-js = js.replace("onKeyDown() { },", "onKeyDown() { /* 微信小游戏无键盘事件，帮助页文案只写摇杆 */ },");
+// 注：V1.1 真源 createWechatSurface 里的 onKeyDown/onKeyUp 已走 wx.onKeyDown/onKeyUp（PC 基础库 3.6.0+），
+// 这里不再替换成 noop，避免把 PC 键盘支持抹掉。
 // pauseHint（暂停页「点按屏幕或 ▶ 继续」提示条）已随提示条一并删除，连 i18n 死词条一起清
 js = js.replace("paused: '已暂停', pauseHint: '按 P / Esc 或点按屏幕继续',", "paused: '已暂停',");
 js = js.replace("paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',", "paused: 'Paused',");

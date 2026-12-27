@@ -5142,6 +5142,8 @@ function createWechatSurface(wx) {
     const endHandlers = [];
     const pointerDownHandlers = [];
     const tapHandlers = [];
+    const keyDownHandlers = [];
+    const keyUpHandlers = [];
     const visibilityHandlers = [];
     wx.onTouchStart((e) => {
         for (const t of e.touches) {
@@ -5165,9 +5167,42 @@ function createWechatSurface(wx) {
     };
     wx.onTouchEnd(end);
     wx.onTouchCancel(end);
-    wx.onShow(() => { for (const h of visibilityHandlers)
+    // PC 键鼠（老泡儿 2026-12-28）：wx.onKeyDown/onKeyUp 基础库 3.6.0+ 仅 PC 端触发，手机端不回调；
+    // 老基础库没这俩 API，typeof 守卫降级成纯触屏。key 同 Web KeyEvent.key → 统一小写，和浏览器 surface 对齐。
+    const heldKeys = new Set();
+    const keyName = (e) => (e && typeof e.key === 'string') ? e.key.toLowerCase() : '';
+    const releaseHeldKeys = () => {
+        // PC 窗口最小化/切后台收不到 keyup（PC 最小化不触发 onHide），主动补发抬起，防按键卡住
+        if (!heldKeys.size) return;
+        const keys = Array.from(heldKeys);
+        heldKeys.clear();
+        for (const k of keys)
+            for (const h of keyUpHandlers)
+                h(k);
+    };
+    if (typeof wx.onKeyDown === 'function') {
+        wx.onKeyDown((e) => {
+            const k = keyName(e);
+            if (!k || heldKeys.has(k)) return; // 按住自动重复只算一次（防 P/Esc 连翻暂停）
+            heldKeys.add(k);
+            for (const h of keyDownHandlers)
+                h(k);
+        });
+    }
+    if (typeof wx.onKeyUp === 'function') {
+        wx.onKeyUp((e) => {
+            const k = keyName(e);
+            if (!heldKeys.delete(k)) return;
+            for (const h of keyUpHandlers)
+                h(k);
+        });
+    }
+    if (typeof wx.onWindowStateChange === 'function') {
+        wx.onWindowStateChange(() => { releaseHeldKeys(); });
+    }
+    wx.onShow(() => { releaseHeldKeys(); for (const h of visibilityHandlers)
         h(false); });
-    wx.onHide(() => { for (const h of visibilityHandlers)
+    wx.onHide(() => { releaseHeldKeys(); for (const h of visibilityHandlers)
         h(true); });
     return {
         canvas,
@@ -5177,8 +5212,8 @@ function createWechatSurface(wx) {
         onTouchMove(h) { moveHandlers.push(h); },
         onTouchEnd(h) { endHandlers.push(h); },
         onTouchTap(h) { tapHandlers.push(h); },
-        onKeyDown() { },
-        onKeyUp() { },
+        onKeyDown(h) { keyDownHandlers.push(h); },
+        onKeyUp(h) { keyUpHandlers.push(h); },
         onPointerDown(h) { pointerDownHandlers.push(h); },
         onVisibilityChange(h) { visibilityHandlers.push(h); },
         requestFrame(cb) { globalThis.requestAnimationFrame(cb); },
