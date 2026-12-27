@@ -150,9 +150,10 @@ ok('规则：星果按玩家节数动态调频——满节慢出、节数越少�
     assert(/fruitIntervalMin: 30,/.test(src) && /fruitIntervalMax: 90,/.test(src), '星果基础 30~90s 保持原值');
 });
 
-ok('真机修复：子弹寿命按地图对角线算，不再半截凭空消失；NPC 出生朝向三处一致', () => {
-    assert(/dir, owner: 'player', life: Math\.hypot\(this\.maze\.cols, this\.maze\.rows\) \/ TUNING\.playerBulletSpeed \+ 0\.5,/.test(src), '玩家子弹寿命应覆盖全图对角线');
-    assert(!/dir, owner: 'enemy', life: 1\.6,/.test(src), '敌方子弹寿命不应再写死 1.6s（本轮仅头部造型改，子弹规则保持对角线寿命）');
+ok('真机修复：子弹寿命按固定格数（bulletLifeTiles=20 格），不再半截凭空消失；NPC 出生朝向三处一致', () => {
+    assert(/dir, owner: 'player', life: TUNING\.bulletLifeTiles \/ TUNING\.playerBulletSpeed,/.test(src), '玩家子弹寿命应按 bulletLifeTiles 固定格数');
+    assert(/dir, owner: 'enemy', life: TUNING\.bulletLifeTiles \/ TUNING\.bulletSpeed,/.test(src), '敌方子弹寿命应按 bulletLifeTiles 固定格数');
+    assert(src.indexOf('bulletLifeTiles: 20') >= 0, '应有 bulletLifeTiles 默认值 20');
     assert(/enemy\.spawnDir = \{ x: enemy\.desiredDir\.x, y: enemy\.desiredDir\.y \};[\s\S]{0,160}enemy\.dir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 dir 应与 spawnDir 锁死');
     assert(/enemy\.desiredDir = \{ x: enemy\.spawnDir\.x, y: enemy\.spawnDir\.y \};/.test(src), 'NPC 出生 desiredDir 应与 spawnDir 锁死');
 });
@@ -1949,6 +1950,12 @@ ok('设置页「地图大小」三档：单机显示、点击切换并持久化�
     T.mapSizeCycle('small');
     app.restartGame();
     assert(app.generating === false && app.screen === 'home', '还原小图/首页状态');
+
+    // 游戏中点设置：应不打开设置页（设置页只在首页可用）
+    app.setScreen('playing');
+    tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    assert(app.settingsOpen === false, '游戏中点设置按钮不应打开设置页');
+    app.setScreen('home');
 });
 
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
@@ -2023,6 +2030,47 @@ ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路�
     assert(g.enemiesRemaining === remain0 - 1, '剩余敌龙计数应减 1，实为 ' + g.enemiesRemaining);
 });
 
+ok('狂暴不打断自毁导航：最后一条敌龙狂暴/预警中倒计时不重置、已锁死端不清目标（老泡儿 2026-12-27 实测）', () => {
+    const T = sandbox.__mazeTest;
+    T.applyLevel(1, 1);
+    const g = T.createGame(T.generateMaze(998877), 998877);
+    g.enemies.forEach((e, i) => { if (i > 0) e.alive = false; });
+    g.enemiesRemaining = 1;
+    const e = g.enemies[0];
+    e.warning = 0; e.rageTimer = 0; e.rageWarnTimer = 0;
+
+    // 倒计时已起（推进一帧触发掷点）
+    g.lastNpcTimer = 0; g.lastNpcTimeout = 0;
+    g.updateLastNpcSelfDestruct(0.01);
+    assert(g.lastNpcTimer > 0, '最后一条应已起倒计时，实为 ' + g.lastNpcTimer);
+    const timer0 = g.lastNpcTimer;
+
+    // ① 狂暴预警中（3 秒红圈）：倒计时继续递减，不被清零重掷
+    e.rageWarnTimer = T.TUNING.rageWarnSeconds;
+    g.updateLastNpcSelfDestruct(0.05);
+    assert(g.lastNpcTimer > 0 && g.lastNpcTimer < timer0,
+        '预警中倒计时应继续递减，不应清零重掷，实为 ' + g.lastNpcTimer + '（起 ' + timer0 + '）');
+
+    // ② 狂暴中（10~20 秒）：同上，倒计时照走
+    e.rageTimer = 15;
+    const before = g.lastNpcTimer;
+    g.updateLastNpcSelfDestruct(0.05);
+    assert(g.lastNpcTimer > 0 && g.lastNpcTimer < before,
+        '狂暴中倒计时应继续递减，不应清零重掷，实为 ' + g.lastNpcTimer + '（起 ' + before + '）');
+
+    // ③ 倒计时归零锁死端后，再来一轮狂暴：目标不能清
+    g.lastNpcTimer = 0.001;
+    g.updateLastNpcSelfDestruct(1);
+    assert(e.selfDestructTarget, '超时后应锁定最近死端');
+    const tgt = e.selfDestructTarget;
+    e.rageWarnTimer = T.TUNING.rageWarnSeconds;
+    e.rageTimer = 20;
+    g.updateLastNpcSelfDestruct(0.05);
+    assert(e.selfDestructTarget && e.selfDestructTarget.x === tgt.x && e.selfDestructTarget.y === tgt.y,
+        '狂暴再次触发不应清掉已锁定的死端目标');
+    assert(g.lastNpcTimer === 0, '已锁死端后倒计时保持 0（不能重起）');
+});
+
 ok('多语言：zh/en 词条一一对齐无空值，胜利/帮助/提示文案动态化（{0} 击杀数、左右手、navMaxSteps）', () => {
     const T = sandbox.__mazeTest;
     const zh = T.I18N.zh, en = T.I18N.en;
@@ -2052,6 +2100,70 @@ ok('多语言：zh/en 词条一一对齐无空值，胜利/帮助/提示文案�
     assert(T.t('victoryDesc', 20) === 'All {0} foes cleared. The nest is quiet.'.replace('{0}', '20'), '英文结算说明应带入本关击杀数');
     assert(T.t('helpTap2', T.NAV_MAX_STEPS) === 'Within ' + T.NAV_MAX_STEPS + ' tiles; thin line shows route', '英文帮助页应带入 navMaxSteps');
     T.setLang('zh');
+});
+
+ok('残局敌龙边框指引：中/大图还剩≤3条且不在视口内时，视口边框画脉动圆点指示敌龙', () => {
+    const T = sandbox.__mazeTest;
+    assert(typeof T.drawFoeEdgeMarkers === 'function', '应暴露 drawFoeEdgeMarkers');
+    assert(T.FOE_EDGE_MAX_REMAIN === 3, 'FOE_EDGE_MAX_REMAIN 应为 3');
+    assert(src.includes('    drawFoeEdgeMarkers(ctx, app);\r\n    drawHud(ctx, app);'),
+        'render 应在 drawHud 之前画边框指引');
+
+    const rec = { calls: [], sets: [] };
+    const rctx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            rec.calls.push(k);
+            return (...args) => { rec.calls.push(k + ':' + JSON.stringify(args.slice(0, 2))); };
+        },
+        set(t, k, v) { rec.sets.push(k + '=' + String(v)); return true; },
+    });
+
+    // 切中图并建一局
+    T.mapSizeCycle('medium');
+    const tpl = T.generateMaze(4242, { cols: 26, rows: 34 });
+    const g = T.createGame(tpl, 4242);
+    const app = { game: g, started: true, paused: false, screen: 'playing', generating: false };
+
+    // 敌龙在视口外（26×34 世界，头放 (30, 30)）→ 屏幕坐标超出 312×408 视口
+    g.enemies.forEach((e) => { e.alive = false; });
+    g.enemies[0].alive = true;
+    g.enemies[0].warning = 0;
+    g.enemies[0].cells = [{ x: 30, y: 30 }];
+    g.enemiesRemaining = 3;
+    g.phase = 'playing';
+
+    rec.calls.length = 0;
+    T.drawFoeEdgeMarkers(rctx, app);
+    assert(rec.calls.some((c) => c === 'translate') && rec.calls.some((c) => c === 'fill'),
+        '屏外敌龙应画边框圆点：translate/fill 都应出现，实为 ' + JSON.stringify(rec.calls.slice(0, 8)));
+    // 圆点落点应在视口内缩 pad 处（px∈[16,296], py∈[80,456]）
+    const trans = rec.calls.filter((c) => c.startsWith('translate:'));
+    assert(trans.length >= 1, '应至少有一次 translate（圆点落点），实为 ' + JSON.stringify(trans));
+    const m = /translate:\[([\d.]+),([\d.]+)\]/.exec(trans[0]);
+    assert(m, 'translate 应带两个数字坐标，实为 ' + trans[0]);
+    const px = +m[1], py = +m[2];
+    assert(px >= 16 && px <= 312 - 16 && py >= 64 + 16 && py <= 64 + 408 - 16,
+        '箭头落点应落在视口内缩 FOE_EDGE_PAD 处，实为 (' + px + ',' + py + ')');
+
+    // 敌龙剩余 >3 条 → 不画箭头
+    g.enemiesRemaining = 4;
+    rec.calls.length = 0;
+    T.drawFoeEdgeMarkers(rctx, app);
+    assert(!rec.calls.some((c) => c === 'fill'), 'enemiesRemaining>3 时不应画边框箭头，实调用了 ' + JSON.stringify(rec.calls));
+    g.enemiesRemaining = 3;
+
+    // 小图 → 不画
+    T.mapSizeCycle('small');
+    g.enemies[0].cells = [{ x: 30, y: 30 }]; // 小图 13×17，必定屏外，但因 small 直接 return
+    g.enemiesRemaining = 3;
+    rec.calls.length = 0;
+    T.drawFoeEdgeMarkers(rctx, app);
+    assert(!rec.calls.some((c) => c === 'fill'), '小图不应画边框箭头，实调用了 ' + JSON.stringify(rec.calls));
+
+    // 还原
+    T.mapSizeCycle('small');
 });
 
 ok('Issue #2 分享：转发 5:4 图 + 朋友圈 1:1 图 + 渠道参数，图在包内且未被 packOptions 排除', () => {
@@ -2105,3 +2217,4 @@ ok('Issue #2 分享：转发 5:4 图 + 朋友圈 1:1 图 + 渠道参数，图在
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
+

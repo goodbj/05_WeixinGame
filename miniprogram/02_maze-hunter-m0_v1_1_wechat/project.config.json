@@ -25,6 +25,14 @@
       {
         "value": "dev-net.js",
         "type": "file"
+      },
+      {
+        "value": "启动服务器.bat",
+        "type": "file"
+      },
+      {
+        "value": "图标_海报_宣传物料",
+        "type": "folder"
       }
     ],
     "include": []

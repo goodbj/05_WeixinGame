@@ -2720,13 +2720,13 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         js = js.split(from).join(to);
     }
 
-    // 4c3. 子弹寿命按「地图对角线 / 当前弹速」给足，不再写死 1.6s：
-    //      老泡儿真机发现子弹从上往下飞半截凭空消失（没碰墙）——1-1 弹速 5.4 格/秒 ×1.6s 只飞 8.64 格，
-    //      迷宫高 17 格，根本到不了底。改为足飞越全图对角线的寿命，墙/命中照常拦截。
-    js = js.split('dir, owner: \'player\', life: 1.6,').join('dir, owner: \'player\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,');
-    js = js.split('dir, owner: \'enemy\', life: 1.6,').join('dir, owner: \'enemy\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,');
-    if (!js.includes('Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed')) die('玩家子弹寿命锚点未找到');
-    if (!js.includes('Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed')) die('敌方子弹寿命锚点未找到');
+    // 4c3. 子弹寿命按固定格数（TUNING.bulletLifeTiles=20 格），不再按地图对角线：
+    //      老泡儿实测：大地图通道太长，发射两颗子弹如果不撞墙要等好久才能再发射。
+    //      改为固定 20 格寿命（按弹速 9 格/秒 ≈ 2.22 秒），子弹飞完消失，不阻塞开火。
+    js = js.split('dir, owner: \'player\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,').join('dir, owner: \'player\', life: TUNING.bulletLifeTiles / TUNING.playerBulletSpeed,');
+    js = js.split('dir, owner: \'enemy\', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,').join('dir, owner: \'enemy\', life: TUNING.bulletLifeTiles / TUNING.bulletSpeed,');
+    if (!js.includes('TUNING.bulletLifeTiles / TUNING.playerBulletSpeed')) die('玩家子弹寿命锚点未找到');
+    if (!js.includes('TUNING.bulletLifeTiles / TUNING.bulletSpeed')) die('敌方子弹寿命锚点未找到');
 
     // 4c4. NPC 出生朝向统一：预警头 spawnDir、落地首步、身体渲染 dir 三处彻底一致。
     //      原来 makeCreature 给 dir/desiredDir 随机方向、spawnDir 只拷一份，落地后身子朝向有时跟预警头岔劈。
@@ -3106,7 +3106,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
      *  超时后寻路到最近死端并沿路前进；到达后站桩等爆头，若死端 10 秒自爆则正常计入击杀。
      *  不设任何绕开计数器的判负旁路。 */
     updateLastNpcSelfDestruct(dt) {
-        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0);
+        // 老泡儿 2026-12-27 实测修复：狂暴/预警不能打断自毁导航——最后一条龙就算狂暴暴走，
+        // 也照样得引去死端（狂暴只是提速，路径导航仍成立）。旧写法把狂暴中的龙排除出 alive，
+        // 狂暴一触发 alive=0 → 倒计时清零 → 狂暴结束重掷 60~120 秒，往复循环永远走不完。
+        const alive = this.enemies.filter((e) => e.alive && e.warning === 0);
         if (alive.length !== 1) {
             this.lastNpcTimer = 0;
             this.lastNpcTimeout = 0;
@@ -4076,7 +4079,8 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
-function drawSettingsMapRow(ctx, x, y) {
+function drawSettingsMapRow(ctx, x, y, app) {
+    const inGame = app && app.screen === 'playing';
     uiGlass(ctx, x, y, 236, 44, 12, 0.62);
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.45)'; ctx.lineWidth = 1;
     roundedRect(ctx, x + 0.5, y + 0.5, 235, 43, 12); ctx.stroke(); ctx.restore();
@@ -4085,10 +4089,11 @@ function drawSettingsMapRow(ctx, x, y) {
     const centers = [SET_MAP_SMALL, SET_MAP_MEDIUM, SET_MAP_LARGE];
     for (let i = 0; i < 3; i++) {
         const b = centers[i], active = MAP_SIZE === MAP_PRESET_ORDER[i];
-        uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 10, active ? 0.95 : 0.5);
-        ctx.save(); ctx.strokeStyle = active ? 'rgba(49,226,200,0.95)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = active ? 1.5 : 1;
+        const disabled = inGame;
+        uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 10, disabled ? 0.3 : (active ? 0.95 : 0.5));
+        ctx.save(); ctx.strokeStyle = disabled ? 'rgba(80,100,120,0.3)' : (active ? 'rgba(49,226,200,0.95)' : 'rgba(120,160,190,0.35)'); ctx.lineWidth = active ? 1.5 : 1;
         roundedRect(ctx, b.x - b.w / 2 + 0.5, b.y - b.h / 2 + 0.5, b.w - 1, b.h - 1, 10); ctx.stroke(); ctx.restore();
-        text(ctx, names[i], b.x, b.y, 13, active ? '#9dffe4' : '#9fc3d1', 'center', active ? '800' : '600');
+        text(ctx, names[i], b.x, b.y, 13, disabled ? '#5a6a7a' : (active ? '#9dffe4' : '#9fc3d1'), 'center', active ? '800' : '600');
     }
 }
 function drawSettingsPanel(ctx, app) {
@@ -4101,7 +4106,7 @@ function drawSettingsPanel(ctx, app) {
     drawSettingsRow(ctx, x, y0 + 138, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
     // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
     if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-        drawSettingsMapRow(ctx, x, y0 + 184);
+        drawSettingsMapRow(ctx, x, y0 + 184, app);
     }
     const rc = PANEL_CLOSE;
     uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
@@ -4216,11 +4221,21 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-                const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
-                for (const [b, size] of mapBtns) {
-                    if (nearRect(b, x, y, 2)) {
-                        mapSizeCycle(size);
-                        return true;
+                // 游戏中禁用地图大小切换（只在开新局时生效）：玩家看不到操作反馈，实际不切换
+                if (app.screen === 'playing') {
+                    const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
+                    for (const [b, size] of mapBtns) {
+                        if (nearRect(b, x, y, 2)) {
+                            return true; // 吃掉点击，不做任何事
+                        }
+                    }
+                } else {
+                    const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
+                    for (const [b, size] of mapBtns) {
+                        if (nearRect(b, x, y, 2)) {
+                            mapSizeCycle(size);
+                            return true;
+                        }
                     }
                 }
             }
@@ -4246,7 +4261,7 @@ function drawSettingsPanel(ctx, app) {
             }
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
-            if (nearHome(HOME_SETTINGS, x, y)) { openHomePanel('settings'); return true; }
+            if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
             return true;
         }
         // ③ 局内顶栏：暂停·继续（返回首页只在暂停卡/结算页，局内误触风险大）
@@ -4501,6 +4516,67 @@ function drawNavGuide(ctx, app) {
     // ⑥ 探针统一挂在下一条 4c2 导出链末尾
 }
 
+// 4c10. 残局敌龙边框指引（老泡儿：非小图、还剩 ≤3 条且不在可视范围内时，视口边框画脉动圆点指示敌龙）
+{
+    const foeEdgeAnchor = 'function drawTouchControls(ctx, app) {';
+    if (!js.includes(foeEdgeAnchor)) die('敌龙指引：drawTouchControls 锚点未找到');
+    const foeEdgeFns = `
+// ===== 残局敌龙边框指引：中/大图下还剩 ≤3 条敌龙且不在可视范围内时，视口边框画圆点指示敌龙 =====
+const FOE_EDGE_MAX_REMAIN = 3;   // 还剩多少条以内触发边框指引（tuning.env 可再扩展成配置项）
+const FOE_EDGE_PAD = 16;         // 圆点在视口边框内缩多少像素，别贴着边框尴尬
+const FOE_EDGE_DOT = 6;         // 圆点半径（像素）
+/** 在视口边框内缩处画脉动圆点指示敌龙方向。仅对中/大图残局生效。 */
+function drawFoeEdgeMarkers(ctx, app) {
+    if (typeof MAP_SIZE === 'undefined' || MAP_SIZE === 'small') return;  // 小图不画
+    const g = app && app.game;
+    if (!g || !app.started || app.paused || app.screen !== 'playing' || app.generating || g.phase !== 'playing') return;
+    const remain = g.enemiesRemaining | 0;
+    if (remain <= 0 || remain > FOE_EDGE_MAX_REMAIN) return;  // 只剩几条时才画，避免满屏乱箭
+    const cam = cameraOf(g);
+    const L = 0, R = VIEW_W, T = HUD_TOP, B = HUD_TOP + MAP_ROWS * CELL;
+    const pad = FOE_EDGE_PAD;
+    const cx = (L + R) / 2, cy = (T + B) / 2;
+    const pulse = 0.65 + 0.35 * Math.sin(Date.now() / 220);
+    for (const e of g.enemies || []) {
+        if (!e.alive) continue;
+        const h = e.cells && e.cells[0];
+        if (h == null) continue;
+        const sx = (h.x + 0.5) * CELL - cam.x;
+        const sy = HUD_TOP + (h.y + 0.5) * CELL - cam.y;
+        if (sx >= L && sx <= R && sy >= T && sy <= B) continue;  // 视口内不画，玩家自己能看见
+        const dx = sx - cx, dy = sy - cy;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len;
+        // 从视口中心朝敌龙方向射线，求与内缩矩形边框的交点
+        let t = Infinity;
+        if (ux > 0) t = Math.min(t, (R - pad - cx) / ux);
+        else if (ux < 0) t = Math.min(t, (L + pad - cx) / ux);
+        if (uy > 0) t = Math.min(t, (B - pad - cy) / uy);
+        else if (uy < 0) t = Math.min(t, (T + pad - cy) / uy);
+        if (!isFinite(t) || t <= 0) continue;
+        const px = cx + ux * t, py = cy + uy * t;
+        ctx.save();
+        ctx.translate(px, py);
+        const color = e.color || '#ff5d73';
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, FOE_EDGE_DOT, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
+`;
+    js = js.replace(foeEdgeAnchor, foeEdgeFns + foeEdgeAnchor);
+
+    // 4c10b. render：中/大图残局在 drawHud 之前画边框指引（HUD 层，跟随视口裁剪之外稳固）
+    const foeRenderAnchor = '    drawHud(ctx, app);\r\n';
+    if (!js.includes(foeRenderAnchor)) die('敌龙指引：render drawHud 锚点未找到');
+    js = js.replace(foeRenderAnchor, '    drawFoeEdgeMarkers(ctx, app);\r\n' + foeRenderAnchor);
+}
+
 // 4c2. 把星果调频探针挂到 __mazeTest（__mazeTest 定义之后，供 smoke 动态验证）
 {
     const probeAnchor = 'globalThis.__mazeTest = {';
@@ -4519,6 +4595,8 @@ function drawNavGuide(ctx, app) {
         'globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;\r\n' +
         'globalThis.__mazeTest.navFindPath = navFindPath;\r\n' +
         'globalThis.__mazeTest.drawNavGuide = drawNavGuide;\r\n' +
+        'globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;\r\n' +
+        'globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;\r\n' +
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 

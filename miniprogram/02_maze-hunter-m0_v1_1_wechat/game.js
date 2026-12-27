@@ -3417,6 +3417,7 @@ const TUNING = {
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（1-1 基准 9；applyLevel 按 speedScale=关卡倍率×轮数倍率同步提速，子弹永远追得上单头）
     playerBulletSpeed: 9, // 格/秒，玩家弹速（1-1 基准 9；同上按 speedScale 同步提速，与 NPC 弹同速）
+    bulletLifeTiles: 20,  // 子弹寿命（格）：按弹速 9 格/秒，20 格 ≈ 2.22 秒；大地图通道太长，限制寿命后子弹飞完消失，不阻塞开火
     enemyInitialLength: NPC_BODY,
     chaseRange: 8,       // 敌头距玩家≤8格才可能启动追随
     chaseChance: 1 / 8,  // 每秒触发概率 1/8
@@ -3465,6 +3466,7 @@ const TUNING = {
         killLifeEvery: 3,
         extraLifeScore: 200,
         playerSpeedBonus: 1.08,
+        bulletLifeTiles: 20,
     };
 const TUNING_DEFAULTS = Object.assign({}, TUNING);
 const LEVELS = [
@@ -5008,7 +5010,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: sx, y: sy,
-            dir, owner: 'player', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.playerBulletSpeed + 0.5,
+            dir, owner: 'player', life: TUNING.bulletLifeTiles / TUNING.playerBulletSpeed,
         });
     }
     /** 网络版架构：固定步长权威推进入口（渲染帧率与逻辑步进解耦；单机默认沿用可变 dt，不破手感）。 */
@@ -5241,7 +5243,10 @@ class Game {
      *  超时后寻路到最近死端并沿路前进；到达后站桩等爆头，若死端 10 秒自爆则正常计入击杀。
      *  不设任何绕开计数器的判负旁路。 */
     updateLastNpcSelfDestruct(dt) {
-        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0);
+        // 老泡儿 2026-12-27 实测修复：狂暴/预警不能打断自毁导航——最后一条龙就算狂暴暴走，
+        // 也照样得引去死端（狂暴只是提速，路径导航仍成立）。旧写法把狂暴中的龙排除出 alive，
+        // 狂暴一触发 alive=0 → 倒计时清零 → 狂暴结束重掷 60~120 秒，往复循环永远走不完。
+        const alive = this.enemies.filter((e) => e.alive && e.warning === 0);
         if (alive.length !== 1) {
             this.lastNpcTimer = 0;
             this.lastNpcTimeout = 0;
@@ -5877,7 +5882,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: head.x, y: head.y,
-            dir, owner: 'enemy', life: Math.hypot(this.maze.cols, this.maze.rows) / TUNING.bulletSpeed + 0.5,
+            dir, owner: 'enemy', life: TUNING.bulletLifeTiles / TUNING.bulletSpeed,
         });
         e.shootFlash = 0.18; // 敌人吐弹张嘴
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
@@ -7808,7 +7813,8 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
-function drawSettingsMapRow(ctx, x, y) {
+function drawSettingsMapRow(ctx, x, y, app) {
+    const inGame = app && app.screen === 'playing';
     uiGlass(ctx, x, y, 236, 44, 12, 0.62);
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.45)'; ctx.lineWidth = 1;
     roundedRect(ctx, x + 0.5, y + 0.5, 235, 43, 12); ctx.stroke(); ctx.restore();
@@ -7817,10 +7823,11 @@ function drawSettingsMapRow(ctx, x, y) {
     const centers = [SET_MAP_SMALL, SET_MAP_MEDIUM, SET_MAP_LARGE];
     for (let i = 0; i < 3; i++) {
         const b = centers[i], active = MAP_SIZE === MAP_PRESET_ORDER[i];
-        uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 10, active ? 0.95 : 0.5);
-        ctx.save(); ctx.strokeStyle = active ? 'rgba(49,226,200,0.95)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = active ? 1.5 : 1;
+        const disabled = inGame;
+        uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 10, disabled ? 0.3 : (active ? 0.95 : 0.5));
+        ctx.save(); ctx.strokeStyle = disabled ? 'rgba(80,100,120,0.3)' : (active ? 'rgba(49,226,200,0.95)' : 'rgba(120,160,190,0.35)'); ctx.lineWidth = active ? 1.5 : 1;
         roundedRect(ctx, b.x - b.w / 2 + 0.5, b.y - b.h / 2 + 0.5, b.w - 1, b.h - 1, 10); ctx.stroke(); ctx.restore();
-        text(ctx, names[i], b.x, b.y, 13, active ? '#9dffe4' : '#9fc3d1', 'center', active ? '800' : '600');
+        text(ctx, names[i], b.x, b.y, 13, disabled ? '#5a6a7a' : (active ? '#9dffe4' : '#9fc3d1'), 'center', active ? '800' : '600');
     }
 }
 function drawSettingsPanel(ctx, app) {
@@ -7833,7 +7840,7 @@ function drawSettingsPanel(ctx, app) {
     drawSettingsRow(ctx, x, y0 + 138, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
     // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
     if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-        drawSettingsMapRow(ctx, x, y0 + 184);
+        drawSettingsMapRow(ctx, x, y0 + 184, app);
     }
     const rc = PANEL_CLOSE;
     uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
@@ -8007,6 +8014,54 @@ function drawNavGuide(ctx, app) {
         ctx.fillRect(target.x * CELL + 2, HUD_TOP + target.y * CELL + 2, CELL - 4, CELL - 4);
     }
     ctx.restore();
+}
+
+// ===== 残局敌龙边框指引：中/大图下还剩 ≤3 条敌龙且不在可视范围内时，视口边框画圆点指示敌龙 =====
+const FOE_EDGE_MAX_REMAIN = 3;   // 还剩多少条以内触发边框指引（tuning.env 可再扩展成配置项）
+const FOE_EDGE_PAD = 16;         // 圆点在视口边框内缩多少像素，别贴着边框尴尬
+const FOE_EDGE_DOT = 6;         // 圆点半径（像素）
+/** 在视口边框内缩处画脉动圆点指示敌龙方向。仅对中/大图残局生效。 */
+function drawFoeEdgeMarkers(ctx, app) {
+    if (typeof MAP_SIZE === 'undefined' || MAP_SIZE === 'small') return;  // 小图不画
+    const g = app && app.game;
+    if (!g || !app.started || app.paused || app.screen !== 'playing' || app.generating || g.phase !== 'playing') return;
+    const remain = g.enemiesRemaining | 0;
+    if (remain <= 0 || remain > FOE_EDGE_MAX_REMAIN) return;  // 只剩几条时才画，避免满屏乱箭
+    const cam = cameraOf(g);
+    const L = 0, R = VIEW_W, T = HUD_TOP, B = HUD_TOP + MAP_ROWS * CELL;
+    const pad = FOE_EDGE_PAD;
+    const cx = (L + R) / 2, cy = (T + B) / 2;
+    const pulse = 0.65 + 0.35 * Math.sin(Date.now() / 220);
+    for (const e of g.enemies || []) {
+        if (!e.alive) continue;
+        const h = e.cells && e.cells[0];
+        if (h == null) continue;
+        const sx = (h.x + 0.5) * CELL - cam.x;
+        const sy = HUD_TOP + (h.y + 0.5) * CELL - cam.y;
+        if (sx >= L && sx <= R && sy >= T && sy <= B) continue;  // 视口内不画，玩家自己能看见
+        const dx = sx - cx, dy = sy - cy;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len;
+        // 从视口中心朝敌龙方向射线，求与内缩矩形边框的交点
+        let t = Infinity;
+        if (ux > 0) t = Math.min(t, (R - pad - cx) / ux);
+        else if (ux < 0) t = Math.min(t, (L + pad - cx) / ux);
+        if (uy > 0) t = Math.min(t, (B - pad - cy) / uy);
+        else if (uy < 0) t = Math.min(t, (T + pad - cy) / uy);
+        if (!isFinite(t) || t <= 0) continue;
+        const px = cx + ux * t, py = cy + uy * t;
+        ctx.save();
+        ctx.translate(px, py);
+        const color = e.color || '#ff5d73';
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.arc(0, 0, FOE_EDGE_DOT, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
 }
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
@@ -8337,6 +8392,7 @@ function render(ctx, app, options = {}) {
         void hud;
         return;
     }
+    drawFoeEdgeMarkers(ctx, app);
     drawHud(ctx, app);
     drawTouchControls(ctx, app);
     if (app.generating) {
@@ -8926,11 +8982,21 @@ function boot() {
                 return true;
             }
             if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-                const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
-                for (const [b, size] of mapBtns) {
-                    if (nearRect(b, x, y, 2)) {
-                        mapSizeCycle(size);
-                        return true;
+                // 游戏中禁用地图大小切换（只在开新局时生效）：玩家看不到操作反馈，实际不切换
+                if (app.screen === 'playing') {
+                    const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
+                    for (const [b, size] of mapBtns) {
+                        if (nearRect(b, x, y, 2)) {
+                            return true; // 吃掉点击，不做任何事
+                        }
+                    }
+                } else {
+                    const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
+                    for (const [b, size] of mapBtns) {
+                        if (nearRect(b, x, y, 2)) {
+                            mapSizeCycle(size);
+                            return true;
+                        }
                     }
                 }
             }
@@ -8956,7 +9022,7 @@ function boot() {
             }
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
-            if (nearHome(HOME_SETTINGS, x, y)) { openHomePanel('settings'); return true; }
+            if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
             return true;
         }
         // ③ 局内顶栏：暂停·继续（返回首页只在暂停卡/结算页，局内误触风险大）
@@ -9296,6 +9362,8 @@ globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;
 globalThis.__mazeTest.navFindPath = navFindPath;
 globalThis.__mazeTest.drawNavGuide = drawNavGuide;
+globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;
+globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;

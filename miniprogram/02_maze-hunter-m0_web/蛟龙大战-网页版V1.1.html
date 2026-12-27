@@ -3216,6 +3216,7 @@ const TUNING = {
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（1-1 基准 9；applyLevel 按 speedScale=关卡倍率×轮数倍率同步提速，子弹永远追得上单头）
     playerBulletSpeed: 9, // 格/秒，玩家弹速（1-1 基准 9；同上按 speedScale 同步提速，与 NPC 弹同速）
+    bulletLifeTiles: 20,  // 子弹寿命（格）：按弹速 9 格/秒，20 格 ≈ 2.22 秒；大地图通道太长，限制寿命后子弹飞完消失，不阻塞开火
     enemyInitialLength: NPC_BODY,
     chaseRange: 8,       // 敌头距玩家≤8格才可能启动追随
     chaseChance: 1 / 8,  // 每秒触发概率 1/8
@@ -4211,7 +4212,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: sx, y: sy,
-            dir, owner: 'player', life: 1.6,
+            dir, owner: 'player', life: TUNING.bulletLifeTiles / TUNING.playerBulletSpeed,
         });
     }
     /** 网络版架构：固定步长权威推进入口（渲染帧率与逻辑步进解耦；单机默认沿用可变 dt，不破手感）。 */
@@ -4684,7 +4685,7 @@ class Game {
         this.bullets.push({
             id: ++this.bulletSeq,
             x: head.x, y: head.y,
-            dir, owner: 'enemy', life: 1.6,
+            dir, owner: 'enemy', life: TUNING.bulletLifeTiles / TUNING.bulletSpeed,
         });
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
