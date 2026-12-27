@@ -84,6 +84,16 @@ server/
    按钮改「分享复活」：点它 `wx.shareAppMessage` 拉起转发好友，分享面板关掉回来（`wx.onShow`）或 2.5 秒兜底即复活；
    朋友圈走右上角菜单（`onShareTimeline` 记一笔），分享后回到前台且还停在阵亡页也照样复活；每轮续命次数上限不变。
    流量主开通后：回填 `AD_UNIT_ID` + wxCommon 里 `MAZE_REVIVE_BY_AD = true` 即切回看广告续命。构建脚本 4y4 段做替换，勿手改 `game.js`。
+10. **订阅消息（老泡儿 2026-12-28）**：MP 后台「功能 → 订阅消息」已添加一次性模板 **「版本更新提醒」**
+    （`priTmplId = U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE`，原随手加的「排名下降提醒」已删）。
+    模板字段：`character_string1` 版本号 / `thing7` 更新内容 / `date3` 更新日期 / `time4` 更新时间 / `thing5` 温馨提示。
+    - 客户端：首页最高分卡片下方「新版本提醒」铃铛胶囊（仅微信且模板 ID 非空时显示；已订阅后变青色「已订阅更新」），
+      点击在用户手势内调 `wx.requestSubscribeMessage({ tmplIds: [模板ID] })`，同意后本地记 `maze-hunter-subscribed=on`，
+      并 `wx.showToast` 提示成功/取消/失败；`__mazeWechat.subscribe` 为冒烟探针，改模板改 wxCommon ⑪ 段后重跑构建。
+    - **发送端还没接**：`subscribeMessage.send` 需要服务端或微信云开发拿用户 `openid` + access_token 调接口，
+      当前纯单机版没有服务端/云开发，玩家订阅后暂时收不到消息；等接云函数/后端时按模板字段下发
+      （例：版本号 `V1.2`、更新内容 `新增2张迷巢地图与左手模式`、更新日期 `2026年12月30日`、更新时间 `20:00`、
+      温馨提示 `点击卡片回到游戏挑战新关卡`，thing 类字段 ≤20 字）。
 
 ## 四、真源与重建
 

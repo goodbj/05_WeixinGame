@@ -3396,6 +3396,53 @@ ok('PC 键盘：wx.onKeyDown/onKeyUp 接入（WASD/方向键、空格/J 开火�
     keys.down.forEach((h) => { h({}); h(null); });
 });
 
+// ===== 老泡儿 2026-12-28：订阅消息（版本更新提醒，一次性订阅）=====
+ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscribeMessage（模板 ID 正确）→ 同意/拒绝/失败/无 API 降级', () => {
+    const TMPL = 'U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE';
+    const reqs = [], toasts = [];
+    const env = makeWxEnv({
+        requestSubscribeMessage: (o) => { reqs.push(o); },
+        showToast: (o) => { toasts.push(o); },
+    });
+    const T = env.T, W = env.W;
+    assert(T.HOME_SUBSCRIBE, '__mazeTest 应暴露 HOME_SUBSCRIBE');
+    assert(W.subscribe && W.subscribe.tmplId === TMPL && W.subscribe.supported === true, '探针应暴露订阅状态与模板 ID，实为 ' + JSON.stringify(W.subscribe));
+    assert(src.indexOf(TMPL) >= 0, 'game.js 应内置版本更新提醒模板 ID');
+    assert(env.sb.__mazeSubscribeAvailable() === true && env.sb.__mazeSubscribeAccepted() === false, '有 API 时首页应显示订阅入口，初始未订阅');
+    // 首页绘制（含订阅胶囊/铃铛）不崩
+    T.drawHome(ctxStub, env.app);
+    // 点首页「新版本提醒」→ 手势内调 requestSubscribeMessage
+    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
+    assert(reqs.length === 1, '点更新提醒应调用一次 wx.requestSubscribeMessage，实为 ' + reqs.length);
+    assert(Array.isArray(reqs[0].tmplIds) && reqs[0].tmplIds.length === 1 && reqs[0].tmplIds[0] === TMPL, 'tmplIds 应为版本更新提醒模板，实为 ' + JSON.stringify(reqs[0].tmplIds));
+    // 同意
+    reqs[0].success({ [TMPL]: 'accept' });
+    assert(W.subscribe.accepted === true && W.subscribe.count === 1 && W.subscribe.result === 'accept', '同意后应记录 accepted，实为 ' + JSON.stringify(W.subscribe));
+    assert(env.store['maze-hunter-subscribed'] === 'on', '同意后应落本地存储，实为 ' + env.store['maze-hunter-subscribed']);
+    assert(env.sb.__mazeSubscribeAccepted() === true, '同意后首页应切到「已订阅更新」态');
+    assert(toasts.length === 1 && toasts[0].title === T.I18N.zh.subscribeOk, '同意后应弹订阅成功 toast，实为 ' + JSON.stringify(toasts));
+    // 再点 → 拒绝：不清已订阅状态，提示已取消
+    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
+    assert(reqs.length === 2, '已订阅后再点仍应能补订阅，实为 ' + reqs.length);
+    reqs[1].success({ [TMPL]: 'reject' });
+    assert(W.subscribe.accepted === true && W.subscribe.count === 1 && W.subscribe.result === 'reject', '拒绝不应清掉已订阅状态，实为 ' + JSON.stringify(W.subscribe));
+    assert(toasts.length === 2 && toasts[1].title === T.I18N.zh.subscribeDeclined, '拒绝应提示已取消，实为 ' + JSON.stringify(toasts[1]));
+    // 失败回调
+    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
+    reqs[2].fail({ errMsg: 'requestSubscribeMessage:fail' });
+    assert(W.subscribe.result === 'requestSubscribeMessage:fail', '失败应记录 errMsg，实为 ' + W.subscribe.result);
+    assert(toasts.length === 3 && toasts[2].title === T.I18N.zh.subscribeFail, '失败应提示稍后再试，实为 ' + JSON.stringify(toasts[2]));
+    // 已订阅持久化：带本地存储重开沙箱仍显示已订阅
+    const env2 = makeWxEnv({ requestSubscribeMessage: () => {} }, { 'maze-hunter-subscribed': 'on' });
+    assert(env2.W.subscribe.accepted === true && env2.sb.__mazeSubscribeAccepted() === true, '本地存储有订阅标记应显示已订阅');
+    // 无 API 降级：不报错、入口不显示、回调 false/unsupported
+    assert(sandbox.__mazeWechat.subscribe.supported === false && sandbox.__mazeSubscribeAvailable() === false, '无 requestSubscribeMessage 应静默降级');
+    let cbRes = null;
+    sandbox.__mazeSubscribe((ok, why) => { cbRes = [ok, why]; });
+    assert(cbRes && cbRes[0] === false && cbRes[1] === 'unsupported', '无 API 调用应回调 false/unsupported，实为 ' + JSON.stringify(cbRes));
+    T.drawHome(ctxStub, env2.app);
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
 

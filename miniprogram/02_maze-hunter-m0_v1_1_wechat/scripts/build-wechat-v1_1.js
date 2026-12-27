@@ -430,7 +430,8 @@ js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\
     "        helpRed1: '两条龙头迎面撞：长的赢', helpRed2: '撞红龙：对方比你长，玩家出局',\r\n" +
     "        helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',\r\n" +
     "        tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',\r\n" +
-    "        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',\r\n");
+    "        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',\r\n" +
+    "        subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',\r\n");
 js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n",
     "tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n" +
     "        records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',\r\n" +
@@ -449,7 +450,8 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     "        helpRed1: 'Head-on crash: the longer snake wins', helpRed2: 'Red dragon is longer — you lose',\r\n" +
     "        helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',\r\n" +
     "        tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',\r\n" +
-    "        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',\r\n");
+    "        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',\r\n" +
+    "        subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',\r\n");
 
 // tip 文案随左右手布局动态取（网页真源靠 DOM #tip，微信端无 DOM）
 // 注意：按语言各取各的（不能走 t()，否则当前 LANG=en 时 zh.tip 会被写成英文）
@@ -974,24 +976,30 @@ function __respawnDir(maze,spot){
     const respawnCount = (js.match(respawnCall) || []).length;
     if (respawnCount !== 2) die('重生缓冲：respawnPlayer 调用点应为 2，实为 ' + respawnCount);
     js = js.replace(respawnCall, `this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);`);
+    // 撞 NPC 输的分支（老泡儿 2026-12-28 音效）：带 byCrash=true，死亡音/复活音让位 crashLose
+    const crashRespawn = /(this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1)\);(\r?\n\s+this\.getLocalPlayer\(\)\.invincible = 2\.0;)/;
+    if (!crashRespawn.test(js)) die('重生缓冲：撞死分支 respawn 锚点未找到');
+    js = js.replace(crashRespawn, '$1, true);$2');
     // 死亡分支的 onRespawn 横幅/音效挪到真复活时（这里先存命数，屏蔽原回调）
-    const onRespawnDeath = /if \(this\.events && this\.events\.onRespawn\) this\.events\.onRespawn\(remainLives, remainHeadLives\);/g;
+    // 老泡儿 2026-12-28 音效：撞死分支的 onRespawn 可能已带第三参 true，一并收掉
+    const onRespawnDeath = /if \(this\.events && this\.events\.onRespawn\) this\.events\.onRespawn\(remainLives, remainHeadLives(?:, true)?\);/g;
     js = js.replace(onRespawnDeath, `this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives;`);
 
     // (c) 新增 scheduleRespawn 方法 + 改 respawnPlayer 用随机方向（插在 respawnPlayer 定义前）
     const schedAnchor = /(\/\*\* 玩家阵亡但有命：从屏幕中央格复活。)/;
     if (!schedAnchor.test(js)) die('重生缓冲：respawnPlayer 注释锚点未找到');
     js = js.replace(schedAnchor, `    /** 玩家阵亡但有命：先留 2 秒重生预告（出生点闪龙头），到期再真复活。 */
-    scheduleRespawn(length){
+    scheduleRespawn(length, byCrash){
         const p=this.getLocalPlayer();
         p.alive=false;
         this.respawnTimer=2.0;
         this.respawnLen=Math.max(1,length||TUNING.initialLength);
+        this.respawnByCrash=byCrash===true; // 撞 NPC 输：音效由 crashLose 接管，跳过死亡音/复活音
         const spot=__respawnSpot(this.maze);
         this.respawnSpot=spot;
         this.respawnDir=__respawnDir(this.maze,spot);
         // 有命死亡也要在撞的瞬间播死亡音（原来只有全命没了才 onDeath 播，3条命+头命阶段全静音）
-        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();
+        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath(this.respawnByCrash);
     }
 ` + '$1');
     // respPlayer 内把写死 dir {1,0} 换成随机方向（scheduleRespawn 算好的）
@@ -1010,7 +1018,8 @@ function __respawnDir(maze,spot){
             if(this.respawnTimer===0){
                 this.respawnPlayer(this.respawnLen);
                 this.respawnSpot=null;
-                if(this.events && this.events.onRespawn) this.events.onRespawn(this.respawnLives, this.respawnHeadLives);
+                if(this.events && this.events.onRespawn) this.events.onRespawn(this.respawnLives, this.respawnHeadLives, this.respawnByCrash===true);
+                this.respawnByCrash=false;
             }
         }`);
     // advance 玩家：仅 alive 且不在预告期才推进
@@ -1117,10 +1126,11 @@ function __respawnDir(maze,spot){
     }`);
 
     // (g) app 事件绑定：有命死亡也播死亡音+轻震（撞的瞬间给反馈，原来只有最后一条命才响）
-    const appDeathAnchor = /(        onDeath: \(cause\) => \{ sfx\.play\('death'\); shake = 14; setBanner\(cause\); \},)/;
+    //     老泡儿 2026-12-28 音效：撞 NPC 输由 crashLose 接管，byCrash=true 时跳过死亡音
+    const appDeathAnchor = /(        onDeath: \(cause, byCrash\) => \{ if \(!byCrash\) sfx\.play\('death'\); shake = 14; setBanner\(cause\); \},)/;
     if (!appDeathAnchor.test(js)) die('重生缓冲：onDeath 绑定锚点未找到');
     js = js.replace(appDeathAnchor, (m0, a) => a + `
-        onPlayerDeath: () => { sfx.play('death'); shake = 10; },`);
+        onPlayerDeath: (byCrash) => { if (byCrash) return; sfx.play('death'); shake = 10; },`);
 }
 
 // 4h. UI 改版「深空水晶舱」（老泡儿 2026-12-22：别照搬换色，要真好看）。
@@ -1314,6 +1324,19 @@ function uiTrophy(ctx, cx, cy, s, color) {
     // 底座
     ctx.fillRect(cx - s * 0.18, cy + s * 0.5, s * 0.36, s * 0.22);
     ctx.fillRect(cx - s * 0.42, cy + s * 0.72, s * 0.84, s * 0.16);
+    ctx.restore();
+}
+// 订阅消息入口用的小铃铛（老泡儿 2026-12-28，纯矢量无 emoji）
+function uiBell(ctx, cx, cy, r, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 1.15, cy + r * 0.62);
+    ctx.quadraticCurveTo(cx - r * 0.72, cy + r * 0.3, cx - r * 0.72, cy - r * 0.05);
+    ctx.quadraticCurveTo(cx - r * 0.72, cy - r * 1.05, cx, cy - r * 1.05);
+    ctx.quadraticCurveTo(cx + r * 0.72, cy - r * 1.05, cx + r * 0.72, cy - r * 0.05);
+    ctx.quadraticCurveTo(cx + r * 0.72, cy + r * 0.3, cx + r * 1.15, cy + r * 0.62);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy + r * 0.95, r * 0.34, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
 }
 function uiSkull(ctx, cx, cy, s, color) {
@@ -1557,6 +1580,15 @@ function drawHome(ctx, app) {
     roundedRect(ctx, cx - 105.5, bestY + 0.5, 211, 53, 14); ctx.stroke(); ctx.restore();
     text(ctx, '★ ' + t('myBest') + '  ' + ((app && app.hud && app.hud.best) || 0), cx, bestY + 20, 16, '#ffe27a', 'center', '800');
     text(ctx, t('totalGames') + ' ' + rec.totalGames + '   ·   ' + t('clearCount') + ' ' + rec.clearCount, cx, bestY + 41, 10, '#9fc3d1', 'center');
+    // 新版本提醒（订阅消息，老泡儿 2026-12-28）：点一次申请一次性订阅「版本更新提醒」；非微信/不支持时不画
+    if (typeof globalThis.__mazeSubscribeAvailable === 'function' && globalThis.__mazeSubscribeAvailable()) {
+        const subOn = typeof globalThis.__mazeSubscribeAccepted === 'function' && globalThis.__mazeSubscribeAccepted();
+        uiGlass(ctx, cx - 62, 482, 124, 32, 10, subOn ? 0.62 : 0.45);
+        ctx.save(); ctx.strokeStyle = subOn ? 'rgba(49,226,200,0.75)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 61.5, 482.5, 123, 31, 10); ctx.stroke(); ctx.restore();
+        uiBell(ctx, cx - 40, 498, 6, subOn ? 'rgba(157,255,228,0.95)' : 'rgba(255,213,77,0.9)');
+        text(ctx, t(subOn ? 'subscribedEntry' : 'subscribeEntry'), cx + 10, 498, 13, subOn ? '#9dffe4' : 'rgba(197,234,255,0.88)', 'center', '700');
+    }
     // 帮助入口：小问号图标（左上角最高处）
     uiGlass(ctx, 12, 10, 32, 32, 10, 0.45);
     uiQuestion(ctx, 28, 26, 9, 'rgba(197,234,255,0.78)');
@@ -1593,6 +1625,7 @@ const HOME_BEST = { x: 156, y: 437, w: 212, h: 54 };
 const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };
 const HOME_SETTINGS = { x: 156, y: 548, w: 32, h: 32 };
 const HOME_FRIENDS = { x: 252, y: 548, w: 96, h: 32 };
+const HOME_SUBSCRIBE = { x: 156, y: 498, w: 128, h: 32 };
 const HOME_PRIVACY = { x: 272, y: 586, w: 70, h: 20 };
 const HOME_AVATAR = { x: 156, y: 154, r: 56 }; // 首页龙头头像（drawDragonEmblem 圆心 156,154，半径 46*1.12≈52）：点头像弹爱心
 const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
@@ -2894,7 +2927,10 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         "                    break;\r\n" +
         "                }\r\n" +
         bellAnchor;
-    js = js.replace(bellAnchor, bellNew).replace(bellAnchor.replace(/\r\n/g, '\n'), bellNew.replace(/\r\n/g, '\n'));
+    // 网页真源若已自带 case 'headLife'（音效副本同步过），跳过避免重复 case
+    if (!js.includes("case 'headLife':")) {
+        js = js.replace(bellAnchor, bellNew).replace(bellAnchor.replace(/\r\n/g, '\n'), bellNew.replace(/\r\n/g, '\n'));
+    }
 
     // ③ 喜悦音：新增 case 'lifeUp'（1UP 整命奖励）。
     //    老泡儿 2026-12-27：升级成真正的上行琶音（delay 排程依次响）+ 顶音余韵 + 高八度星屑 + 低音垫。
@@ -2911,17 +2947,24 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         "                    break;\r\n" +
         "                }\r\n" +
         joyAnchor;
-    js = js.replace(joyAnchor, joyNew).replace(joyAnchor.replace(/\r\n/g, '\n'), joyNew.replace(/\r\n/g, '\n'));
+    // 网页真源若已自带 case 'lifeUp'，跳过避免重复 case
+    if (!js.includes("case 'lifeUp':")) {
+        js = js.replace(joyAnchor, joyNew).replace(joyAnchor.replace(/\r\n/g, '\n'), joyNew.replace(/\r\n/g, '\n'));
+    }
 
-    // ③ 命奖励处播喜悦音（跟在 setBanner(t('lifeBonus')) 后）
+    // ③ 命奖励处播喜悦音（跟在 setBanner(t('lifeBonus')) 后；真源已带则不重复插）
     const lifeBanner = "                    setBanner(t('lifeBonus'));";
     if (!js.includes(lifeBanner)) die('命奖励 banner 锚点未找到');
-    js = js.replace(lifeBanner, lifeBanner + "\r\n                    sfx.play('lifeUp'); // 得分奖励命：喜悦音");
+    if (!js.includes("setBanner(t('lifeBonus'));\r\n                    sfx.play('lifeUp');")) {
+        js = js.replace(lifeBanner, lifeBanner + "\r\n                    sfx.play('lifeUp'); // 得分奖励命：喜悦音");
+    }
 
-    // ② 头命奖励处播铃铛音（跟在 setBanner(t('killLife3')) 后）
+    // ② 头命奖励处播铃铛音（跟在 setBanner(t('killLife3')) 后；真源已带则不重复插）
     const headBanner = "                setBanner(t('killLife3'));";
     if (!js.includes(headBanner)) die('头命奖励 banner 锚点未找到');
-    js = js.replace(headBanner, headBanner + "\r\n                sfx.play('headLife'); // 每3次爆头奖励头命：清脆铃铛音");
+    if (!js.includes("setBanner(t('killLife3'));\r\n                sfx.play('headLife');")) {
+        js = js.replace(headBanner, headBanner + "\r\n                sfx.play('headLife'); // 每3次爆头奖励头命：清脆铃铛音");
+    }
 
     // ④ 过关算图延时 32ms → 1000ms（敌龙清零进入自由活动后，1 秒才开始算下一关地图）
     const prefetchAnchor = '            }, 32);';
@@ -3524,9 +3567,14 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     js = js.replace(shrinkAnchor, shrinkNew).replace(shrinkAnchor.replace(/\r\n/g, '\n'), shrinkNew.replace(/\r\n/g, '\n'));
 
     // 路径二：updateBullets 里敌方子弹命中玩家尾巴的 else 分支（p.cells.length -= 1 那条）。
-    const bulletTailAnchor = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);';
+    //      老泡儿 2026-12-28 音效：onHit 带 side 参数（'player'），新旧两种写法都认，原样保留
+    const bulletTailCallNew = "                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p, 'player'); // 敌人打掉玩家尾巴 → 悠悠气泡";
+    const bulletTailCallOld = "                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);";
+    const bulletTailCall = js.includes(bulletTailCallNew) ? bulletTailCallNew : (js.includes(bulletTailCallOld) ? bulletTailCallOld : '');
+    if (!bulletTailCall) die('出果修复：子弹命中玩家尾巴锚点未找到');
+    const bulletTailAnchor = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n' + bulletTailCall;
     if (!js.includes(bulletTailAnchor) && !js.includes(bulletTailAnchor.replace(/\r\n/g, '\n'))) die('出果修复：子弹命中玩家尾巴锚点未找到');
-    const bulletTailNew = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n                        ' + recomputeLine + '\r\n                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);';
+    const bulletTailNew = '                        p.cells.length -= 1;\r\n                        this.syncTrail(p);\r\n                        ' + recomputeLine + '\r\n' + bulletTailCall;
     js = js.replace(bulletTailAnchor, bulletTailNew).replace(bulletTailAnchor.replace(/\r\n/g, '\n'), bulletTailNew.replace(/\r\n/g, '\n'));
 }
 
@@ -4458,6 +4506,20 @@ function drawSettingsPanel(ctx, app) {
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
             if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }
+            if (nearHome(HOME_SUBSCRIBE, x, y)) {
+                // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度
+                if (typeof globalThis.__mazeSubscribe === 'function') {
+                    globalThis.__mazeSubscribe((ok, why) => {
+                        try {
+                            if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
+                                const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail'));
+                                wx.showToast({ title: msg, icon: 'none', duration: 2000 });
+                            }
+                        } catch (e) {}
+                    });
+                }
+                return true;
+            }
             if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }
             // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）
             if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {
@@ -5164,6 +5226,7 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
     js = js.replace(probeTail, probeTail + '\r\n' +
         'globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;\r\n' +
         'globalThis.__mazeTest.HOME_FRIENDS = HOME_FRIENDS;\r\n' +
+        'globalThis.__mazeTest.HOME_SUBSCRIBE = HOME_SUBSCRIBE;\r\n' +
         'globalThis.__mazeTest.HOME_PRIVACY = HOME_PRIVACY;\r\n' +
         'globalThis.__mazeTest.drawFriendsPanel = drawFriendsPanel;\r\n' +
         'globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;\r\n' +
@@ -5571,6 +5634,38 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         if (reviveTimer) clearTimeout(reviveTimer);
         reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
     };
+    // ⑪ 订阅消息（老泡儿 2026-12-28）：MP 后台「版本更新提醒」一次性订阅模板
+    //    模板字段：版本号 character_string1 / 更新内容 thing7 / 更新日期 date3 / 更新时间 time4 / 温馨提示 thing5
+    //    客户端只在玩家点首页「新版本提醒」时申请订阅；真正下发消息需服务端或云开发拿 openid 调 subscribeMessage.send
+    const SUBSCRIBE_TMPL_ID = 'U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE';
+    const subscribeState = { tmplId: SUBSCRIBE_TMPL_ID, supported: typeof wx.requestSubscribeMessage === 'function', accepted: false, asked: false, count: 0, result: '', lastAt: 0 };
+    try { if (typeof loadString === 'function' && loadString('maze-hunter-subscribed') === 'on') subscribeState.accepted = true; } catch (e) {}
+    globalThis.__mazeSubscribeAvailable = () => !!(subscribeState.supported && SUBSCRIBE_TMPL_ID);
+    globalThis.__mazeSubscribeAccepted = () => subscribeState.accepted;
+    globalThis.__mazeSubscribe = (cb) => {
+        const done = (ok, why) => { if (typeof cb === 'function') cb(ok, why); };
+        if (!subscribeState.supported || !SUBSCRIBE_TMPL_ID) { subscribeState.result = 'unsupported'; done(false, 'unsupported'); return; }
+        try {
+            wx.requestSubscribeMessage({
+                tmplIds: [SUBSCRIBE_TMPL_ID],
+                success: (res) => {
+                    const r = res && res[SUBSCRIBE_TMPL_ID];
+                    subscribeState.asked = true;
+                    subscribeState.result = r || 'unknown';
+                    if (r === 'accept') {
+                        subscribeState.accepted = true;
+                        subscribeState.count++;
+                        subscribeState.lastAt = Date.now();
+                        try { if (typeof saveString === 'function') saveString('maze-hunter-subscribed', 'on'); } catch (e) {}
+                        done(true, 'accept');
+                    } else {
+                        done(false, r === 'reject' ? 'reject' : (r || 'fail'));
+                    }
+                },
+                fail: (err) => { subscribeState.asked = true; subscribeState.result = (err && err.errMsg) || 'fail'; done(false, 'fail'); }
+            });
+        } catch (e) { subscribeState.result = (e && e.message) || 'error'; done(false, 'fail'); }
+    };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };
     globalThis.__mazeWechatTick = () => {
@@ -5655,6 +5750,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         privacy: privacyState,
         replay: replayState,
         revive: reviveState,
+        subscribe: subscribeState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
         get recorder() { return recorder; },

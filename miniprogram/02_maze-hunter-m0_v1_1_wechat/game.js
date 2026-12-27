@@ -3299,6 +3299,7 @@ const I18N = {
         helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',
         tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',
         friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',
+        subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',
     },
     en: {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
@@ -3344,6 +3345,7 @@ const I18N = {
         helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',
         tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',
         friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',
+        subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',
     },
 };
 let LANG = 'zh';
@@ -3764,6 +3766,43 @@ function createSfx() {
         }
         catch (e) { /* 音频失败不影响玩法 */ }
     };
+    // 带晃动的泡泡音（老泡儿 2026-12-28 选定 fire/10 悠悠气泡、fire/08 啵唧弹射）：
+    // 正弦上滑 + 可选 LFO 频率晃动（wobble=幅度比例、wobHz=晃动频率），LFO 不可用时自动退回纯上滑。
+    const bubbleBlip = (freq, dur, gain, slideTo, wobble, wobHz, delay) => {
+        const ac = ensure();
+        if (!ac)
+            return;
+        try {
+            const osc = ac.createOscillator();
+            const g = ac.createGain();
+            const t0 = ac.currentTime + (delay || 0);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t0);
+            if (slideTo !== undefined)
+                osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+            g.gain.setValueAtTime(gain, t0);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+            osc.connect(g);
+            g.connect(ac.destination);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.02);
+            if (wobble) {
+                try {
+                    const lfo = ac.createOscillator();
+                    const lg = ac.createGain();
+                    lfo.frequency.setValueAtTime(wobHz || 20, t0);
+                    lg.gain.setValueAtTime((slideTo !== undefined ? (freq + slideTo) / 2 : freq) * wobble, t0);
+                    lg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+                    lfo.connect(lg);
+                    lg.connect(osc.frequency);
+                    lfo.start(t0);
+                    lfo.stop(t0 + dur + 0.02);
+                }
+                catch (e) { /* 不支持 LFO 调制就干唱主音 */ }
+            }
+        }
+        catch (e) { /* 音频失败不影响玩法 */ }
+    };
     // 噪声爆破音源（老泡儿 2026-12-27：射击音效要有打击感，纯振荡器方波太单薄）：
     // 白噪声 buffer + 带通/高通扫频滤波 + 快速衰减包络，叠在 blip 低频 thump 上 = 枪口爆裂感。
     // 微信 WebAudioContext / 浏览器 AudioContext 都支持 createBuffer/createBufferSource/createBiquadFilter；
@@ -3824,43 +3863,6 @@ function createSfx() {
             return true;
         }
         catch (e) { return false; }
-    };
-    // 带晃动的泡泡音（老泡儿 2026-12-28 选定 fire/10 悠悠气泡、fire/08 啵唧弹射）：
-    // 正弦上滑 + 可选 LFO 频率晃动（wobble=幅度比例、wobHz=晃动频率），LFO 不可用时自动退回纯上滑。
-    const bubbleBlip = (freq, dur, gain, slideTo, wobble, wobHz, delay) => {
-        const ac = ensure();
-        if (!ac)
-            return;
-        try {
-            const osc = ac.createOscillator();
-            const g = ac.createGain();
-            const t0 = ac.currentTime + (delay || 0);
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, t0);
-            if (slideTo !== undefined)
-                osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
-            g.gain.setValueAtTime(gain, t0);
-            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-            osc.connect(g);
-            g.connect(ac.destination);
-            osc.start(t0);
-            osc.stop(t0 + dur + 0.02);
-            if (wobble) {
-                try {
-                    const lfo = ac.createOscillator();
-                    const lg = ac.createGain();
-                    lfo.frequency.setValueAtTime(wobHz || 20, t0);
-                    lg.gain.setValueAtTime((slideTo !== undefined ? (freq + slideTo) / 2 : freq) * wobble, t0);
-                    lg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-                    lfo.connect(lg);
-                    lg.connect(osc.frequency);
-                    lfo.start(t0);
-                    lfo.stop(t0 + dur + 0.02);
-                }
-                catch { /* 不支持 LFO 调制就干唱主音 */ }
-            }
-        }
-        catch { /* 音频失败不影响玩法 */ }
     };
     // 金属墙音效限流（老泡儿 2026-12-28）：子弹连续撞墙时别叠成一锅糊，60ms 内只播一次。
     let lastWall = 0;
@@ -6343,7 +6345,7 @@ class Game {
                     this.getLocalPlayer().invincible = 2.0;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
-                    this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives;
+                    this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives; // 撞死：复活音也让位 crashLose
                 }
                 return;
             }
@@ -7360,6 +7362,15 @@ function drawHome(ctx, app) {
     roundedRect(ctx, cx - 105.5, bestY + 0.5, 211, 53, 14); ctx.stroke(); ctx.restore();
     text(ctx, '★ ' + t('myBest') + '  ' + ((app && app.hud && app.hud.best) || 0), cx, bestY + 20, 16, '#ffe27a', 'center', '800');
     text(ctx, t('totalGames') + ' ' + rec.totalGames + '   ·   ' + t('clearCount') + ' ' + rec.clearCount, cx, bestY + 41, 10, '#9fc3d1', 'center');
+    // 新版本提醒（订阅消息，老泡儿 2026-12-28）：点一次申请一次性订阅「版本更新提醒」；非微信/不支持时不画
+    if (typeof globalThis.__mazeSubscribeAvailable === 'function' && globalThis.__mazeSubscribeAvailable()) {
+        const subOn = typeof globalThis.__mazeSubscribeAccepted === 'function' && globalThis.__mazeSubscribeAccepted();
+        uiGlass(ctx, cx - 62, 482, 124, 32, 10, subOn ? 0.62 : 0.45);
+        ctx.save(); ctx.strokeStyle = subOn ? 'rgba(49,226,200,0.75)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 61.5, 482.5, 123, 31, 10); ctx.stroke(); ctx.restore();
+        uiBell(ctx, cx - 40, 498, 6, subOn ? 'rgba(157,255,228,0.95)' : 'rgba(255,213,77,0.9)');
+        text(ctx, t(subOn ? 'subscribedEntry' : 'subscribeEntry'), cx + 10, 498, 13, subOn ? '#9dffe4' : 'rgba(197,234,255,0.88)', 'center', '700');
+    }
     // 帮助入口：小问号图标（左上角最高处）
     uiGlass(ctx, 12, 10, 32, 32, 10, 0.45);
     uiQuestion(ctx, 28, 26, 9, 'rgba(197,234,255,0.78)');
@@ -7562,6 +7573,19 @@ function uiTrophy(ctx, cx, cy, s, color) {
     ctx.fillRect(cx - s * 0.42, cy + s * 0.72, s * 0.84, s * 0.16);
     ctx.restore();
 }
+// 订阅消息入口用的小铃铛（老泡儿 2026-12-28，纯矢量无 emoji）
+function uiBell(ctx, cx, cy, r, color) {
+    ctx.save(); ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 1.15, cy + r * 0.62);
+    ctx.quadraticCurveTo(cx - r * 0.72, cy + r * 0.3, cx - r * 0.72, cy - r * 0.05);
+    ctx.quadraticCurveTo(cx - r * 0.72, cy - r * 1.05, cx, cy - r * 1.05);
+    ctx.quadraticCurveTo(cx + r * 0.72, cy - r * 1.05, cx + r * 0.72, cy - r * 0.05);
+    ctx.quadraticCurveTo(cx + r * 0.72, cy + r * 0.3, cx + r * 1.15, cy + r * 0.62);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy + r * 0.95, r * 0.34, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+}
 function uiSkull(ctx, cx, cy, s, color) {
     ctx.save(); ctx.fillStyle = color;
     ctx.shadowColor = color; ctx.shadowBlur = 9;
@@ -7583,6 +7607,7 @@ const HOME_BEST = { x: 156, y: 437, w: 212, h: 54 };
 const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };
 const HOME_SETTINGS = { x: 156, y: 548, w: 32, h: 32 };
 const HOME_FRIENDS = { x: 252, y: 548, w: 96, h: 32 };
+const HOME_SUBSCRIBE = { x: 156, y: 498, w: 128, h: 32 };
 const HOME_PRIVACY = { x: 272, y: 586, w: 70, h: 20 };
 const HOME_AVATAR = { x: 156, y: 154, r: 56 }; // 首页龙头头像（drawDragonEmblem 圆心 156,154，半径 46*1.12≈52）：点头像弹爱心
 const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
@@ -9573,6 +9598,20 @@ function boot() {
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
             if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }
+            if (nearHome(HOME_SUBSCRIBE, x, y)) {
+                // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度
+                if (typeof globalThis.__mazeSubscribe === 'function') {
+                    globalThis.__mazeSubscribe((ok, why) => {
+                        try {
+                            if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
+                                const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail'));
+                                wx.showToast({ title: msg, icon: 'none', duration: 2000 });
+                            }
+                        } catch (e) {}
+                    });
+                }
+                return true;
+            }
             if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }
             // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）
             if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {
@@ -10160,6 +10199,38 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         if (reviveTimer) clearTimeout(reviveTimer);
         reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
     };
+    // ⑪ 订阅消息（老泡儿 2026-12-28）：MP 后台「版本更新提醒」一次性订阅模板
+    //    模板字段：版本号 character_string1 / 更新内容 thing7 / 更新日期 date3 / 更新时间 time4 / 温馨提示 thing5
+    //    客户端只在玩家点首页「新版本提醒」时申请订阅；真正下发消息需服务端或云开发拿 openid 调 subscribeMessage.send
+    const SUBSCRIBE_TMPL_ID = 'U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE';
+    const subscribeState = { tmplId: SUBSCRIBE_TMPL_ID, supported: typeof wx.requestSubscribeMessage === 'function', accepted: false, asked: false, count: 0, result: '', lastAt: 0 };
+    try { if (typeof loadString === 'function' && loadString('maze-hunter-subscribed') === 'on') subscribeState.accepted = true; } catch (e) {}
+    globalThis.__mazeSubscribeAvailable = () => !!(subscribeState.supported && SUBSCRIBE_TMPL_ID);
+    globalThis.__mazeSubscribeAccepted = () => subscribeState.accepted;
+    globalThis.__mazeSubscribe = (cb) => {
+        const done = (ok, why) => { if (typeof cb === 'function') cb(ok, why); };
+        if (!subscribeState.supported || !SUBSCRIBE_TMPL_ID) { subscribeState.result = 'unsupported'; done(false, 'unsupported'); return; }
+        try {
+            wx.requestSubscribeMessage({
+                tmplIds: [SUBSCRIBE_TMPL_ID],
+                success: (res) => {
+                    const r = res && res[SUBSCRIBE_TMPL_ID];
+                    subscribeState.asked = true;
+                    subscribeState.result = r || 'unknown';
+                    if (r === 'accept') {
+                        subscribeState.accepted = true;
+                        subscribeState.count++;
+                        subscribeState.lastAt = Date.now();
+                        try { if (typeof saveString === 'function') saveString('maze-hunter-subscribed', 'on'); } catch (e) {}
+                        done(true, 'accept');
+                    } else {
+                        done(false, r === 'reject' ? 'reject' : (r || 'fail'));
+                    }
+                },
+                fail: (err) => { subscribeState.asked = true; subscribeState.result = (err && err.errMsg) || 'fail'; done(false, 'fail'); }
+            });
+        } catch (e) { subscribeState.result = (e && e.message) || 'error'; done(false, 'fail'); }
+    };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };
     globalThis.__mazeWechatTick = () => {
@@ -10244,6 +10315,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         privacy: privacyState,
         replay: replayState,
         revive: reviveState,
+        subscribe: subscribeState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
         get recorder() { return recorder; },
@@ -10296,6 +10368,7 @@ globalThis.__mazeTest.VIEW_H = VIEW_H;
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.HOME_FRIENDS = HOME_FRIENDS;
+globalThis.__mazeTest.HOME_SUBSCRIBE = HOME_SUBSCRIBE;
 globalThis.__mazeTest.HOME_PRIVACY = HOME_PRIVACY;
 globalThis.__mazeTest.drawFriendsPanel = drawFriendsPanel;
 globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;
