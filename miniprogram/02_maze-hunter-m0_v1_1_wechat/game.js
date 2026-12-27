@@ -8477,15 +8477,19 @@ function cameraOf(game) {
     return cameraTargetOf(game);
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
-/** 漂浮字顶层绘制：1UP / 0.1UP / +50 等，画在尸体和所有龙之后，保持最上层 */
-function drawFloatTexts(ctx, game, time) {
+/** 漂浮字顶层绘制：1UP / 0.1UP / +50 等，画在尸体和所有龙之后，保持最上层。
+ *  老泡儿 2026-12-27：改到世界层裁剪之外按屏幕坐标画，地图边上也能飘出地图（不被 HUD/边界裁掉），
+ *  同时把位置夹在屏幕内，靠边时整段字不会被屏幕截掉一半。 */
+function drawFloatTexts(ctx, game, time, camX, camY) {
+    camX = camX || 0;
+    camY = camY || 0;
     for (const ft of game.floatTexts) {
         if (ft.delay > 0) continue; // 延迟弹出（1UP 标志等得分字先飘一下再弹）
         if (ft.kind === 'up') {
             // 奖励命 UP 标志（老泡儿 2026-12-27）：大号金字/青字，弹出回弹缩放 + 黑描边 + 彩边 + 光晕 + 亮芯
             const upAlpha = Math.max(0, ft.life / (ft.maxLife || 1.7));
             const prog = 1 - upAlpha; // 0→1 生命周期进度
-            const upY = HUD_TOP + (ft.y + 0.5) * CELL - 4 - prog * 34;
+            const upY = Math.max(14, Math.min(VIEW_H - 14, HUD_TOP + (ft.y + 0.5) * CELL - camY - 4 - prog * 34));
             let upScale = 1;
             if (prog < 0.16) upScale = 1.8 - 0.8 * (prog / 0.16); // 弹出：1.8 倍砸回 1.0
             else if (prog < 0.30) upScale = 1 + 0.08 * Math.sin(((prog - 0.16) / 0.14) * Math.PI); // 轻微回弹
@@ -8493,9 +8497,13 @@ function drawFloatTexts(ctx, game, time) {
             const upCol = ft.color || '#ffd23c';
             ctx.save();
             ctx.globalAlpha = upFade;
-            ctx.translate((ft.x + 0.5) * CELL, upY);
-            ctx.scale(upScale, upScale);
             ctx.font = '900 20px "Microsoft YaHei", "PingFang SC", sans-serif';
+            const upW = (typeof ctx.measureText === 'function' ? ctx.measureText(ft.text).width : ft.text.length * 13) * upScale;
+            const upHalf = upW / 2 + 10;
+            let upX = (ft.x + 0.5) * CELL - camX;
+            upX = upHalf * 2 >= VIEW_W ? VIEW_W / 2 : Math.max(upHalf, Math.min(VIEW_W - upHalf, upX));
+            ctx.translate(upX, upY);
+            ctx.scale(upScale, upScale);
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.shadowColor = upCol;
@@ -8518,15 +8526,19 @@ function drawFloatTexts(ctx, game, time) {
             continue;
         }
         const ftAlpha = Math.max(0, ft.life / (ft.maxLife || 1.0));
-        const ftY = HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22;
+        const ftY = Math.max(14, Math.min(VIEW_H - 14, HUD_TOP + (ft.y + 0.5) * CELL - camY - (1 - ftAlpha) * 22));
         ctx.globalAlpha = ftAlpha;
         ctx.font = '800 15px "Microsoft YaHei", "PingFang SC", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        const ftW = typeof ctx.measureText === 'function' ? ctx.measureText(ft.text).width : ft.text.length * 10;
+        const ftHalf = ftW / 2 + 8;
+        let ftX = (ft.x + 0.5) * CELL - camX;
+        ftX = ftHalf * 2 >= VIEW_W ? VIEW_W / 2 : Math.max(ftHalf, Math.min(VIEW_W - ftHalf, ftX));
         ctx.fillStyle = '#ffe27a';
         ctx.shadowColor = ft.color || '#ffe27a';
         ctx.shadowBlur = 8;
-        ctx.fillText(ft.text, (ft.x + 0.5) * CELL, ftY);
+        ctx.fillText(ft.text, ftX, ftY);
         clearShadow(ctx);
     }
     ctx.globalAlpha = 1;
@@ -8552,8 +8564,11 @@ function render(ctx, app, options = {}) {
     ctx.beginPath();
     ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
     ctx.clip();
+    let shakeX = 0, shakeY = 0;
     if (app.shake > 0.1) {
-        ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
+        shakeX = (Math.random() - 0.5) * app.shake;
+        shakeY = (Math.random() - 0.5) * app.shake;
+        ctx.translate(shakeX, shakeY);
     }
     // 摄像机平移：世界层本来就把 HUD_TOP 烤进 y 坐标，这里只减相机偏移
     // （世界坐标 (x,y) → 屏幕 (x*CELL - cam.x, HUD_TOP + y*CELL - cam.y)；单机 cam=(0,0) 时等于不变）
@@ -8605,8 +8620,6 @@ function render(ctx, app, options = {}) {
         ctx.restore();
         clearShadow(ctx);
     }
-    // 老泡儿 2026-12-27：漂浮字（1UP / 0.1UP / +50 等）提到最顶层，画在尸体和所有龙之上，不再被龙身体挡住
-    drawFloatTexts(ctx, game, time);
     ctx.restore();
     clearShadow(ctx);
     if (app.screen === 'home') {
@@ -8620,6 +8633,9 @@ function render(ctx, app, options = {}) {
     drawFoeEdgeMarkers(ctx, app);
     drawHud(ctx, app);
     drawTouchControls(ctx, app);
+    // 老泡儿 2026-12-27：漂浮字（1UP / 0.1UP / +50 等）提到最顶层，且画在世界层裁剪之外——
+    // 地图边上也能飘出地图不被裁掉，盖在龙/HUD 之上（暂停、结算等遮罩仍画在它上面）
+    drawFloatTexts(ctx, game, time, cam.x - shakeX, cam.y - shakeY);
     if (app.generating) {
         ctx.fillStyle = 'rgba(3,10,17,0.72)';
         ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);
@@ -9610,6 +9626,11 @@ globalThis.__mazeTest.navFindPath = navFindPath;
 globalThis.__mazeTest.drawNavGuide = drawNavGuide;
 globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;
 globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;
+globalThis.__mazeTest.drawFloatTexts = drawFloatTexts;
+globalThis.__mazeTest.HUD_TOP = HUD_TOP;
+globalThis.__mazeTest.CELL = CELL;
+globalThis.__mazeTest.VIEW_W = VIEW_W;
+globalThis.__mazeTest.VIEW_H = VIEW_H;
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;

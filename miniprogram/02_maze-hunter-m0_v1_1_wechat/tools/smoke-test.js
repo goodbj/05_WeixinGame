@@ -2402,7 +2402,7 @@ ok('奖励命 UP 标志：得分位置弹 1UP（整命）/ 0.1UP（头命），�
         '吃果得分应记 lastScorePos 为果实位置');
     assert(src.indexOf('if (headAt) this.lastScorePos = { x: headAt.x, y: headAt.y };') >= 0,
         '末龙自爆得分应记 lastScorePos 为自爆位置');
-    // 老泡儿 2026-12-27：漂浮字层级置顶——画在所有龙之后、HUD 之前（之前画在龙前面被身体挡住）
+    // 老泡儿 2026-12-27：漂浮字层级置顶 + 画在世界层裁剪之外（地图边上也能飘出地图，不被边界/HUD 裁掉）
     const rStart = src.indexOf('function render(ctx, app, options = {}) {');
     const rEnd = src.indexOf('function drawPauseOverlay(', rStart);
     assert(rStart >= 0 && rEnd > rStart, '应能找到 render 函数体');
@@ -2410,16 +2410,63 @@ ok('奖励命 UP 标志：得分位置弹 1UP（整命）/ 0.1UP（头命），�
     const iCorpse = renderBody.indexOf('drawCorpse(ctx, corpse)');
     const iEnemy = renderBody.indexOf('drawCreature(ctx, e, time');
     const iPlayer = renderBody.indexOf('drawCreature(ctx, game.player, time');
-    const iFloat = renderBody.indexOf('drawFloatTexts(ctx, game, time)');
-    const iRestore = renderBody.indexOf('ctx.restore()', iFloat);
+    const iFloat = renderBody.indexOf('drawFloatTexts(ctx, game, time, cam.x - shakeX, cam.y - shakeY)');
     const iHud = renderBody.indexOf('drawHud(ctx, app)');
-    assert(iCorpse >= 0 && iEnemy >= 0 && iPlayer >= 0 && iFloat >= 0 && iHud >= 0,
-        'render 应含尸体/敌龙/玩家/浮字/HUD 绘制调用');
-    assert(iFloat > iCorpse && iFloat > iEnemy && iFloat > iPlayer,
-        '漂浮字应画在尸体和所有龙之后（最顶层），实为 corpse=' + iCorpse + ' enemy=' + iEnemy + ' player=' + iPlayer + ' float=' + iFloat);
-    assert(iRestore > iFloat && iHud > iRestore,
-        '漂浮字应在世界层 restore 之前绘制（清震屏/相机后仍跟随世界），且先于 HUD');
-    assert(src.indexOf('function drawFloatTexts(ctx, game, time)') >= 0, '应抽出顶层 drawFloatTexts 绘制函数');
+    const iTouch = renderBody.indexOf('drawTouchControls(ctx, app)');
+    const iOverlay = renderBody.indexOf('drawOverlay(ctx, app)');
+    assert(iCorpse >= 0 && iEnemy >= 0 && iPlayer >= 0 && iFloat >= 0 && iHud >= 0 && iTouch >= 0,
+        'render 应含尸体/敌龙/玩家/浮字/HUD/操作栏绘制调用');
+    assert(iFloat > iCorpse && iFloat > iEnemy && iFloat > iPlayer && iFloat > iHud && iFloat > iTouch,
+        '漂浮字应画在尸体、所有龙、HUD、操作栏之后（最顶层），实为 corpse=' + iCorpse + ' enemy=' + iEnemy + ' player=' + iPlayer + ' hud=' + iHud + ' touch=' + iTouch + ' float=' + iFloat);
+    assert(iFloat < iOverlay, '漂浮字应在暂停/结算遮罩（drawOverlay）之前，不盖弹窗');
+    // 世界层裁剪区间内不应再有 drawFloatTexts 调用（否则被 ctx.clip 裁掉）
+    const clipIdx = renderBody.indexOf('ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);');
+    const outerRestore = renderBody.indexOf('ctx.restore();', iPlayer);
+    assert(clipIdx >= 0 && outerRestore > clipIdx && iFloat > outerRestore,
+        '漂浮字应在世界层 restore（裁剪/相机平移结束）之后绘制，实为 clip=' + clipIdx + ' restore=' + outerRestore + ' float=' + iFloat);
+    assert(src.indexOf('function drawFloatTexts(ctx, game, time, camX, camY)') >= 0, '应抽出顶层 drawFloatTexts(ctx, game, time, camX, camY) 绘制函数');
+    // 动态：用记录坐标的假 ctx 调 drawFloatTexts——不碰 clip、屏幕坐标、地图边上能飘出 HUD 上沿、左右夹在屏幕内
+    const rctx = {
+        globalAlpha: 1, font: '', textAlign: '', textBaseline: '', shadowColor: '', shadowBlur: 0,
+        fillStyle: '', strokeStyle: '', lineWidth: 1, lineJoin: '',
+        _tx: 0, _ty: 0, _scale: 1, _stack: [], _draws: [],
+        save() { this._stack.push([this._tx, this._ty, this._scale]); },
+        restore() { const s = this._stack.pop(); if (s) { this._tx = s[0]; this._ty = s[1]; this._scale = s[2]; } },
+        translate(x, y) { this._tx += x * this._scale; this._ty += y * this._scale; },
+        scale(s) { this._scale *= s; },
+        measureText(s) { return { width: s.length * 9 }; },
+        fillText(t, x, y) { this._draws.push({ t, x: this._tx + x * this._scale, y: this._ty + y * this._scale }); },
+        strokeText() {},
+    };
+    const g2 = t.createGame(t.generateMaze(777), 777);
+    const cols2 = g2.maze.cols, rows2 = g2.maze.rows;
+    g2.floatTexts.length = 0;
+    // ① 顶边格 (0,0) 的 1UP：飘到一半时 y 应已高过地图上沿（进入 HUD 区域），不被 clip 吞掉
+    g2.floatTexts.push({ x: 0, y: 0, text: '1UP', color: '#ffd23c', life: 0.85, maxLife: 1.7, kind: 'up', delay: 0 });
+    rctx._draws.length = 0;
+    t.drawFloatTexts(rctx, g2, 0, 0, 0);
+    const upTs = rctx._draws.filter((d) => d.t === '1UP');
+    assert(upTs.length >= 1, '1UP 应被绘制');
+    assert(upTs[0].y < t.HUD_TOP, '顶边 1UP 上飘后应能进 HUD 上沿之上（不被地图裁剪），实为 y=' + upTs[0].y);
+    assert(upTs[0].y >= 14, '1UP 不应飘出屏幕顶边，实为 y=' + upTs[0].y);
+    // ② 左/右边格 +50：x 应被夹在屏幕内（整段字可见）
+    g2.floatTexts.length = 0;
+    g2.floatTexts.push({ x: 0, y: 2, text: '+50', color: '#ffe27a', life: 1, maxLife: 1, kind: '', delay: 0 });
+    g2.floatTexts.push({ x: cols2 - 1, y: rows2 - 1, text: '+50', color: '#ffe27a', life: 1, maxLife: 1, kind: '', delay: 0 });
+    rctx._draws.length = 0;
+    t.drawFloatTexts(rctx, g2, 0, 0, 0);
+    assert(rctx._draws.length === 2, '+50 应画两条，实为 ' + rctx._draws.length);
+    assert(rctx._draws[0].x > t.CELL * 0.5 && rctx._draws[1].x < (cols2 - 0.5) * t.CELL,
+        '靠左右边时浮字应往屏内夹（不被屏幕截半），实为 ' + rctx._draws.map((d) => d.x).join(','));
+    // ③ 大地图相机：浮字屏幕坐标应减去相机偏移（跟世界走）
+    g2.floatTexts.length = 0;
+    g2.floatTexts.push({ x: Math.floor(cols2 / 2), y: 4, text: '+50', color: '#ffe27a', life: 1, maxLife: 1, kind: '', delay: 0 });
+    rctx._draws.length = 0;
+    t.drawFloatTexts(rctx, g2, 0, 0, 0);
+    const withCam = rctx._draws[0].x;
+    rctx._draws.length = 0;
+    t.drawFloatTexts(rctx, g2, 0, 100, 0);
+    assert(Math.abs((withCam - rctx._draws[0].x)) > 50, '浮字应随相机偏移（camX=100 时 x 应明显左移，实为 ' + withCam + ' → ' + rctx._draws[0].x + '）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

@@ -4704,6 +4704,8 @@ function drawFoeEdgeMarkers(ctx, app) {
         'globalThis.__mazeTest.drawNavGuide = drawNavGuide;\r\n' +
         'globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;\r\n' +
         'globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;\r\n' +
+        'globalThis.__mazeTest.drawFloatTexts = drawFloatTexts;\r\n' +
+        'globalThis.__mazeTest.HUD_TOP = HUD_TOP;\r\nglobalThis.__mazeTest.CELL = CELL;\r\nglobalThis.__mazeTest.VIEW_W = VIEW_W;\r\nglobalThis.__mazeTest.VIEW_H = VIEW_H;\r\n' +
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }
 
