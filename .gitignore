@@ -58,6 +58,8 @@ project.private.config.json
 !/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/README.md
 !/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/制作脚本/
 !/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/推广视频/
+# 推广视频下的临时目录（重复/过程版本，版本稳定后删），不入库
+/miniprogram/03_multiplication-king/03_乘法格斗王_物料/宣传物料/推广视频/_tmp/
 
 # 旁白合成中间产物目录（make_promo_narration_qr.py 可一键重出，不入库）
 /miniprogram/03_multiplication-king/promo_narration/
