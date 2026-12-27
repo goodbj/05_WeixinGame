@@ -496,8 +496,8 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     sfx.play('crashLose');
     assert(oscCount - beforeCrash === 12, 'crashLose 应新增 12 个 oscillator（撞击2+下潜1+哇③×3含LFO+泛音3），实为 ' + (oscCount - beforeCrash));
     assert(noiseCount - beforeCrashNoise === 2, 'crashLose 应新增 2 路噪声（脆裂+气声），实为 ' + (noiseCount - beforeCrashNoise));
-    assert(playedFreqs.indexOf(127.5) >= 0 && playedFreqs.indexOf(700) >= 0 && playedFreqs.indexOf(540) >= 0,
-        'crashLose 应含 127.5Hz 撞击重击与 700/540Hz 哇音起音');
+    assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(700) >= 0 && playedFreqs.indexOf(540) >= 0,
+        'crashLose 应含 150Hz 共用撞击重击与 700/540Hz 哇音起音');
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -548,7 +548,7 @@ ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall)
 ok('撞 NPC 玩家失败：onCrashLose → sfx.play(crashLose)（NO.03 卡通完蛋），撞死跳过死亡音/复活音', () => {
     // 静态接线
     assert(src.indexOf("case 'crashLose'") >= 0, 'createSfx 应有 crashLose 分支');
-    assert(src.indexOf("blip(127.5, 0.20, 'sine', 0.8, 52)") >= 0, 'crashLose 应含撞击重击 127.5→52');
+    assert(src.indexOf("blip(150, 0.20, 'sine', 0.95, 52)") >= 0, 'crashLose 应含共用撞击重击 150→52');
     assert(src.indexOf("bubbleBlip(700, 0.17, 0.55, 520, 0.05, 11, 0.10)") >= 0, 'crashLose 应含 哇① 700→520');
     assert(src.indexOf("bubbleBlip(540, 0.17, 0.55, 330, 0.05, 11, 0.46)") >= 0, 'crashLose 应含 哇③ 540→330');
     assert(src.indexOf('if (this.events && this.events.onCrashLose) this.events.onCrashLose();') >= 0,
