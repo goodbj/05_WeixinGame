@@ -505,6 +505,25 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(noiseCount - beforeWinNoise === 8, 'crashWin 应新增 8 路噪声（撞击2+主爆点+高频炸裂+中低噪声团+余震+二次爆点+三次爆点），实为 ' + (noiseCount - beforeWinNoise));
     assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(112) >= 0 && playedFreqs.indexOf(100) >= 0 && playedFreqs.indexOf(90) >= 0,
         'crashWin 应含 150Hz 共用撞击重击与 112/100/90Hz 三连爆低频起音');
+    // 吃果金币音（老泡儿 2026-12-28）：B5→E6 经典金币双音 + 亮泛音（3 osc）
+    const beforeCoin = oscCount, beforeCoinNoise = noiseCount;
+    sfx.play('coin');
+    assert(oscCount - beforeCoin === 3, 'coin 应新增 3 个 oscillator（B5 起音 + E6 落音 + 亮泛音），实为 ' + (oscCount - beforeCoin));
+    assert(noiseCount === beforeCoinNoise, 'coin 不应新增噪声');
+    assert(playedFreqs.indexOf(988) >= 0 && playedFreqs.indexOf(1319) >= 0, 'coin 应含 988Hz→1319Hz 金币双音');
+    // 爆头拔节啵（老泡儿 2026-12-28 选定 NO.07）：主音 900→300 + 谐波 + 小上滑泡 + 低音垫底 + 轻击点噪声（4 osc + 1 noise）
+    const beforeHead = oscCount, beforeHeadNoise = noiseCount;
+    sfx.play('headshot');
+    assert(oscCount - beforeHead === 4, 'headshot 应新增 4 个 oscillator（主音+谐波+小上滑泡+低音垫底），实为 ' + (oscCount - beforeHead));
+    assert(noiseCount - beforeHeadNoise === 1, 'headshot 应新增 1 路噪声（轻击点），实为 ' + (noiseCount - beforeHeadNoise));
+    assert(playedFreqs.indexOf(900) >= 0 && playedFreqs.indexOf(350) >= 0, 'headshot 应含 900Hz 主音与 350Hz 上滑泡');
+    // 1UP/0.1UP：微信版早已有 lifeUp/headLife 两个不同音（老泡儿：已加就不用换），这里只验能播
+    const beforeLife = oscCount;
+    sfx.play('lifeUp');
+    assert(oscCount - beforeLife === 7, 'lifeUp 应新增 7 个 oscillator（C-E-G-C 琶音+余韵+星屑+低音垫），实为 ' + (oscCount - beforeLife));
+    const beforeHeadLife = oscCount;
+    sfx.play('headLife');
+    assert(oscCount - beforeHeadLife === 5, 'headLife 应新增 5 个 oscillator（叮+泛音+底音+第二响+高泛音尾），实为 ' + (oscCount - beforeHeadLife));
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -526,11 +545,11 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(osc2 - beforeOldHit === 4, '无噪声节点环境 hitEnemy 应回退发声（主泡+LFO+低频+回退气声），实为 ' + (osc2 - beforeOldHit));
 });
 
-// 老泡儿 2026-12-28 选定音效接线：开火=NO.01 经典啵泡泡 / 击中龙尾=NO.01 脆皮崩断 / 撞金属墙=NO.04 薄铁片叮；行走不加音。
+// 老泡儿 2026-12-28 选定音效接线：开火=NO.01 经典啵泡泡 / 击中龙尾=NO.01 脆皮崩断 / 撞金属墙=NO.02 咔嚓折断（后换）；行走不加音。
 ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall) + wall 限流', () => {
     // ① 开火：经典啵泡泡（上滑 420→1350 + 击点 + 轻气声 + 无噪声回退）
     assert(src.indexOf("blip(420, 0.13, 'sine', 0.9, 1350)") >= 0, 'shoot 应含 420→1350 泡泡上滑');
-    assert(src.indexOf("case 'wall'") >= 0, 'createSfx 应有 wall 分支（薄铁片叮）');
+    assert(src.indexOf("case 'wall'") >= 0, 'createSfx 应有 wall 分支（NO.02 咔嚓折断）');
     // ② 击中尾巴按方向分音（老泡儿 2026-12-28）：玩家打掉敌人尾巴=啵唧弹射 / 敌人打掉玩家尾巴=悠悠气泡
     assert(src.indexOf("case 'hitEnemy'") >= 0 && src.indexOf("bubbleBlip(520, 0.10, 0.9, 1900, 0.06, 60)") >= 0,
         'hitEnemy 应含 fire/08 啵唧弹射 520→1900 上滑泡泡');
@@ -617,8 +636,8 @@ ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆�
         '对撞胜利分支应调 onCrashWin');
     assert(src.indexOf("onCrashWin: () => { sfx.play('crashWin'); }") >= 0,
         'makeGame 应把 onCrashWin 挂到 sfx.play(crashWin)');
-    assert(src.indexOf("if (isHead !== false) sfx.play('kill');") >= 0,
-        '撞赢（isHead===false）时 onKill 不应再播旧 kill 音（由 onCrashWin 接管）');
+    assert(src.indexOf("if (isHead) sfx.play('headshot');") >= 0 && src.indexOf("else if (isHead !== false) sfx.play('kill');") >= 0,
+        '撞赢（isHead===false）时 onKill 不应再播旧 kill 音（由 onCrashWin 接管）；爆头走 headshot');
     // 动态：长玩家撞短 NPC → onCrashWin 触发 1 次，onKill 第三参 isHead=false，玩家不掉命
     const t = sandbox.__mazeTest;
     const mkSnake = (cur, prev, len) => ({
@@ -643,6 +662,28 @@ ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆�
     assert(killIsHead === false, '撞赢时 onKill 第三参 isHead 应为 false，实为 ' + killIsHead);
     assert(g.lives === 2, '撞赢不应扣命，实为 ' + g.lives);
     assert(e.alive === false, '撞赢后 NPC 应死亡');
+});
+
+ok('老泡儿四项（2026-12-28）：吃果金币音 / 1UP·0.1UP 分音 / 爆头 NO.07 拔节啵 / 撞墙 NO.02 咔嚓折断', () => {
+    // ① 吃果：onFruit 非满级播 coin（吃金币双音 B5→E6）；满级仍 bonus
+    assert(src.indexOf("case 'coin'") >= 0, 'createSfx 应有 coin 吃金币分支');
+    assert(src.indexOf("blip(988, 0.07, 'square', 0.07)") >= 0 && src.indexOf("blip(1319, 0.24, 'square', 0.07, undefined, 0.07)") >= 0,
+        'coin 应含 988→1319Hz 经典金币双音（延迟 70ms）');
+    assert(src.indexOf("onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'coin');") >= 0,
+        'onFruit 非满级应播 coin 吃金币音（满级仍 bonus）');
+    // ② 1UP / 0.1UP 分别有不同音（微信版早已加了 lifeUp / headLife，保持不动）
+    assert(src.indexOf("sfx.play('lifeUp'); // 得分奖励命") >= 0, '1UP 应播 lifeUp 喜悦琶音');
+    assert(src.indexOf("sfx.play('headLife'); // 每3次爆头奖励头命") >= 0, '0.1UP 应播 headLife 铃铛音');
+    // ③ 爆头（打中 NPC 头部）= NO.07 拔节啵
+    assert(src.indexOf("case 'headshot'") >= 0, 'createSfx 应有 headshot 分支（拔节啵）');
+    assert(src.indexOf("blip(900, 0.12, 'sine', 0.85, 300)") >= 0 && src.indexOf("bubbleBlip(350, 0.07, 0.4, 750, 0, 0, 0.02)") >= 0,
+        'headshot 应含 900→300 主音与小上滑泡 350→750');
+    assert(src.indexOf("if (isHead) sfx.play('headshot');") >= 0, 'onKill 爆头（isHead=true）应播 headshot');
+    // ④ 撞墙换 NO.02 咔嚓折断
+    assert(src.indexOf("noiseBurst(0.05, 0.225, 'bandpass', 3150, 0.8)") >= 0 && src.indexOf("noiseBurst(0.08, 0.2125, 'bandpass', 1500, 0.8, undefined, 0.055)") >= 0,
+        'wall 应含双击「咔嚓」两段断（0.05s + 延迟 55ms 的 0.08s）');
+    assert(src.indexOf("blip(140, 0.19, 'sine', 0.2, 56, 0.04)") >= 0, 'wall 应含低音垫底 140→56');
+    assert(src.indexOf("blip(2450, 0.18, 'sine'") < 0, '旧的薄铁片叮（2450Hz 泛音列）应已移除');
 });
 
 ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {

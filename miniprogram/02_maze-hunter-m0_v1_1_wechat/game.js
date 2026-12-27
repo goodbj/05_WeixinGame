@@ -3939,24 +3939,38 @@ function createSfx() {
                     break;
                 }
                 case 'wall': {
-                    // 老泡儿 2026-12-28 选定 NO.04 薄铁片叮（试听台 wall/04_thin_tin_ding）：
-                    // 金属薄片非谐泛音列（2450 ×1/1.6/2.4/3.3）+ 高频击点 + 轻体感，60ms 限流防叠音。
-                    // 老泡儿 2026-12-28：先整体减半（-50%），再减半（累计 -75%）——打墙声还是太大。
+                    // 老泡儿 2026-12-28 换 NO.02 咔嚓折断（试听台 tail/02_kacha_break）：薄铁片叮太抢眼。
+                    // 双击「咔嚓」两段断 + 低音垫底 + 轻脆叮（木头折断感）；响度沿用墙音之前定的那一档（×0.25），60ms 限流防叠音。
                     const now = Date.now();
                     if (now - lastWall < 60)
                         break;
                     lastWall = now;
-                    blip(2450, 0.18, 'sine', 0.2);                              // 基音
-                    blip(3920, 0.14, 'sine', 0.1625);                           // ×1.6
-                    blip(5880, 0.11, 'sine', 0.125);                            // ×2.4
-                    blip(8085, 0.09, 'sine', 0.0875);                           // ×3.3
-                    blip(588, 0.06, 'sine', 0.03);                              // 轻体感
-                    noiseBurst(0.003, 0.2, 'highpass', 3500);                   // 击点
+                    noiseBurst(0.05, 0.225, 'bandpass', 3150, 0.8);                      // 第一声「咔」（1800~5500）
+                    noiseBurst(0.08, 0.2125, 'bandpass', 1500, 0.8, undefined, 0.055);   // 第二声「嚓」（700~3200，延迟 55ms）
+                    blip(140, 0.19, 'sine', 0.2, 56, 0.04);                              // 低音垫底 140→56
+                    blip(1200, 0.08, 'sine', 0.0625, undefined, 0.06);                   // 轻脆叮
+                    break;
+                }
+                case 'headshot': {
+                    // 子弹爆头（打中 NPC 头部）= NO.07 拔节啵（试听台 tail/07_pull_bo，老泡儿 2026-12-28）：
+                    // 「啵」地拔下一节，音高往下掉 + 轻击点 + 小上滑泡 + 低音垫底。
+                    noiseBurst(0.007, 0.3, 'bandpass', 3920, 0.8);              // 轻击点（click 2200~7000）
+                    blip(900, 0.12, 'sine', 0.85, 300);                         // 主音 900→300 下滑
+                    blip(1800, 0.12, 'sine', 0.1275, 600);                      // 主音二次谐波（harm 0.15）
+                    bubbleBlip(350, 0.07, 0.4, 750, 0, 0, 0.02);                // 小上滑泡 350→750（延迟 20ms）
+                    blip(120, 0.12, 'sine', 0.4, 52, 0.03);                     // 低音垫底 120→52（延迟 30ms）
                     break;
                 }
                 case 'kill':
                     blip(520, 0.25, 'triangle', 0.09, 130);
                     break;
+                case 'coin': {
+                    // 吃到果子 = 吃金币（老泡儿 2026-12-28）：经典金币双音「叮铃」——B5(988)→E6(1319) 快速上行 + 亮泛音提亮。
+                    blip(988, 0.07, 'square', 0.07);                           // 金币起音 B5
+                    blip(1319, 0.24, 'square', 0.07, undefined, 0.07);         // 落音 E6（延迟 70ms）
+                    blip(2637, 0.10, 'sine', 0.03, undefined, 0.07);           // 亮泛音提亮
+                    break;
+                }
                 case 'fruit':
                     blip(660, 0.12, 'sine', 0.08, 990);
                     break;
@@ -6002,7 +6016,7 @@ class Game {
                 continue;
             }
             if (b.life <= 0 || hitType === 'wall') {
-                // 撞墙音（老泡儿 2026-12-28 选定 NO.04 薄铁片叮）：只在撞墙分支播，飞出边界静默回收不播。
+                // 撞墙音（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）：只在撞墙分支播，飞出边界静默回收不播。
                 if (hitType === 'wall' && this.events && this.events.onWallHit)
                     this.events.onWallHit();
                 this.burst(b.x, b.y, '#9de8ff', 4);
@@ -9185,10 +9199,11 @@ function boot() {
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
-        onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 选定 NO.04 薄铁片叮）
+        onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）
         onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）
         onKill: (victim, _p, isHead) => {
-            if (isHead !== false) sfx.play('kill'); // 撞赢（isHead===false）的旧 kill 音已由 onCrashWin 接管
+            if (isHead) sfx.play('headshot'); // 子弹爆头（打中 NPC 头部）→ NO.07 拔节啵（老泡儿 2026-12-28 选定）
+            else if (isHead !== false) sfx.play('kill'); // 死端自爆仍用旧 kill 音；撞赢（false）已由 onCrashWin 接管
             shake = 8;
             if (isHead) {
                 totalHeadShots++; // 跨局累计爆头：重开/过关都不丢，奖励持续可拿
@@ -9196,7 +9211,7 @@ function boot() {
             }
             else setBanner(t('kill', victim.label));
         },
-        onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
+        onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'coin'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
         onRespawn: (lives, headLives, byCrash) => { if (!byCrash) sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
         onHeadLifeSpent: () => { bankedHeadLives = Math.max(0, bankedHeadLives - 1); }, // 用掉一颗头命，全局库存同步扣
         onHit: (victim, side) => { sfx.play(side === 'player' ? 'hitPlayer' : 'hitEnemy'); setBanner(t('hit', victim.label)); },
