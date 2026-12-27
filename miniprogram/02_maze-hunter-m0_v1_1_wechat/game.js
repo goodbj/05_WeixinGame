@@ -3268,6 +3268,7 @@ const I18N = {
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '分享复活', adSoon: '分享复活暂不可用',
         reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '分享复活（剩 {0} 次）',
+        reviveReady: '点此复活', reviveReadyTip: '分享完成！点「点此复活」再战',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
@@ -3315,6 +3316,7 @@ const I18N = {
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Share to Revive', adSoon: 'Share revive unavailable',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Share to Revive ({0} left)',
+        reviveReady: 'Tap to Revive', reviveReadyTip: 'Shared! Tap "Tap to Revive" to continue',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
@@ -3868,8 +3870,81 @@ function createSfx() {
     };
     // 金属墙音效限流（老泡儿 2026-12-28）：子弹连续撞墙时别叠成一锅糊，60ms 内只播一次。
     let lastWall = 0;
+    // 暴走音床（老泡儿 2026-12-28）：「暴走期间都要沙沙声，恐怖感再加强点」——
+    // 原来 case 'rage' 只响一遍 0.5 秒就没了；这里做成整段狂暴期间持续不断的循环底噪：
+    // ① 噪声缓冲循环 + 带通扫频（1700→3600Hz）= 一直「沙——沙——」的风声；
+    // ② 55Hz + 58.3Hz 微微失谐的低鸣叠拍（约 3.3Hz 嗡嗡颤）+ 110Hz 泛音 = 瘆人的压迫感。
+    // 开关由 Game.updateRage 按「场上有没有狂暴中的 NPC」统一管，死亡/结算时主循环兜底关掉。
+    const rampTo = (param, to, t0, dur) => {
+        try {
+            if (!param) return;
+            if (typeof param.linearRampToValueAtTime === 'function') param.linearRampToValueAtTime(to, t0 + dur);
+            else if (typeof param.setValueAtTime === 'function') param.setValueAtTime(to, t0 + dur);
+        } catch (e) {}
+    };
+    let rageLoopNodes = null;
+    const startRageLoop = () => {
+        if (rageLoopNodes) return;
+        const ac = ensure();
+        if (!ac) return;
+        try {
+            const t0 = ac.currentTime;
+            const nodes = { ac, src: null, windGain: null, drone: null, oscs: [] };
+            // ① 沙沙风声：噪声缓冲循环 + 带通扫频，整段暴走一直在响
+            const buf = (typeof getNoiseBuf === 'function') ? getNoiseBuf(ac) : null;
+            if (buf && typeof ac.createBufferSource === 'function' && typeof ac.createBiquadFilter === 'function') {
+                const src = ac.createBufferSource();
+                src.buffer = buf;
+                try { src.loop = true; } catch (e) {}
+                const flt = ac.createBiquadFilter();
+                flt.type = 'bandpass';
+                flt.frequency.setValueAtTime(1700, t0);
+                if (typeof flt.frequency.exponentialRampToValueAtTime === 'function') flt.frequency.exponentialRampToValueAtTime(3600, t0 + 2.0);
+                if (flt.Q && typeof flt.Q.setValueAtTime === 'function') flt.Q.setValueAtTime(0.8, t0);
+                const g = ac.createGain();
+                g.gain.setValueAtTime(0.0001, t0);
+                rampTo(g.gain, 0.13, t0, 0.6);
+                src.connect(flt); flt.connect(g); g.connect(ac.destination);
+                src.start(t0);
+                nodes.src = src; nodes.windGain = g;
+            }
+            // ② 恐怖低鸣：55Hz + 58.3Hz 微微失谐叠拍 + 110Hz 泛音，缓慢淡入
+            const drone = ac.createGain();
+            drone.gain.setValueAtTime(0.0001, t0);
+            rampTo(drone.gain, 0.085, t0, 1.2);
+            drone.connect(ac.destination);
+            for (const f of [55, 58.3, 110]) {
+                const o = ac.createOscillator();
+                o.type = 'sine';
+                o.frequency.setValueAtTime(f, t0);
+                const og = ac.createGain();
+                og.gain.setValueAtTime(f > 100 ? 0.3 : 1, t0);
+                o.connect(og); og.connect(drone);
+                o.start(t0);
+                nodes.oscs.push(o);
+            }
+            nodes.drone = drone;
+            rageLoopNodes = nodes;
+        } catch (e) { rageLoopNodes = null; }
+    };
+    const stopRageLoop = () => {
+        const nodes = rageLoopNodes;
+        if (!nodes) return;
+        rageLoopNodes = null;
+        try {
+            const t0 = nodes.ac.currentTime;
+            rampTo(nodes.windGain && nodes.windGain.gain, 0.0001, t0, 0.4);
+            rampTo(nodes.drone && nodes.drone.gain, 0.0001, t0, 0.4);
+            setTimeout(() => {
+                try { if (nodes.src) nodes.src.stop(); } catch (e) {}
+                for (const o of nodes.oscs) { try { o.stop(); } catch (e) {} }
+            }, 600);
+        } catch (e) {}
+    };
     return {
         unlock() { ensure(); },
+        startRageLoop,
+        stopRageLoop,
         play(name) {
             if (!SFX_ON) return;
             switch (name) {
@@ -5023,6 +5098,7 @@ class Game {
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
         this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）
+        this.rageLoopOn = false; // 暴走音床是否在响（老泡儿 2026-12-28：整段暴走持续沙沙 + 低鸣）
         this.lastNpcTimer = 0; // 最后一条敌龙倒计时导航死端剩余秒数
         this.lastNpcTimeout = 0; // 本次随机超时阈值（lastNpcTimeoutMin~Max）
         this.killsToWin = TUNING.killsToWin; // 本局过关击杀数（按当前地图档位快照，结算文案用）
@@ -5513,7 +5589,7 @@ class Game {
     }
     updateRage(dt) {
         // 只统计已落地的存活 NPC；预警中的不算「最后一只」，避免刚刷出来就检定。
-        let last = null, aliveCount = 0;
+        let last = null, aliveCount = 0, raging = 0;
         for (const e of this.enemies) {
             if (e.rageTimer > 0) e.rageTimer = Math.max(0, e.rageTimer - dt);
             // 第1条：暴走前红圈预警倒计时，3 秒后才真正暴走；预警期不计入 rageTimer，NPC 保持正常速度。
@@ -5526,7 +5602,17 @@ class Game {
                     e.rageWarnTimer -= dt;
                 }
             }
+            if ((e.rageTimer || 0) > 0) raging++;
             if (e.alive && e.warning === 0 && (e.rageTimer || 0) === 0 && (e.rageWarnTimer || 0) === 0) { aliveCount++; last = e; }
+        }
+        // 暴走音床（老泡儿 2026-12-28）：整段狂暴期间持续沙沙 + 低鸣，进出统一在这里开关；
+        // 狂暴 NPC 被打死/狂暴时间到 → raging 归零 → 关掉，不会一直响。
+        if (raging > 0 && !this.rageLoopOn) {
+            this.rageLoopOn = true;
+            if (this.events && this.events.onRageLoop) this.events.onRageLoop(true);
+        } else if (raging === 0 && this.rageLoopOn) {
+            this.rageLoopOn = false;
+            if (this.events && this.events.onRageLoop) this.events.onRageLoop(false);
         }
         if (aliveCount !== 1 || !last) {
             this.rageCheckTimer = 10; // 预警中、狂暴中或不止 1 只时重置 10 秒检定倒计时
@@ -8828,7 +8914,8 @@ function drawOverlay(ctx, app) {
         uiGlass(ctx, cx - 100, cy + 128, 200, 36, 10, 0.7);
         ctx.save(); ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
         roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 35, 10); ctx.stroke(); ctx.restore();
-        text(ctx, t('reviveAd'), cx, cy + 146, 12, '#d2c4ff', 'center', '700');
+        // 分享完成后按钮换成「点此复活」：分享完不自动复活，玩家自己按一下才开始（老泡儿 2026-12-28）
+        text(ctx, (app && app.reviveArmed) ? t('reviveReady') : t('reviveAd'), cx, cy + 146, 12, '#d2c4ff', 'center', '700');
     }
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
 }
@@ -9207,6 +9294,8 @@ function boot() {
     const app = {
         game: null, hud, control, surface, level: 1, round: 1,
         screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel,
+        sharePending: false, sharePendingAt: 0, // 分享面板拉起期间冻结对局（老泡儿 2026-12-28）
+        reviveArmed: false, // 分享完成、复活资格就绪，等玩家自己点「点此复活」（老泡儿 2026-12-28）
  generating: false,
         paused: true, started: false, netMode: 'single', shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         get musicOn() { return MUSIC_ON; },
@@ -9229,7 +9318,9 @@ function boot() {
             if (!g || g.phase !== 'dead') { done(false); return; }
             if (reviveUsed >= TUNING.reviveMaxPerRun) { setBanner(t('reviveLimit')); done(false); return; }
             const grant = () => {
+                app.reviveArmed = false;
                 reviveUsed++;
+                try { if (typeof globalThis.__mazeReviveGranted === 'function') globalThis.__mazeReviveGranted(); } catch (e) {}
                 g.lives = 1;
                 g.headLives = 0;
                 g.phase = 'playing';
@@ -9246,6 +9337,8 @@ function boot() {
                 setBanner(t('reviveOk'));
                 done(true);
             };
+            // 分享完成后的复活资格（老泡儿 2026-12-28）：分享完不自动复活，玩家自己点「点此复活」才续命
+            if (app.reviveArmed) { grant(); return; }
             // 老泡儿 2026-12-28：流量主未开通，看广告续命先停用；改分享复活（wxCommon 注入 __mazeReviveByShare）
             if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {
                 globalThis.__mazeAd.show(grant);
@@ -9374,6 +9467,7 @@ function boot() {
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
         onRage: (e) => { sfx.play('rage'); setBanner(t('rageOn', e.label)); }, // 暴走提示音 = NO.07 轻快哒哒（老泡儿 2026-12-28）
+        onRageLoop: (on) => { if (on) sfx.startRageLoop(); else sfx.stopRageLoop(); }, // 暴走整段持续沙沙 + 低鸣恐怖音床（老泡儿 2026-12-28）
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
@@ -9397,15 +9491,18 @@ function boot() {
         },
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
-    const startLevel = (level, prefetched) => {
+    const startLevel = (level, prefetched, keepRun) => {
         // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）。
         // 注意：普通命允许带 0（只剩头命），所以必须用 !== null 判断，不能用 truthy 把 0 漏掉。
-        const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 0 ? app.game.lives : null;
-        const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 0 ? app.game.headLives : null;
-        const carryHeadShots = app.game && app.game.phase === 'victory' && app.game.headShots >= 0 ? app.game.headShots : null;
-        const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
-        // 分数跨关累加：过关（victory）把当关分结算进 runScore；死亡重开（非 victory）清零重来
-        if (app.game && app.game.phase === 'victory') runScore += app.game.score;
+        // keepRun（N 键局内换图，老泡儿 2026-12-28）：换张同关新图而已，命/头命/爆头计数/尾巴长度/本轮分全部原样带着走，
+        // 不能因为换图白送满命、把本轮分清零（旧写法走非 victory 分支，换一次图直接满血+分数归零）。
+        const carry = keepRun || (app.game && app.game.phase === 'victory');
+        const carryLives = app.game && carry && app.game.lives >= 0 ? app.game.lives : null;
+        const carryHeadLives = app.game && carry && app.game.headLives >= 0 ? app.game.headLives : null;
+        const carryHeadShots = app.game && carry && app.game.headShots >= 0 ? app.game.headShots : null;
+        const carryLength = app.game && carry && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
+        // 分数跨关累加：过关（victory）/ 换图（keepRun）把当关分结算进 runScore；死亡重开（非 victory）清零重来
+        if (app.game && (app.game.phase === 'victory' || keepRun)) runScore += app.game.score;
         else runScore = 0;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level, app.round);
@@ -9445,6 +9542,7 @@ function boot() {
         app.paused = false;
         app.screen = 'playing';
         app.runActive = true;
+        app.reviveArmed = false; // 新开一关：分享复活资格作废，要复活得重新分享
         shake = 0;
         app.shake = 0;
         app.cam = null;
@@ -9452,12 +9550,12 @@ function boot() {
         if (started && !paused) bgm.play(app.level); // 过关/换关切对应关卡 BGM；初始建局等点开始再播
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
     };
-    const startLevelAsync = (level, usePrefetched) => {
+    const startLevelAsync = (level, usePrefetched, keepRun) => {
         if (generating) return;
         const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;
         // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图
         if (cached) {
-            startLevel(level, cached); // startLevel 里会把 nextTemplateCache 清掉
+            startLevel(level, cached, keepRun); // startLevel 里会把 nextTemplateCache 清掉
             return;
         }
         // 无缓存（或重开/换关）：兜底走异步生成，先画“生成中”提示，别让玩家以为死机
@@ -9468,7 +9566,7 @@ function boot() {
         render(ctx, app); // 立即把“生成中”画出来，别让同步生成把画面冻住像死机
         setTimeout(() => {
             try {
-                startLevel(level, cached);
+                startLevel(level, cached, keepRun);
             } catch (e) {
                 console.error('maze generate failed:', e);
                 setBanner(t('generatingFail'));
@@ -9495,6 +9593,7 @@ function boot() {
         hud.banner = msg;
         hud.bannerTimer = 3;
     };
+    app.setBanner = setBanner; // wxCommon 分享结算回调里也要弹提示（老泡儿 2026-12-28）
     // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen
     // 只在真对局（phase=playing）里响应：清场倒计时/结算页按 P 不许切进一个没有遮罩的暂停态（老泡儿 2026-12-28 复核）
     const togglePause = () => {
@@ -9513,7 +9612,7 @@ function boot() {
         }
         else startLevelAsync(app.level + 1, true);
     };
-    app.nextMap = () => { startLevelAsync(app.level); }; // N 键：再随机一张同关新图
+    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动先用小图秒开首页，中/大图点开始再异步生成
@@ -9570,6 +9669,7 @@ function boot() {
         paused = true; app.paused = true;
         started = false; app.started = false;
         app.runActive = false;
+        app.reviveArmed = false; // 死局作废：分享复活资格一并失效
         bgm.stop();
         app.level = 1; app.round = 1;
         applyLevel(1);
@@ -9658,9 +9758,12 @@ function boot() {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
                         if (nearRect(b, x, y, 2)) {
-                            // 阵亡后回首页换档：死局直接作废（分享复活一并失效），下次开始按新档开新局
-                            if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
+                            // 阵亡后回首页换档：死局直接作废（分享复活一并失效），下次开始按新档开新局。
+                            // 顺序要紧（老泡儿 2026-12-28 实测：大地图玩完换小图进场还是一堆 NPC）——
+                            // 必须先切档再作废：反过来的话 resetRunToIdle 里的 makeGame 按旧档位（大地图 10 条）建局，
+                            // 小图开局又不走 startLevelAsync 重建，玩家进场看到的还是大图那批 NPC。
                             mapSizeCycle(size);
+                            if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                             return true;
                         }
                     }
@@ -9867,8 +9970,13 @@ function boot() {
         last = now;
         const netOn = !!(devNet && devNet.state === 'open');
         const isNet = app.netMode === 'net' && netOn;
-        if (app.screen === 'playing' && !generating && !isNet)
+        // 分享期间游戏冻结（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
+        // 分享拉起时 sharePending=true，这期间不推进对局；30 秒兜底防止漏了 onShow 永久冻住
+        if (app.sharePending && Date.now() - (app.sharePendingAt || 0) > 30000) app.sharePending = false;
+        if (app.screen === 'playing' && !generating && !isNet && !app.sharePending)
             app.game.update(dt);
+        // 暴走音床兜底：游戏不在进行中（阵亡/结算）就停掉，别让沙沙声一直响
+        if (app.game && app.game.rageLoopOn && app.game.phase !== 'playing') { app.game.rageLoopOn = false; sfx.stopRageLoop(); }
         // 回首页/暂停也继续 tick：心跳 ping 不停，否则服务端 20 秒判死连接 → 首页反复重连
         if (app.netMode === 'net' && devNet) devNet.tick(dt);
         if (app.navGuide && app.screen === 'playing') {
@@ -9967,16 +10075,20 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     //    分享图在包内 assets/，project.config.json 的 packOptions.ignore 不得排除 assets
     const SHARE_TITLE = '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！';
     if (typeof wx.onShareAppMessage === 'function') {
-        wx.onShareAppMessage(() => ({
-            title: SHARE_TITLE,
-            imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（tools/make-share-images.py 生成）
-            query: 'from=share&invite=1'
-        }));
+        wx.onShareAppMessage(() => {
+            try { beginSharePause(); } catch (e) {} // 右上角菜单分享：面板拉起期间冻结对局，回来按「继续游戏」才开跑（老泡儿 2026-12-28）
+            return {
+                title: SHARE_TITLE,
+                imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（tools/make-share-images.py 生成）
+                query: 'from=share&invite=1'
+            };
+        });
     }
     if (typeof wx.onShareTimeline === 'function') {
         wx.onShareTimeline(() => {
             // 分享朋友圈也算复活条件（老泡儿 2026-12-28）：记一笔，切回前台时结算
             try { reviveState.timelineShared = true; reviveState.timelineCalls++; } catch (e) {}
+            try { beginSharePause(); } catch (e) {} // 朋友圈分享同样冻结对局（老泡儿 2026-12-28）
             return {
                 title: SHARE_TITLE,
                 imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
@@ -10050,8 +10162,10 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             wx.onShow((res) => {
                 const q = (res && res.query) || {};
                 if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
-                // 分享复活结算（老泡儿 2026-12-28）：转发面板关掉回来 → 复活；朋友圈分享回来且还停在阵亡页 → 也复活
+                // 分享回到前台（老泡儿 2026-12-28）：先解冻对局；分享复活只给资格、不自动复活，等玩家自己按「点此复活」。
+                // 局内分享时 beginSharePause 已把 screen 切到 paused，这里保持暂停，玩家按「继续游戏」才开跑。
                 try {
+                    endSharePause();
                     if (revivePendingCb) { finishRevive('onshow'); return; }
                     if (reviveState.timelineShared) {
                         reviveState.timelineShared = false;
@@ -10253,18 +10367,43 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     //    点「分享复活」→ wx.shareAppMessage 拉起转发给好友；分享面板关掉回来（wx.onShow）或 2.5 秒兜底即复活。
     //    朋友圈：小游戏只能走右上角菜单（onShareTimeline 已挂），从菜单分享后回到前台、还停在阵亡页也照样复活。
     globalThis.MAZE_REVIVE_BY_AD = false; // 流量主开通后：填 AD_UNIT_ID + 改这里 true
-    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '' };
+    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '', armed: false, sharePending: false };
     let revivePendingCb = null, reviveTimer = null;
+    globalThis.__mazeReviveGranted = () => { reviveState.granted++; }; // boot 里的 grant() 实际续命时回调记数
+    // 分享期间暂停对局（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
+    // ① 局内（phase=playing）点分享 → 直接切暂停卡，分享回来玩家自己按「继续游戏」才开跑；
+    // ② 阵亡页点「分享复活」→ 本来就停在阵亡页，不动 screen，只挂 sharePending 冻结主循环。
+    const beginSharePause = () => {
+        reviveState.sharePending = true;
+        const app = globalThis.__mazeHunter;
+        if (!app) return;
+        app.sharePending = true;
+        app.sharePendingAt = Date.now();
+        try {
+            if (app.screen === 'playing' && app.game && app.game.phase === 'playing') app.setScreen('paused');
+        } catch (e) {}
+    };
+    const endSharePause = () => {
+        reviveState.sharePending = false;
+        const app = globalThis.__mazeHunter;
+        if (app) app.sharePending = false;
+    };
     const finishRevive = (why) => {
         if (!revivePendingCb) return;
-        const cb = revivePendingCb;
         revivePendingCb = null;
         reviveState.pending = false;
         reviveState.mode = '';
-        reviveState.result = why || 'granted';
+        reviveState.result = why || 'shared';
         if (reviveTimer) { clearTimeout(reviveTimer); reviveTimer = null; }
-        reviveState.granted++;
-        cb(true);
+        endSharePause();
+        // 老泡儿 2026-12-28：分享完成不自动复活——只给「复活资格」，玩家自己按「点此复活」才续命
+        // （之前 onShow/2.5s 兜底直接复活，分享面板还没关游戏就开跑，回来人已经死了）
+        reviveState.armed = true;
+        const app = globalThis.__mazeHunter;
+        if (app) {
+            app.reviveArmed = true;
+            try { if (typeof app.setBanner === 'function' && typeof t === 'function') app.setBanner(t('reviveReadyTip')); } catch (e) {}
+        }
     };
     globalThis.__mazeReviveByShare = (grant) => {
         if (typeof grant !== 'function') return;
@@ -10279,6 +10418,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         revivePendingCb = grant;
         reviveState.pending = true;
         reviveState.mode = 'friend';
+        beginSharePause();
         let called = false;
         if (typeof wx.shareAppMessage === 'function') {
             try {
@@ -10291,7 +10431,16 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 called = true;
             } catch (e) {}
         }
-        if (!called) { finishRevive('direct'); return; }
+        if (!called) {
+            // 没有分享 API（降级）：没得分享就直接复活，不用再点一次
+            revivePendingCb = null;
+            reviveState.pending = false;
+            reviveState.mode = '';
+            reviveState.result = 'direct';
+            endSharePause();
+            grant();
+            return;
+        }
         if (reviveTimer) clearTimeout(reviveTimer);
         reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
     };

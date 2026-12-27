@@ -3431,15 +3431,16 @@ ok('屏幕常亮 / 扣命震动 / 热启动分享来源记账', () => {
 });
 
 
-ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复活；朋友圈/兜底/次数上限/无 API 降级，广告代码保留但停用', () => {
+ok('分享复活：阵亡页「分享复活」拉起转发 → 分享期间冻结、回来只给资格不自动复活，玩家自己点「点此复活」才续命；朋友圈/兜底/次数上限/无 API 降级，广告代码保留但停用', () => {
     // 文案：看广告 → 分享（中英）
     const T0 = sandbox.__mazeTest;
     assert(T0.I18N.zh.reviveAd === '分享复活' && T0.I18N.zh.reviveLeft.indexOf('分享复活') === 0, '中文续命文案应改分享复活，实为 ' + T0.I18N.zh.reviveAd + ' / ' + T0.I18N.zh.reviveLeft);
     assert(T0.I18N.en.reviveAd === 'Share to Revive' && T0.I18N.en.reviveLeft.indexOf('Share to Revive') === 0, '英文续命文案应改 Share to Revive，实为 ' + T0.I18N.en.reviveAd + ' / ' + T0.I18N.en.reviveLeft);
+    assert(T0.I18N.zh.reviveReady === '点此复活' && T0.I18N.en.reviveReady === 'Tap to Revive', '分享完成后按钮文案应为 点此复活 / Tap to Revive');
     assert(src.indexOf("MAZE_REVIVE_BY_AD = false") >= 0 && src.indexOf('__mazeAd') >= 0, '广告代码应保留但开关停用（MAZE_REVIVE_BY_AD=false）');
     assert(src.indexOf("reviveAd: '看广告续命'") < 0 && src.indexOf("reviveAd: 'Watch Ad +1 Life'") < 0, 'game.js 里不应再出现看广告续命文案');
 
-    // ① 好友转发 → onShow 回来复活
+    // ① 好友转发 → 分享期间冻结、onShow 回来只武装资格（不自动复活）→ 玩家自己点按钮才复活
     const shareCalls = [];
     const onShowCbs = [];
     let timelineCb = null;
@@ -3461,13 +3462,21 @@ ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复�
         '转发应带复活 query + 5:4 卡面图 + 标题，实为 ' + JSON.stringify(shareCalls[0]));
     assert(W.revive.pending === true && W.revive.shareCalls === 1 && W.revive.mode === 'friend', '应进入待复活状态，实为 ' + JSON.stringify(W.revive));
     assert(app.game.phase === 'dead', '分享面板回来前还没复活，实为 ' + app.game.phase);
+    assert(app.sharePending === true && W.revive.sharePending === true, '分享面板拉起期间应冻结对局（sharePending=true），实为 ' + app.sharePending);
     onShowCbs.forEach((cb) => cb({ query: {} }));
-    assert(app.game.phase === 'playing' && app.game.lives === 1 && app.reviveUsed === 1, 'onShow 回来应复活（1 命、续命计数 1），实为 ' + app.game.phase + '/' + app.game.lives + '/' + app.reviveUsed);
-    assert(W.revive.granted === 1 && W.revive.pending === false && W.revive.result === 'onshow', '复活结果应为 onshow，实为 ' + JSON.stringify(W.revive));
+    assert(app.game.phase === 'dead' && app.reviveUsed === 0 && W.revive.granted === 0,
+        'onShow 回来不应自动复活（老泡儿 2026-12-28：分享完让玩家自己按开始），实为 ' + app.game.phase + '/' + app.reviveUsed + '/' + W.revive.granted);
+    assert(app.reviveArmed === true && W.revive.armed === true && W.revive.pending === false && W.revive.result === 'onshow',
+        '分享完成只给复活资格（armed），实为 ' + JSON.stringify(W.revive));
+    assert(app.sharePending === false && W.revive.sharePending === false, '回到前台应解冻 sharePending');
+    env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+    assert(app.game.phase === 'playing' && app.game.lives === 1 && app.reviveUsed === 1 && app.reviveArmed === false,
+        '玩家自己点「点此复活」才复活（1 命、续命计数 1），实为 ' + app.game.phase + '/' + app.game.lives + '/' + app.reviveUsed);
+    assert(W.revive.granted === 1, '实际续命次数应为 1，实为 ' + W.revive.granted);
     const p1 = app.game.getLocalPlayer();
     assert(p1 && p1.invincible === 2.5, '复活保护 2.5s 应生效，实为 ' + (p1 && p1.invincible));
 
-    // ② 第 2 次：2.5 秒兜底定时器（开发者工具/个别机型不回 onShow）
+    // ② 第 2 次：2.5 秒兜底定时器（开发者工具/个别机型不回 onShow）→ 到点同样只给资格，不自动复活
     const timers = [];
     env.sb.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
     env.sb.clearTimeout = () => {};
@@ -3476,17 +3485,26 @@ ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复�
     assert(shareCalls.length === 2 && timers.length === 1 && timers[0].ms === 2500, '应挂 2500ms 兜底定时器，实为 ' + timers.map((x) => x.ms));
     assert(app.game.phase === 'dead', '定时器未到不复活');
     timers[0].fn();
-    assert(app.game.phase === 'playing' && app.reviveUsed === 2 && W.revive.result === 'timeout', '兜底到点应复活，实为 ' + app.game.phase + ' ' + W.revive.result);
+    assert(app.game.phase === 'dead' && app.reviveArmed === true && W.revive.result === 'timeout',
+        '兜底到点只给资格不自动复活，实为 ' + app.game.phase + ' ' + W.revive.result);
+    env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+    assert(app.game.phase === 'playing' && app.reviveUsed === 2 && W.revive.granted === 2,
+        '点「点此复活」后复活，实为 ' + app.game.phase + '/' + app.reviveUsed + '/' + W.revive.granted);
 
-    // ③ 第 3 次：朋友圈分享（右上角菜单）回来复活
+    // ③ 第 3 次：朋友圈分享（右上角菜单）→ 回来同样只给资格，自己点才复活
     assert(typeof timelineCb === 'function', '应注册 onShareTimeline');
+    app.game.phase = 'dead';
     const tl = timelineCb();
     assert(tl && tl.imageUrl === 'assets/share-timeline-500x500.jpg' && W.revive.timelineShared === true && W.revive.timelineCalls === 1,
         '分享朋友圈应记账，实为 ' + JSON.stringify({ tl, r: W.revive }));
-    app.game.phase = 'dead';
+    assert(app.sharePending === true, '分享朋友圈也应冻结对局');
     onShowCbs.forEach((cb) => cb({ query: {} }));
-    assert(app.game.phase === 'playing' && app.reviveUsed === 3 && W.revive.result === 'timeline', '朋友圈分享回来应复活，实为 ' + app.game.phase + '/' + app.reviveUsed + '/' + W.revive.result);
+    assert(app.game.phase === 'dead' && app.reviveArmed === true && W.revive.result === 'timeline',
+        '朋友圈分享回来只给资格不自动复活，实为 ' + app.game.phase + '/' + W.revive.result);
     assert(W.revive.timelineShared === false, '朋友圈记账用完应清零');
+    env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+    assert(app.game.phase === 'playing' && app.reviveUsed === 3 && W.revive.granted === 3,
+        '朋友圈分享后点「点此复活」才复活，实为 ' + app.game.phase + '/' + app.reviveUsed + '/' + W.revive.granted);
 
     // ④ 次数上限：用完不再拉分享
     if (maxRevive <= 3) {
@@ -3496,12 +3514,142 @@ ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复�
         assert(shareCalls.length === before && app.game.phase === 'dead', '续命次数用完不应再拉分享，实为 ' + shareCalls.length);
     }
 
-    // ⑤ 无分享 API 降级：直接复活
+    // ⑤ 无分享 API 降级：没得分享，直接复活（direct）
     const env2 = makeWxEnv({});
     env2.tap(env2.T.HOME_START.x, env2.T.HOME_START.y);
     env2.app.game.phase = 'dead';
     env2.tap(env2.T.OVERLAY_AD.x, env2.T.OVERLAY_AD.y);
     assert(env2.app.game.phase === 'playing' && env2.W.revive.result === 'direct', '无 wx.shareAppMessage 应直接复活（direct），实为 ' + env2.app.game.phase + ' ' + env2.W.revive.result);
+});
+
+// ===== 老泡儿 2026-12-28：分享期间游戏暂停 + 分享完自己按继续 =====
+ok('分享期间游戏暂停：局内右上角分享 → 自动切暂停卡并冻结主循环，回来保持暂停，玩家按「继续游戏」才开跑', () => {
+    let shareCb = null;
+    const onShowCbs = [];
+    const env = makeWxEnv({
+        onShareAppMessage: (cb) => { shareCb = cb; },
+        onShow: (cb) => { onShowCbs.push(cb); },
+    });
+    const app = env.app, T = env.T;
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    assert(app.screen === 'playing' && app.game.phase === 'playing', '应先进入对局');
+    assert(typeof shareCb === 'function', '应注册 onShareAppMessage');
+    const cfg = shareCb();
+    assert(cfg && cfg.title && cfg.imageUrl === 'assets/share-friend-600x480.jpg', '分享配置应正常返回');
+    assert(app.screen === 'paused' && app.sharePending === true, '局内分享拉起时游戏应切暂停并冻结，实为 ' + app.screen + '/' + app.sharePending);
+    assert(src.indexOf('!app.sharePending)') >= 0 && src.indexOf('app.sharePending && Date.now()') >= 0,
+        '主循环应受 sharePending 守卫（分享期间不推进对局）+ 30 秒兜底解冻');
+    // 回来：解冻但保持暂停，不偷跑
+    onShowCbs.forEach((cb) => cb({ query: {} }));
+    assert(app.sharePending === false && app.screen === 'paused', '回来应解冻但保持暂停（玩家自己按继续），实为 ' + app.sharePending + '/' + app.screen);
+    env.tap(T.PAUSE_RESUME.x, T.PAUSE_RESUME.y);
+    assert(app.screen === 'playing', '按「继续游戏」才恢复对局，实为 ' + app.screen);
+});
+
+// ===== 老泡儿 2026-12-28：N 键局内换图保留命/分/尾巴（不再白送满命、清零本轮分）=====
+ok('N 键局内换图：命/头命/爆头计数/尾巴长度/本轮分原样保留，只换同关新图（不再满命+清零）', () => {
+    const env = makeWxEnv();
+    const app = env.app, T = env.T;
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    assert(app.screen === 'playing' && app.game.phase === 'playing', '应先进入对局');
+    // 造一个残局：2 命、头命 1、本轮已累计 80 分、当前关 120 分、尾巴 7 节、爆头 2
+    app.game.lives = 2;
+    app.game.headLives = 1;
+    app.game.score = 120;
+    app.game.headShots = 2;
+    const p = app.game.getLocalPlayer();
+    const at = p.cells[0];
+    p.cells = Array.from({ length: 7 }, () => ({ x: at.x, y: at.y }));
+    // 本轮累计分：先通过 runScore 可写路径造——直接走一次胜利结算不现实，改用 app.runScore 只读；改测 score 保留即可
+    const beforeScore = app.game.score;
+    app.nextMap();
+    while (timers.length) timers.shift()();
+    assert(app.game.phase === 'playing', '换图后应仍是 playing，实为 ' + app.game.phase);
+    assert(app.game.lives === 2, 'N 键换图应保留剩余命数（不再白送满命），实为 ' + app.game.lives);
+    assert(app.game.headLives === 1, '头命应保留，实为 ' + app.game.headLives);
+    assert(app.game.headShots === 2, '爆头计数应保留，实为 ' + app.game.headShots);
+    assert(app.game.player.cells.length === 7, '尾巴长度应保留，实为 ' + app.game.player.cells.length);
+    assert(app.game.score === 0 && app.runScore === beforeScore, '本轮分应并入 runScore 不清零（runScore=' + app.runScore + '，当关新局从 0 起）');
+    // 反例：死亡重开仍要归零（别把 keepRun 漏到重开路径）
+    app.game.phase = 'dead';
+    app.restart();
+    while (timers.length) timers.shift()();
+    assert(app.game.lives === T.TUNING.maxLives && app.runScore === 0, '阵亡重开应回到满命+本轮分清零，实为 ' + app.game.lives + '/' + app.runScore);
+});
+
+// ===== 老泡儿 2026-12-28：大地图玩完换小地图，进场 NPC 数量还按大图档位（10 条）的 bug =====
+ok('地图档位切换重建：大地图阵亡回首页换小图 → 进场按小图预设（3 条 NPC / 10 杀），不再沿用大图那批', () => {
+    const env = makeWxEnv();
+    const app = env.app, T = env.T;
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    // 选大地图 → 开局（异步生成直接同步跑）
+    app.openHomePanel('settings');
+    env.tap(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);
+    app.closeHomePanel();
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    while (timers.length) timers.shift()();
+    assert(T.getMapSize() === 'large', '应切到大地图，实为 ' + T.getMapSize());
+    assert(app.game.enemies.length === 10 && T.TUNING.enemiesOnField === 10 && T.TUNING.killsToWin === 30,
+        '大地图开局应是 10 条 NPC / 30 杀，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
+    // 大地图阵亡 → 回首页 → 设置里换小图
+    app.game.phase = 'dead';
+    app.setScreen('home');
+    app.openHomePanel('settings');
+    env.tap(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
+    assert(T.getMapSize() === 'small', '应切回小地图，实为 ' + T.getMapSize());
+    assert(T.TUNING.enemiesOnField === 3 && T.TUNING.killsToWin === 10, '换档后 TUNING 应立刻回小图预设，实为 ' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
+    app.closeHomePanel();
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    while (timers.length) timers.shift()();
+    assert(app.screen === 'playing' && app.game.phase === 'playing', '应进入小图新局');
+    assert(app.game.enemies.length === 3, '小图进场应是 3 条 NPC（不能沿用大图那批 10 条），实为 ' + app.game.enemies.length);
+    assert(app.game.enemiesRemaining === 10 && T.TUNING.killsToWin === 10, '小图击杀目标应是 10，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
+});
+
+// ===== 老泡儿 2026-12-28：暴走期间整段持续沙沙 + 恐怖感加强 =====
+ok('暴走音床：整段狂暴期间持续沙沙 + 低鸣恐怖底噪（updateRage 按狂暴进出自动开关），不再只响一遍', () => {
+    let oscCount = 0, noiseCount = 0;
+    const ac = {
+        state: 'running', currentTime: 0, sampleRate: 44100, destination: {},
+        createOscillator() { oscCount++; return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} }; },
+        createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; },
+        createBuffer(ch, len, sr) { return { sampleRate: sr, getChannelData: () => new Float32Array(len) }; },
+        createBufferSource() { noiseCount++; return { buffer: null, loop: false, connect() {}, start() {}, stop() {} }; },
+        createBiquadFilter() { return { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: { setValueAtTime() {} }, connect() {} }; },
+    };
+    const env = makeWxEnv({ createWebAudioContext: () => ac });
+    const app = env.app, T = env.T;
+    // ① 音源本身：3 个低鸣振荡器（55 / 58.3 / 110Hz 叠拍）+ 1 路循环噪声（沙沙）；重复 start 不叠层
+    const sfx = T.createSfx();
+    const o0 = oscCount, n0 = noiseCount;
+    sfx.startRageLoop();
+    assert(oscCount - o0 === 3 && noiseCount - n0 === 1, '音床应起 3 个低鸣振荡器 + 1 路循环噪声（沙沙），实为 ' + (oscCount - o0) + '/' + (noiseCount - n0));
+    sfx.startRageLoop();
+    assert(oscCount - o0 === 3 && noiseCount - n0 === 1, '重复 startRageLoop 不应叠节点，实为 ' + (oscCount - o0) + '/' + (noiseCount - n0));
+    sfx.stopRageLoop();
+    // ② 对局里：updateRage 按狂暴进出自动开/关——整段狂暴都响，狂暴一结束就停
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    const g = app.game;
+    const e = g.enemies[0];
+    e.warning = 0; e.alive = true;
+    g.enemies = [e];
+    const calls = [];
+    const orig = g.events.onRageLoop;
+    g.events.onRageLoop = (on) => { calls.push(on); if (orig) orig(on); };
+    e.rageWarnTimer = 0.01;
+    g.updateRage(0.02);
+    assert(e.rageTimer > 0 && g.rageLoopOn === true && calls.join(',') === 'true', '预警结束进狂暴应同时开音床，实为 rageTimer=' + e.rageTimer + ' loop=' + g.rageLoopOn + ' calls=' + calls.join(','));
+    for (let i = 0; i < 100; i++) g.updateRage(0.05);
+    assert(g.rageLoopOn === true && calls.length === 1, '整段狂暴期间音床保持开着、不重复开关，实为 calls=' + calls.join(','));
+    e.rageTimer = 0.01;
+    g.updateRage(0.05);
+    assert(g.rageLoopOn === false && calls.join(',') === 'true,false', '狂暴结束应自动关音床，实为 ' + calls.join(','));
+    // ③ 主循环兜底：不在 playing（阵亡/结算）就停音床
+    assert(src.indexOf("app.game.rageLoopOn && app.game.phase !== 'playing'") >= 0, '主循环应有「非 playing 停音床」兜底');
+    assert(src.indexOf('onRageLoop:') >= 0 && src.indexOf('startRageLoop') >= 0 && src.indexOf('stopRageLoop') >= 0, 'onRageLoop 事件与 start/stopRageLoop 应已接线');
 });
 
 // ===== 老泡儿 2026-12-28：PC 端原生键盘（wx.onKeyDown/onKeyUp，基础库 3.6.0+ 仅 PC 回调）=====

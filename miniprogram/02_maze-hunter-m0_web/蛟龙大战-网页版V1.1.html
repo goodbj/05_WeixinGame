@@ -3124,6 +3124,7 @@ const I18N = {
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）',
+        reviveReady: '点此复活', reviveReadyTip: '分享完成！点「点此复活」再战',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
@@ -3137,6 +3138,7 @@ const I18N = {
         mazeName: '随机迷巢 {0}',
         level5Name: '棋盘死阵',
         tip: '手机：左下摇杆移动 / 中间开始暂停 / 右下开火 · 电脑：WASD/方向键 + 空格 + P',
+        keyMove: 'WASD', keyFire: '空格', keyPause: 'P / Esc',
     },
     en: {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
@@ -3151,6 +3153,7 @@ const I18N = {
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)',
+        reviveReady: 'Tap to Revive', reviveReadyTip: 'Shared! Tap "Tap to Revive" to continue',
         newRecord: '★ NEW RECORD ★', level: 'Level {0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
@@ -3164,6 +3167,7 @@ const I18N = {
         mazeName: 'Random Maze {0}',
         level5Name: 'Checker Trap',
         tip: 'Mobile: joystick to move / center start-pause / fire button · PC: WASD/Arrows + Space + P',
+        keyMove: 'WASD', keyFire: 'SPACE', keyPause: 'P / Esc',
     },
 };
 let LANG = 'zh';
@@ -3510,8 +3514,79 @@ function createSfx() {
     };
     // 金属墙音效限流（老泡儿 2026-12-28）：子弹连续撞墙时别叠成一锅糊，60ms 内只播一次。
     let lastWall = 0;
+    // 暴走音床（老泡儿 2026-12-28）：「暴走期间都要沙沙声，恐怖感再加强点」——
+    // 整段狂暴期间持续不断的循环底噪：① 噪声缓冲循环 + 带通扫频（1700→3600Hz）= 一直「沙——沙——」的风声；
+    // ② 55Hz + 58.3Hz 微微失谐的低鸣叠拍（约 3.3Hz 嗡嗡颤）+ 110Hz 泛音 = 瘆人的压迫感。
+    const rampTo = (param, to, t0, dur) => {
+        try {
+            if (!param) return;
+            if (typeof param.linearRampToValueAtTime === 'function') param.linearRampToValueAtTime(to, t0 + dur);
+            else if (typeof param.setValueAtTime === 'function') param.setValueAtTime(to, t0 + dur);
+        } catch (e) {}
+    };
+    let rageLoopNodes = null;
+    const startRageLoop = () => {
+        if (rageLoopNodes) return;
+        const ac = ensure();
+        if (!ac) return;
+        try {
+            const t0 = ac.currentTime;
+            const nodes = { ac, src: null, windGain: null, drone: null, oscs: [] };
+            // ① 沙沙风声：噪声缓冲循环 + 带通扫频，整段暴走一直在响
+            const buf = (typeof getNoiseBuf === 'function') ? getNoiseBuf(ac) : null;
+            if (buf && typeof ac.createBufferSource === 'function' && typeof ac.createBiquadFilter === 'function') {
+                const src = ac.createBufferSource();
+                src.buffer = buf;
+                try { src.loop = true; } catch (e) {}
+                const flt = ac.createBiquadFilter();
+                flt.type = 'bandpass';
+                flt.frequency.setValueAtTime(1700, t0);
+                if (typeof flt.frequency.exponentialRampToValueAtTime === 'function') flt.frequency.exponentialRampToValueAtTime(3600, t0 + 2.0);
+                if (flt.Q && typeof flt.Q.setValueAtTime === 'function') flt.Q.setValueAtTime(0.8, t0);
+                const g = ac.createGain();
+                g.gain.setValueAtTime(0.0001, t0);
+                rampTo(g.gain, 0.13, t0, 0.6);
+                src.connect(flt); flt.connect(g); g.connect(ac.destination);
+                src.start(t0);
+                nodes.src = src; nodes.windGain = g;
+            }
+            // ② 恐怖低鸣：55Hz + 58.3Hz 微微失谐叠拍 + 110Hz 泛音，缓慢淡入
+            const drone = ac.createGain();
+            drone.gain.setValueAtTime(0.0001, t0);
+            rampTo(drone.gain, 0.085, t0, 1.2);
+            drone.connect(ac.destination);
+            for (const f of [55, 58.3, 110]) {
+                const o = ac.createOscillator();
+                o.type = 'sine';
+                o.frequency.setValueAtTime(f, t0);
+                const og = ac.createGain();
+                og.gain.setValueAtTime(f > 100 ? 0.3 : 1, t0);
+                o.connect(og); og.connect(drone);
+                o.start(t0);
+                nodes.oscs.push(o);
+            }
+            nodes.drone = drone;
+            rageLoopNodes = nodes;
+        } catch (e) { rageLoopNodes = null; }
+    };
+    const stopRageLoop = () => {
+        const nodes = rageLoopNodes;
+        if (!nodes) return;
+        rageLoopNodes = null;
+        try {
+            const t0 = nodes.ac.currentTime;
+            rampTo(nodes.windGain && nodes.windGain.gain, 0.0001, t0, 0.4);
+            rampTo(nodes.drone && nodes.drone.gain, 0.0001, t0, 0.4);
+            setTimeout(() => {
+                try { if (nodes.src) nodes.src.stop(); } catch (e) {}
+                for (const o of nodes.oscs) { try { o.stop(); } catch (e) {} }
+            }, 600);
+        } catch (e) {}
+    };
     return {
         unlock() { ensure(); },
+        startRageLoop,
+        stopRageLoop,
         play(name) {
             switch (name) {
                 case 'shoot': {
@@ -5529,6 +5604,36 @@ function roundedRect(ctx, x, y, w, h, r) {
     ctx.quadraticCurveTo(x, y, x + radius, y);
     ctx.closePath();
 }
+/** PC 端热键名外显开关（老泡儿 2026-12-28）：微信 PC 端（windows/mac）或桌面浏览器才标键帽，手机端不显示。 */
+const SHOW_KEY_HINTS = (() => {
+    try {
+        const wx = typeof globalThis !== 'undefined' ? globalThis.wx : undefined;
+        if (wx && (typeof wx.getDeviceInfo === 'function' || typeof wx.getSystemInfoSync === 'function')) {
+            const info = typeof wx.getDeviceInfo === 'function' ? wx.getDeviceInfo() : wx.getSystemInfoSync();
+            const p = String((info && info.platform) || '').toLowerCase();
+            return p === 'windows' || p === 'mac';
+        }
+        if (typeof navigator !== 'undefined')
+            return !/Mobi|Android|iPhone|iPad|iPod/i.test(String(navigator.userAgent || ''));
+    } catch (e) {}
+    return false;
+})();
+/** 画一个小键帽热键徽记（label 如 'P' / '空格' / 'WASD'），中心 (cx, cy)；非 PC 端直接跳过。 */
+function drawKeyHint(ctx, label, cx, cy) {
+    if (!SHOW_KEY_HINTS || !label) return;
+    ctx.save();
+    ctx.font = '700 7px "Microsoft YaHei", "PingFang SC", sans-serif';
+    const tw = (ctx.measureText && ctx.measureText(label).width) || 0;
+    const w = Math.max(12, Math.ceil(tw) + 8), h = 11;
+    const x = Math.round(cx - w / 2), y = Math.round(cy - h / 2);
+    ctx.fillStyle = 'rgba(4,14,30,0.92)';
+    roundedRect(ctx, x, y, w, h, 3.5); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,225,255,0.85)'; ctx.lineWidth = 1;
+    roundedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 3); ctx.stroke();
+    ctx.fillStyle = '#dff4ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+    ctx.restore();
+}
 function text(ctx, str, x, y, size, color, align = 'left', weight = '600') {
     ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.textAlign = align;
@@ -5885,6 +5990,7 @@ function drawTouchControls(ctx, app) {
     ctx.beginPath();
     ctx.arc(jx + app.control.joyX * jr * 0.55, jy + app.control.joyY * jr * 0.55, jk, 0, Math.PI * 2);
     ctx.fill();
+    drawKeyHint(ctx, t('keyMove'), jx, jy + jr + 9); // PC 热键名：摇杆 = WASD / 方向键
     // 中心按钮三态：开始 → 暂停 → 继续；结算后回到「开始」（点了开始=重开并开跑）
     const { x: px, y: py, r: pr } = PAUSE_BUTTON;
     const over = app.game.phase !== 'playing' && app.game.phase !== 'victory_delay';
@@ -5896,6 +6002,7 @@ function drawTouchControls(ctx, app) {
     ctx.fill();
     ctx.fillStyle = playState ? '#07131d' : '#9fd8e8';
     text(ctx, label, px, py, 13, playState ? '#07131d' : '#9fd8e8', 'center', '700');
+    drawKeyHint(ctx, 'P', px + pr - 2, py + pr - 2); // PC 热键名：开始/暂停键 = P（暂停卡里写明 P / Esc）
     // 开火按钮 + 冷却环
     const fireX = VIEW_W - 56;
     const fireY = y + 64;
@@ -5915,6 +6022,7 @@ function drawTouchControls(ctx, app) {
         ctx.stroke();
     }
     text(ctx, t('fire'), fireX, fireY, 13, '#fff', 'center', '700');
+    drawKeyHint(ctx, t('keyFire'), fireX, fireY + 42); // PC 热键名：开火 = 空格 / J
     // 语言切换按钮（底栏左上角）：中文显示 EN，英文显示 中
     const lg = LANG_BUTTON;
     ctx.fillStyle = '#1c3a4a';
@@ -6343,15 +6451,18 @@ function boot() {
         },
     });
     /** 开一局：level 指定关卡，applyLevel 叠加难度，随机新地图；第5关用固定棋盘格模板。 */
-    const startLevel = (level, prefetched) => {
+    const startLevel = (level, prefetched, keepRun) => {
         // 过关进下一关：命数（含奖励头命）和尾巴长度都原样带过去，不因新建 Game 被重置回满（重打本关/开局仍重置）。
         // 注意：普通命允许带 0（只剩头命），所以必须用 !== null 判断，不能用 truthy 把 0 漏掉。
-        const carryLives = app.game && app.game.phase === 'victory' && app.game.lives >= 0 ? app.game.lives : null;
-        const carryHeadLives = app.game && app.game.phase === 'victory' && app.game.headLives >= 0 ? app.game.headLives : null;
-        const carryHeadShots = app.game && app.game.phase === 'victory' && app.game.headShots >= 0 ? app.game.headShots : null;
-        const carryLength = app.game && app.game.phase === 'victory' && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
-        // 分数跨关累加：过关（victory）把当关分结算进 runScore；死亡重开（非 victory）清零重来
-        if (app.game && app.game.phase === 'victory') runScore += app.game.score;
+        // keepRun（N 键局内换图，老泡儿 2026-12-28）：换张同关新图而已，命/头命/爆头计数/尾巴长度/本轮分全部原样带着走，
+        // 不能因为换图白送满命、把本轮分清零。
+        const carry = keepRun || (app.game && app.game.phase === 'victory');
+        const carryLives = app.game && carry && app.game.lives >= 0 ? app.game.lives : null;
+        const carryHeadLives = app.game && carry && app.game.headLives >= 0 ? app.game.headLives : null;
+        const carryHeadShots = app.game && carry && app.game.headShots >= 0 ? app.game.headShots : null;
+        const carryLength = app.game && carry && app.game.player.cells.length >= 1 ? app.game.player.cells.length : null;
+        // 分数跨关累加：过关（victory）/ 换图（keepRun）把当关分结算进 runScore；死亡重开（非 victory）清零重来
+        if (app.game && (app.game.phase === 'victory' || keepRun)) runScore += app.game.score;
         else runScore = 0;
         app.level = Math.max(1, Math.min(LEVELS.length, level));
         applyLevel(app.level, app.round);
@@ -6394,12 +6505,12 @@ function boot() {
         if (started && !paused) bgm.play(app.level); // 过关/换关切对应关卡 BGM；初始建局等点开始再播
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
     };
-    const startLevelAsync = (level, usePrefetched) => {
+    const startLevelAsync = (level, usePrefetched, keepRun) => {
         if (generating) return;
         const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;
         // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图
         if (cached) {
-            startLevel(level, cached); // startLevel 里会把 nextTemplateCache 清掉
+            startLevel(level, cached, keepRun); // startLevel 里会把 nextTemplateCache 清掉
             return;
         }
         // 无缓存（或重开/换关）：兜底走异步生成，先画“生成中”提示，别让玩家以为死机
@@ -6410,7 +6521,7 @@ function boot() {
         render(ctx, app); // 立即把“生成中”画出来，别让同步生成把画面冻住像死机
         setTimeout(() => {
             try {
-                startLevel(level, cached);
+                startLevel(level, cached, keepRun);
             } catch (e) {
                 console.error('maze generate failed:', e);
                 setBanner(t('generatingFail'));
@@ -6471,7 +6582,7 @@ function boot() {
         }
         else startLevelAsync(app.level + 1, true);
     };
-    app.nextMap = () => { startLevelAsync(app.level); }; // N 键：再随机一张同关新图
+    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
