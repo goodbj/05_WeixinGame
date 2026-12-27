@@ -3474,16 +3474,17 @@ function createSfx() {
                 }
                 case 'wall': {
                     // 老泡儿 2026-12-28 选定 NO.04 薄铁片叮（试听台 wall/04_thin_tin_ding）：金属薄片非谐泛音，60ms 限流。
+                    // 老泡儿 2026-12-28 拍板：整体音量减半（-50%）。
                     const now = Date.now();
                     if (now - lastWall < 60)
                         break;
                     lastWall = now;
-                    blip(2450, 0.18, 'sine', 0.8);                   // 基音
-                    blip(3920, 0.14, 'sine', 0.65);                  // ×1.6
-                    blip(5880, 0.11, 'sine', 0.5);                   // ×2.4
-                    blip(8085, 0.09, 'sine', 0.35);                  // ×3.3
-                    blip(10900, 0.004, 'square', 0.25);              // 击点
-                    blip(588, 0.06, 'sine', 0.12);                   // 轻体感
+                    blip(2450, 0.18, 'sine', 0.4);                   // 基音
+                    blip(3920, 0.14, 'sine', 0.325);                 // ×1.6
+                    blip(5880, 0.11, 'sine', 0.25);                  // ×2.4
+                    blip(8085, 0.09, 'sine', 0.175);                 // ×3.3
+                    blip(10900, 0.004, 'square', 0.125);             // 击点
+                    blip(588, 0.06, 'sine', 0.06);                   // 轻体感
                     break;
                 }
                 case 'kill':
