@@ -3945,6 +3945,34 @@ function createSfx() {
                     blip(180, 0.30, 'sine', 0.05, 60, 0.40);                   // 三次爆谐波（harm 0.12）
                     break;
                 }
+                case 'sparkBurst': {
+                    // NPC 死端自爆（老泡儿 2026-12-28 选定 NO.03 炸裂带火星，试听台 crash-win/03_spark_burst）：
+                    // 共用撞击「咚」（与 crashWin/crashLose 逐行一致）+ 更亮的主爆（bright=1.2）+ 高频炸裂 + 低频轰 + 短余震
+                    // + 10 颗 500~1800Hz 碎屑火星「噼啪」散落（shards seed 937），约 1.5 秒。
+                    blip(150, 0.20, 'sine', 0.95, 52);                         // 共用撞击「咚」重击（crash_impact 150→52）
+                    blip(300, 0.20, 'sine', 0.21, 104);                        // 重击二次谐波（harm 0.22）
+                    noiseBurst(0.06, 0.75, 'bandpass', 1870, 0.8);             // 脆裂噪声（800~4370 带通）
+                    blip(95, 0.15, 'sine', 0.55, 38, 0.01);                    // 体感下潜
+                    noiseBurst(0.10, 0.3, 'bandpass', 880, 0.8);               // 气声
+                    noiseBurst(0.16, 0.95, 'bandpass', 1095, 0.8, undefined, 0.08);  // 主爆点：更亮的宽带脆爆（384~3120，bright=1.2）
+                    noiseBurst(0.07, 0.60, 'bandpass', 2596, 0.8, undefined, 0.08);  // 主爆高频炸裂点（1080~6240）
+                    blip(118, 0.34, 'sine', 0.95, 38, 0.08);                   // 主爆低频轰 118→38
+                    blip(236, 0.34, 'sine', 0.21, 76, 0.08);                   // 低频轰二次谐波（harm 0.22）
+                    blip(62, 0.50, 'sine', 0.65, 26, 0.09);                    // 超低频体感 62→26
+                    noiseBurst(0.42, 0.70, 'bandpass', 285, 0.8, undefined, 0.09);   // 中低噪声团（爆炸体 90~900）
+                    noiseBurst(1.0, 0.40, 'bandpass', 108, 0.8, undefined, 0.13);    // 短余震（45~260，1.0s）
+                    blip(1212, 0.07, 'sine', 0.32, undefined, 0.13);           // 火星① 1212Hz
+                    blip(1418, 0.07, 'sine', 0.28, undefined, 0.16);           // 火星② 1418Hz
+                    blip(1656, 0.07, 'sine', 0.21, undefined, 0.23);           // 火星③ 1656Hz
+                    blip(1111, 0.07, 'sine', 0.27, undefined, 0.32);           // 火星④ 1111Hz
+                    blip(1537, 0.07, 'sine', 0.19, undefined, 0.38);           // 火星⑤ 1537Hz
+                    blip(1510, 0.07, 'sine', 0.18, undefined, 0.40);           // 火星⑥ 1510Hz
+                    blip(1339, 0.07, 'sine', 0.22, undefined, 0.54);           // 火星⑦ 1339Hz
+                    blip(1559, 0.07, 'sine', 0.34, undefined, 0.59);           // 火星⑧ 1559Hz
+                    blip(547, 0.07, 'sine', 0.14, undefined, 0.61);            // 火星⑨ 547Hz
+                    blip(885, 0.07, 'sine', 0.28, undefined, 0.63);            // 火星⑩ 885Hz
+                    break;
+                }
                 case 'wall': {
                     // 老泡儿 2026-12-28 换 NO.02 咔嚓折断（试听台 tail/02_kacha_break）：薄铁片叮太抢眼。
                     // 双击「咔嚓」两段断 + 低音垫底 + 轻脆叮（木头折断感）；先在原声基础上降低 50%（老泡儿 2026-12-28 定），60ms 限流防叠音。
@@ -9323,7 +9351,7 @@ function boot() {
         onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）
         onKill: (victim, _p, isHead) => {
             if (isHead) sfx.play('headshot'); // 子弹爆头（打中 NPC 头部）→ NO.07 拔节啵（老泡儿 2026-12-28 选定）
-            else if (isHead !== false) sfx.play('kill'); // 死端自爆仍用旧 kill 音；撞赢（false）已由 onCrashWin 接管
+            else if (isHead !== false) sfx.play('sparkBurst'); // NPC 死端自爆 → NO.03 炸裂带火星（老泡儿 2026-12-28 选定）；撞赢（false）已由 onCrashWin 接管
             shake = 8;
             if (isHead) {
                 totalHeadShots++; // 跨局累计爆头：重开/过关都不丢，奖励持续可拿

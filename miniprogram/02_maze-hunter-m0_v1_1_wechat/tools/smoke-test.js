@@ -506,6 +506,14 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(noiseCount - beforeWinNoise === 8, 'crashWin 应新增 8 路噪声（撞击2+主爆点+高频炸裂+中低噪声团+余震+二次爆点+三次爆点），实为 ' + (noiseCount - beforeWinNoise));
     assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(112) >= 0 && playedFreqs.indexOf(100) >= 0 && playedFreqs.indexOf(90) >= 0,
         'crashWin 应含 150Hz 共用撞击重击与 112/100/90Hz 三连爆低频起音');
+    // NPC 死端自爆（老泡儿 2026-12-28 选定 NO.03 炸裂带火星，试听台 crash-win/03_spark_burst）：
+    // 共用撞击咚（2 osc + 1 下潜）+ 主爆低频轰 2 + 超低频 1 + 10 颗火星 ping = 16 osc；撞击噪声 2 + 主爆点/高频/中低/余震 4 = 6 noise
+    const beforeSpark = oscCount, beforeSparkNoise = noiseCount;
+    sfx.play('sparkBurst');
+    assert(oscCount - beforeSpark === 16, 'sparkBurst 应新增 16 个 oscillator（撞击2+下潜1+主爆低频2+超低频1+火星10），实为 ' + (oscCount - beforeSpark));
+    assert(noiseCount - beforeSparkNoise === 6, 'sparkBurst 应新增 6 路噪声（撞击2+主爆点+高频炸裂+中低噪声团+余震），实为 ' + (noiseCount - beforeSparkNoise));
+    assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(118) >= 0 && playedFreqs.indexOf(62) >= 0 && playedFreqs.indexOf(1212) >= 0 && playedFreqs.indexOf(547) >= 0,
+        'sparkBurst 应含 150Hz 共用撞击重击、118/62Hz 主爆低频与 1212/547Hz 火星碎屑');
     // 吃果金币音（老泡儿 2026-12-28）：B5→E6 经典金币双音 + 亮泛音（3 osc）
     const beforeCoin = oscCount, beforeCoinNoise = noiseCount;
     sfx.play('coin');
@@ -655,8 +663,8 @@ ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆�
         '对撞胜利分支应调 onCrashWin');
     assert(src.indexOf("onCrashWin: () => { sfx.play('crashWin'); }") >= 0,
         'makeGame 应把 onCrashWin 挂到 sfx.play(crashWin)');
-    assert(src.indexOf("if (isHead) sfx.play('headshot');") >= 0 && src.indexOf("else if (isHead !== false) sfx.play('kill');") >= 0,
-        '撞赢（isHead===false）时 onKill 不应再播旧 kill 音（由 onCrashWin 接管）；爆头走 headshot');
+    assert(src.indexOf("if (isHead) sfx.play('headshot');") >= 0 && src.indexOf("else if (isHead !== false) sfx.play('sparkBurst');") >= 0,
+        '撞赢（isHead===false）时 onKill 不应再播 kill 音（由 onCrashWin 接管）；爆头走 headshot；死端自爆走 sparkBurst');
     // 动态：长玩家撞短 NPC → onCrashWin 触发 1 次，onKill 第三参 isHead=false，玩家不掉命
     const t = sandbox.__mazeTest;
     const mkSnake = (cur, prev, len) => ({
@@ -681,6 +689,39 @@ ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆�
     assert(killIsHead === false, '撞赢时 onKill 第三参 isHead 应为 false，实为 ' + killIsHead);
     assert(g.lives === 2, '撞赢不应扣命，实为 ' + g.lives);
     assert(e.alive === false, '撞赢后 NPC 应死亡');
+});
+
+ok('NPC 死端自爆：onKill（不传 isHead）→ sfx.play(sparkBurst)（NO.03 炸裂带火星），爆头/撞赢不受影响', () => {
+    // 静态接线：createSfx 有 sparkBurst 分支（照试听台 crash-win/03_spark_burst 配方合成）
+    assert(src.indexOf("case 'sparkBurst'") >= 0, 'createSfx 应有 sparkBurst 分支（NO.03 炸裂带火星）');
+    assert(src.indexOf("noiseBurst(0.16, 0.95, 'bandpass', 1095, 0.8, undefined, 0.08)") >= 0, 'sparkBurst 应含更亮主爆点（384~3120，bright=1.2）');
+    assert(src.indexOf("noiseBurst(0.07, 0.60, 'bandpass', 2596, 0.8, undefined, 0.08)") >= 0, 'sparkBurst 应含主爆高频炸裂点（1080~6240）');
+    assert(src.indexOf("blip(118, 0.34, 'sine', 0.95, 38, 0.08)") >= 0, 'sparkBurst 应含主爆低频轰 118→38');
+    assert(src.indexOf("noiseBurst(1.0, 0.40, 'bandpass', 108, 0.8, undefined, 0.13)") >= 0, 'sparkBurst 应含 1.0s 短余震');
+    assert(src.indexOf("blip(1212, 0.07, 'sine', 0.32, undefined, 0.13)") >= 0 && src.indexOf("blip(885, 0.07, 'sine', 0.28, undefined, 0.63)") >= 0,
+        'sparkBurst 应含 10 颗 500~1800Hz 碎屑火星（0.13~0.63s 散落）');
+    assert(src.indexOf("else if (isHead !== false) sfx.play('sparkBurst');") >= 0,
+        'onKill 死端自爆（isHead 未传）应播 sparkBurst（NO.03 炸裂带火星）');
+    assert(src.indexOf("this.retireEnemy(e, 'deadend');") >= 0, '死胡同 10 秒自爆仍走 retireEnemy(e, deadend)');
+    // 动态：retireEnemy(e,'deadend') → onKill 第三参 isHead 为 undefined（不传）→ 走 sparkBurst 分支
+    const t = sandbox.__mazeTest;
+    let killCalls = 0, killArgLen = -1, killIsHead = 'unset';
+    const g = t.createGame(t.generateMaze(7919), 7919, {
+        onKill: function (e, p, isHead) { killCalls++; killArgLen = arguments.length; killIsHead = isHead; },
+    });
+    g.spawnCooldown = 99; g.phase = 'playing';
+    const mkEnemy = (x, y) => ({ cells: [{ x, y }], trail: [{ x, y }, { x, y }], alive: true, warning: 0, color: '#fff', accent: '#fff', label: 'T', kind: 'npc' });
+    const e = mkEnemy(1, 1);
+    g.enemies = [e];
+    g.retireEnemy(e, 'deadend');
+    assert(killCalls === 1, '死端自爆 retireEnemy(deadend) 应触发 1 次 onKill，实为 ' + killCalls);
+    assert(killArgLen === 2 && killIsHead === undefined, '死端自爆 onKill 不传 isHead（undefined）才走 sparkBurst 分支，实为 len=' + killArgLen + ' isHead=' + killIsHead);
+    // 预警中消亡：不记击杀、不播 onKill 音
+    killCalls = 0;
+    const e2 = mkEnemy(2, 2); e2.warning = 1;
+    g.enemies = [e2];
+    g.retireEnemy(e2, 'deadend');
+    assert(killCalls === 0, '预警中消亡不应触发 onKill 音效，实为 ' + killCalls);
 });
 
 ok('老泡儿四项（2026-12-28）：吃果金币音 / 1UP·0.1UP 分音 / 爆头 NO.07 拔节啵 / 撞墙 NO.02 咔嚓折断', () => {
