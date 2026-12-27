@@ -680,9 +680,9 @@ ok('老泡儿四项（2026-12-28）：吃果金币音 / 1UP·0.1UP 分音 / 爆�
         'headshot 应含 900→300 主音与小上滑泡 350→750');
     assert(src.indexOf("if (isHead) sfx.play('headshot');") >= 0, 'onKill 爆头（isHead=true）应播 headshot');
     // ④ 撞墙换 NO.02 咔嚓折断
-    assert(src.indexOf("noiseBurst(0.05, 0.9, 'bandpass', 3150, 0.8)") >= 0 && src.indexOf("noiseBurst(0.08, 0.85, 'bandpass', 1500, 0.8, undefined, 0.055)") >= 0,
-        'wall 应含双击「咔嚓」两段断（0.05s + 延迟 55ms 的 0.08s），按试听台原声响度不再减半');
-    assert(src.indexOf("blip(140, 0.19, 'sine', 0.8, 56, 0.04)") >= 0, 'wall 应含低音垫底 140→56（原声 gain 0.8）');
+    assert(src.indexOf("noiseBurst(0.05, 0.45, 'bandpass', 3150, 0.8)") >= 0 && src.indexOf("noiseBurst(0.08, 0.425, 'bandpass', 1500, 0.8, undefined, 0.055)") >= 0,
+        'wall 应含双击「咔嚓」两段断（0.05s + 延迟 55ms 的 0.08s），原声基础上降低 50%');
+    assert(src.indexOf("blip(140, 0.19, 'sine', 0.4, 56, 0.04)") >= 0, 'wall 应含低音垫底 140→56（原声减半 gain 0.4）');
     assert(src.indexOf("blip(2450, 0.18, 'sine'") < 0, '旧的薄铁片叮（2450Hz 泛音列）应已移除');
 });
 

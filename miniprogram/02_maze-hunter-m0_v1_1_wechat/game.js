@@ -3940,15 +3940,15 @@ function createSfx() {
                 }
                 case 'wall': {
                     // 老泡儿 2026-12-28 换 NO.02 咔嚓折断（试听台 tail/02_kacha_break）：薄铁片叮太抢眼。
-                    // 双击「咔嚓」两段断 + 低音垫底 + 轻脆叮（木头折断感）；按试听台原声响度，不再减音量（老泡儿 2026-12-28 定），60ms 限流防叠音。
+                    // 双击「咔嚓」两段断 + 低音垫底 + 轻脆叮（木头折断感）；先在原声基础上降低 50%（老泡儿 2026-12-28 定），60ms 限流防叠音。
                     const now = Date.now();
                     if (now - lastWall < 60)
                         break;
                     lastWall = now;
-                    noiseBurst(0.05, 0.9, 'bandpass', 3150, 0.8);                        // 第一声「咔」（1800~5500）
-                    noiseBurst(0.08, 0.85, 'bandpass', 1500, 0.8, undefined, 0.055);     // 第二声「嚓」（700~3200，延迟 55ms）
-                    blip(140, 0.19, 'sine', 0.8, 56, 0.04);                              // 低音垫底 140→56
-                    blip(1200, 0.08, 'sine', 0.25, undefined, 0.06);                     // 轻脆叮
+                    noiseBurst(0.05, 0.45, 'bandpass', 3150, 0.8);                       // 第一声「咔」（1800~5500）
+                    noiseBurst(0.08, 0.425, 'bandpass', 1500, 0.8, undefined, 0.055);    // 第二声「嚓」（700~3200，延迟 55ms）
+                    blip(140, 0.19, 'sine', 0.4, 56, 0.04);                              // 低音垫底 140→56
+                    blip(1200, 0.08, 'sine', 0.125, undefined, 0.06);                    // 轻脆叮
                     break;
                 }
                 case 'headshot': {
