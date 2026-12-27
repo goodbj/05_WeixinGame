@@ -418,16 +418,19 @@ ok('真机红晕：shadow 泄漏根治——clearShadow 定义无递归、所有
 ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不静默）', () => {
     // 病根：真机 JSCore 无 AudioContext，原 createSfx 直接 failed=true → 所有音效没了。
     // 修复：优先 wx.createWebAudioContext（2.19+，接口兼容）。这里造一个只提供 wx 版、无全局 AudioContext 的 sandbox。
-    let oscCount = 0, playedFreq = null;
+    // 老泡儿 2026-12-27：shoot 升级成「噪声爆裂 + 出膛脆响 + 低频 thump + 金属 click」四层合成，stub 补噪声节点。
+    let oscCount = 0, noiseCount = 0;
+    const playedFreqs = [];
     const webAudioStub = {
         state: 'running',
         currentTime: 0,
+        sampleRate: 44100,
         destination: {},
         createOscillator() {
             oscCount++;
             return {
                 frequency: {
-                    setValueAtTime(v) { playedFreq = v; },
+                    setValueAtTime(v) { playedFreqs.push(v); },
                     exponentialRampToValueAtTime() {},
                 },
                 connect() {}, start() {}, stop() {},
@@ -436,6 +439,21 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
         createGain() {
             return {
                 gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                connect() {},
+            };
+        },
+        createBuffer(ch, len, sr) {
+            return { sampleRate: sr, getChannelData: () => new Float32Array(len) };
+        },
+        createBufferSource() {
+            noiseCount++;
+            return { buffer: null, connect() {}, start() {}, stop() {} };
+        },
+        createBiquadFilter() {
+            return {
+                type: '',
+                frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                Q: { setValueAtTime() {} },
                 connect() {},
             };
         },
@@ -455,10 +473,28 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     vm.createContext(sb3);
     vm.runInContext(src, sb3, { filename: 'game.js(web-audio)' });
     const sfx = sb3.__mazeTest.createSfx();
-    const before = oscCount; // boot 阶段可能已建过若干 oscillator，只认本次增量
-    sfx.play('shoot'); // 应触发一次 blip(880,...)
-    assert(oscCount - before === 1, 'shoot 应新增 1 个 oscillator，实为 ' + (oscCount - before));
-    assert(playedFreq === 880, 'shoot 音对应 880Hz，实为 ' + playedFreq);
+    const before = oscCount, beforeNoise = noiseCount; // boot 阶段可能已建过若干节点，只认本次增量
+    sfx.play('shoot');
+    assert(noiseCount - beforeNoise === 2, 'shoot 应新增 2 路噪声（带通爆裂 + 高通脆响），实为 ' + (noiseCount - beforeNoise));
+    assert(oscCount - before === 2, 'shoot 应新增 2 个 oscillator（低频 thump + 金属 click），实为 ' + (oscCount - before));
+    assert(playedFreqs.indexOf(190) >= 0, 'shoot 应含 190Hz 低频 thump（打击感）');
+    assert(playedFreqs.indexOf(880) < 0, '有噪声节点时不应再走旧的 880Hz 方波音');
+    // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（回退旧 blip 880Hz），不能静默
+    let osc2 = 0, freq2 = [];
+    const oldStub = {
+        state: 'running', currentTime: 0, destination: {},
+        createOscillator() { osc2++; return { frequency: { setValueAtTime(v) { freq2.push(v); }, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} }; },
+        createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; },
+    };
+    const sb4 = Object.assign({}, sb3, { wx: Object.assign({}, wxStub, { createWebAudioContext: () => oldStub }) });
+    sb4.globalThis = sb4;
+    vm.createContext(sb4);
+    vm.runInContext(src, sb4, { filename: 'game.js(web-audio-old)' });
+    const sfxOld = sb4.__mazeTest.createSfx();
+    const beforeOld = osc2;
+    sfxOld.play('shoot');
+    assert(osc2 - beforeOld === 3, '无噪声节点环境 shoot 应回退旧音（thump + click + 880 回退），实为 ' + (osc2 - beforeOld));
+    assert(freq2.indexOf(880) >= 0, '回退时应含旧 880Hz 音');
 });
 
 ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {
@@ -749,13 +785,15 @@ ok('老泡儿四项：出果设定 + 头命铃铛 + 命奖励喜悦音 + 过关1
     assert(src.indexOf('if (playerLenBefore <= 1) {\r\n                this.fruitTimer = 0;\r\n                this.spawnFruit();') >= 0
         || src.indexOf('if (playerLenBefore <= 1) {\n                this.fruitTimer = 0;\n                this.spawnFruit();') >= 0,
         '1节吃果后应立刻刷下一颗（按吃果前节数判断）');
-    // ② 头命奖励铃铛音：case 'headLife' 高频双音 + 奖励点 sfx.play('headLife')。
+    // ② 头命奖励铃铛音：case 'headLife' 叮-铃双响 + 奖励点 sfx.play('headLife')。
     assert(src.indexOf("case 'headLife':") >= 0, '应有 headLife 铃铛音 case');
-    assert(src.indexOf("blip(1568, 0.18, 'sine', 0.08, 2093)") >= 0, '铃铛音应为高频 sine 双音（叮铃）');
+    assert(src.indexOf("blip(1568, 0.22, 'sine', 0.085, 1568, 0)") >= 0 && src.indexOf("blip(2093, 0.28, 'sine', 0.07, 2093, 0.085)") >= 0,
+        '铃铛音应为「叮-铃」双响（延迟 85ms 第二响，不是同时叠）');
     assert(src.indexOf("sfx.play('headLife'); // 每3次爆头奖励头命") >= 0, '每3次爆头奖励头命时应播铃铛音');
-    // ③ 命奖励喜悦音：case 'lifeUp' 上行琶音 + 奖励点 sfx.play('lifeUp')。
+    // ③ 命奖励喜悦音：case 'lifeUp' 上行琶音（延迟排程）+ 奖励点 sfx.play('lifeUp')。
     assert(src.indexOf("case 'lifeUp':") >= 0, '应有 lifeUp 喜悦音 case');
-    assert(src.indexOf("blip(523, 0.12, 'triangle'") >= 0, '喜悦音应为上行大三和弦琶音（triangle）');
+    assert(src.indexOf("blip(523, 0.16, 'triangle', 0.07, 523, 0)") >= 0 && src.indexOf("blip(1046, 0.22, 'triangle', 0.08, 1046, 0.225)") >= 0,
+        '喜悦音应为上行琶音 C-E-G-C（delay 排程依次响）');
     assert(src.indexOf("sfx.play('lifeUp'); // 得分奖励命") >= 0, '得分奖励命时应播喜悦音');
     // ④ 过关算图延时 1 秒：nextTemplateCache 预生成 setTimeout 32ms → 1000ms。
     assert(src.indexOf('}, 1000); // 敌龙清零1秒后才开始算下一关地图') >= 0, '过关后应延时 1 秒才开始算下一关地图');
@@ -2213,6 +2251,48 @@ ok('Issue #2 分享：转发 5:4 图 + 朋友圈 1:1 图 + 渠道参数，图在
     // 落地来源记账：启动 query 带 from=share&invite=1 时写入存储
     assert(wxStub._store['maze-hunter-launch-from'] === 'share&invite=1',
         '落地来源应记为 share&invite=1，实为 ' + wxStub._store['maze-hunter-launch-from']);
+});
+
+ok('奖励命 UP 标志：得分位置弹 1UP（整命）/ 0.1UP（头命），延迟错峰 + 星屑粒子', () => {
+    // 老泡儿 2026-12-27：奖励命时在「打击得分的位置」显示漂亮奖励标志
+    // 静态：整命 / 头命两处加分点各挂 addUpText
+    assert(src.indexOf("app.game.addUpText(upP.x, upP.y, '1UP', '#ffd23c');") >= 0,
+        '整命奖励应在最近得分位置弹 1UP 标志');
+    assert(src.indexOf("app.game.addUpText(upH.x, upH.y, '0.1UP', '#7fe9ff');") >= 0,
+        '头命奖励应在最近得分位置弹 0.1UP 标志');
+    assert(src.indexOf('addFloatText(x, y, text, color, opts)') >= 0 && src.indexOf('this.lastScorePos = { x, y };') >= 0,
+        'addFloatText 应记下最近得分位置（lastScorePos）');
+    assert(src.indexOf('kind: \'up\'') >= 0 && src.indexOf('ft.kind === \'up\'') >= 0,
+        'UP 标志应走独立渲染分支（大号描边回弹）');
+    // 动态：记位置 → addUpText 弹标志 → 延迟期不扣寿命 → 到点开始计时 → 过期移除
+    const t = sandbox.__mazeTest;
+    const game = t.createGame(t.generateMaze(4421), 4421);
+    game.floatTexts.length = 0;
+    game.lastScorePos = null;
+    game.addFloatText(3, 4, '+10', '#ffe27a');
+    assert(game.lastScorePos && game.lastScorePos.x === 3 && game.lastScorePos.y === 4,
+        '得分浮字应记下最近得分位置（3,4），实为 ' + JSON.stringify(game.lastScorePos));
+    const pBefore = game.particles.length;
+    game.addUpText(3, 4, '1UP', '#ffd23c');
+    const up = game.floatTexts[game.floatTexts.length - 1];
+    assert(up.kind === 'up' && up.text === '1UP' && up.life === up.maxLife && up.life > 1.2,
+        '应弹 UP 标志浮字：kind=up / 寿命 1.7s，实为 ' + JSON.stringify(up));
+    assert(up.delay > 0, 'UP 标志应带延迟错峰（让 +10 先飘），实为 ' + up.delay);
+    assert(game.particles.length > pBefore, 'UP 标志应伴随星屑粒子爆发');
+    game.updateFloatTexts(0.1);
+    assert(up.delay > 0 && up.life === up.maxLife, '延迟未到：寿命不扣');
+    game.updateFloatTexts(0.1);
+    assert(up.delay === 0 && up.life === up.maxLife, '延迟刚扣完这一帧：寿命仍未开始扣');
+    game.updateFloatTexts(0.05);
+    assert(up.life < up.maxLife, '延迟到点后下一帧应开始扣寿命');
+    game.updateFloatTexts(5);
+    assert(game.floatTexts.indexOf(up) < 0, '寿命结束 UP 标志应移除');
+    // 吃果得分也记位置：满 200 分若由吃果触发，1UP 应落在果实格
+    assert(src.indexOf('this.score += TUNING.fruitMaxBonus; this.lastScorePos = { x: f.x, y: f.y };') >= 0
+        && src.indexOf('this.score += TUNING.fruitScore; this.lastScorePos = { x: f.x, y: f.y };') >= 0,
+        '吃果得分应记 lastScorePos 为果实位置');
+    assert(src.indexOf('if (headAt) this.lastScorePos = { x: headAt.x, y: headAt.y };') >= 0,
+        '末龙自爆得分应记 lastScorePos 为自爆位置');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

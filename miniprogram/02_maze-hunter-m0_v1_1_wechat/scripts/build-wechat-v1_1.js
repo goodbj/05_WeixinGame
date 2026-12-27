@@ -2755,24 +2755,35 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
 
 // 4c6. 老泡儿 2026-12-22 四项：查出果设定(仅核对)、头命铃铛音、命奖励喜悦音、过关延时1秒算图。
 {
-    // ② 清脆铃铛音：新增 case 'headLife'（高频 sine 双音，叮铃），头命奖励时播。
+    // ② 清脆铃铛音：新增 case 'headLife'（0.1UP 头命奖励）。
+    //    老泡儿 2026-12-27：升级成「叮-铃」双响铃声（delay 排程真正一前一后响，不是同时叠一起）。
     const bellAnchor = "                case 'bonus':\r\n                    blip(784, 0.1, 'sine', 0.07, 1174);";
     if (!js.includes(bellAnchor) && !js.includes(bellAnchor.replace(/\r\n/g, '\n'))) die('铃铛音：bonus 音效锚点未找到');
-    const bellNew = "                case 'headLife':\r\n" +
-        "                    blip(1568, 0.18, 'sine', 0.08, 2093);   // 清脆铃铛：高频叮\r\n" +
-        "                    blip(2093, 0.22, 'sine', 0.05, 1568);   // 泛音铃尾：铃\r\n" +
+    const bellNew = "                case 'headLife': {\r\n" +
+        "                    blip(1568, 0.22, 'sine', 0.085, 1568, 0);      // 叮：基音\r\n" +
+        "                    blip(3136, 0.12, 'sine', 0.03, 3136, 0);        // 泛音：提亮\r\n" +
+        "                    blip(1046, 0.30, 'triangle', 0.045, 1046, 0);   // 底音托住\r\n" +
+        "                    blip(2093, 0.28, 'sine', 0.07, 2093, 0.085);    // 铃：第二响（延迟 85ms）\r\n" +
+        "                    blip(4186, 0.14, 'sine', 0.025, 4186, 0.085);   // 高泛音尾\r\n" +
         "                    break;\r\n" +
+        "                }\r\n" +
         bellAnchor;
     js = js.replace(bellAnchor, bellNew).replace(bellAnchor.replace(/\r\n/g, '\n'), bellNew.replace(/\r\n/g, '\n'));
 
-    // ③ 喜悦音：新增 case 'lifeUp'（上行大三和弦琶音 C-E-G，明朗），命奖励时播。
+    // ③ 喜悦音：新增 case 'lifeUp'（1UP 整命奖励）。
+    //    老泡儿 2026-12-27：升级成真正的上行琶音（delay 排程依次响）+ 顶音余韵 + 高八度星屑 + 低音垫。
     const joyAnchor = "                case 'victory':\r\n                    blip(523, 0.4, 'triangle', 0.08, 1046);";
     if (!js.includes(joyAnchor) && !js.includes(joyAnchor.replace(/\r\n/g, '\n'))) die('喜悦音：victory 音效锚点未找到');
-    const joyNew = "                case 'lifeUp':\r\n" +
-        "                    blip(523, 0.12, 'triangle', 0.07, 523);   // 喜悦琶音：C\r\n" +
-        "                    blip(659, 0.12, 'triangle', 0.07, 659);   // E\r\n" +
-        "                    blip(784, 0.20, 'triangle', 0.07, 784);   // G\r\n" +
+    const joyNew = "                case 'lifeUp': {\r\n" +
+        "                    blip(523, 0.16, 'triangle', 0.07, 523, 0);       // C\r\n" +
+        "                    blip(659, 0.16, 'triangle', 0.07, 659, 0.075);   // E\r\n" +
+        "                    blip(784, 0.16, 'triangle', 0.07, 784, 0.15);    // G\r\n" +
+        "                    blip(1046, 0.22, 'triangle', 0.08, 1046, 0.225); // 高音 C：冲顶\r\n" +
+        "                    blip(1046, 0.42, 'sine', 0.05, 1046, 0.30);      // 顶音余韵\r\n" +
+        "                    blip(2093, 0.28, 'sine', 0.028, 2093, 0.36);     // 高八度星屑\r\n" +
+        "                    blip(262, 0.30, 'triangle', 0.05, 262, 0);       // 低音垫 C4\r\n" +
         "                    break;\r\n" +
+        "                }\r\n" +
         joyAnchor;
     js = js.replace(joyAnchor, joyNew).replace(joyAnchor.replace(/\r\n/g, '\n'), joyNew.replace(/\r\n/g, '\n'));
 

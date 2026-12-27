@@ -3755,14 +3755,82 @@ function createSfx() {
         }
         catch (e) { /* 音频失败不影响玩法 */ }
     };
+    // 噪声爆破音源（老泡儿 2026-12-27：射击音效要有打击感，纯振荡器方波太单薄）：
+    // 白噪声 buffer + 带通/高通扫频滤波 + 快速衰减包络，叠在 blip 低频 thump 上 = 枪口爆裂感。
+    // 微信 WebAudioContext / 浏览器 AudioContext 都支持 createBuffer/createBufferSource/createBiquadFilter；
+    // 任一步不支持就返回 false，调用处回退旧 blip 音，绝不让音效静默。
+    let noiseBuf = null;
+    let noiseBufAc = null;
+    const getNoiseBuf = (ac) => {
+        try {
+            if (noiseBuf && noiseBufAc === ac)
+                return noiseBuf;
+            if (typeof ac.createBuffer !== 'function')
+                return null;
+            const sr = ac.sampleRate || 44100;
+            const len = Math.floor(sr * 0.5);
+            const buf = ac.createBuffer(1, len, sr);
+            const data = buf.getChannelData(0);
+            let seed = 20261227;
+            for (let i = 0; i < len; i++) {
+                seed = (seed * 1664525 + 1013904223) >>> 0;
+                data[i] = (seed / 0x80000000) - 1;
+            }
+            noiseBuf = buf;
+            noiseBufAc = ac;
+            return buf;
+        }
+        catch (e) { return null; }
+    };
+    const noiseBurst = (dur, gain, filterType, freq, q, slideTo, delay) => {
+        const ac = ensure();
+        if (!ac)
+            return false;
+        try {
+            const buf = getNoiseBuf(ac);
+            if (!buf || typeof ac.createBufferSource !== 'function')
+                return false;
+            const src = ac.createBufferSource();
+            src.buffer = buf;
+            const g = ac.createGain();
+            const t0 = ac.currentTime + (delay || 0);
+            let tail = src;
+            if (typeof ac.createBiquadFilter === 'function') {
+                const flt = ac.createBiquadFilter();
+                flt.type = filterType || 'lowpass';
+                flt.frequency.setValueAtTime(freq || 2000, t0);
+                if (slideTo !== undefined)
+                    flt.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+                if (flt.Q)
+                    flt.Q.setValueAtTime(q || 1, t0);
+                src.connect(flt);
+                tail = flt;
+            }
+            g.gain.setValueAtTime(gain, t0);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+            tail.connect(g);
+            g.connect(ac.destination);
+            src.start(t0);
+            src.stop(t0 + dur + 0.02);
+            return true;
+        }
+        catch (e) { return false; }
+    };
     return {
         unlock() { ensure(); },
         play(name) {
             if (!SFX_ON) return;
             switch (name) {
-                case 'shoot':
-                    blip(880, 0.08, 'square', 0.05, 440);
+                case 'shoot': {
+                    // 老泡儿 2026-12-27：原 880→440 方波下滑太单薄没打击感。
+                    // 四层合成：①枪口噪声爆裂（带通扫落）②出膛高频脆响 ③低频 thump 下潜 ④金属 click
+                    const okNoise = noiseBurst(0.09, 0.11, 'bandpass', 2400, 0.9, 420); // ① 枪口爆裂
+                    noiseBurst(0.045, 0.05, 'highpass', 3200, 0.7);                  // ② 出膛脆响
+                    blip(190, 0.11, 'sine', 0.11, 52);                               // ③ 低频冲击（胸口感）
+                    blip(1250, 0.035, 'square', 0.025, 320);                         // ④ 枪口金属 click
+                    if (!okNoise) blip(880, 0.08, 'square', 0.05, 440);              // 无噪声节点环境回退旧音
                     break;
+                }
                 case 'hit':
                     blip(300, 0.1, 'sawtooth', 0.07, 180);
                     break;
@@ -3772,10 +3840,14 @@ function createSfx() {
                 case 'fruit':
                     blip(660, 0.12, 'sine', 0.08, 990);
                     break;
-                case 'headLife':
-                    blip(1568, 0.18, 'sine', 0.08, 2093);   // 清脆铃铛：高频叮
-                    blip(2093, 0.22, 'sine', 0.05, 1568);   // 泛音铃尾：铃
+                case 'headLife': {
+                    blip(1568, 0.22, 'sine', 0.085, 1568, 0);      // 叮：基音
+                    blip(3136, 0.12, 'sine', 0.03, 3136, 0);        // 泛音：提亮
+                    blip(1046, 0.30, 'triangle', 0.045, 1046, 0);   // 底音托住
+                    blip(2093, 0.28, 'sine', 0.07, 2093, 0.085);    // 铃：第二响（延迟 85ms）
+                    blip(4186, 0.14, 'sine', 0.025, 4186, 0.085);   // 高泛音尾
                     break;
+                }
                 case 'bonus':
                     blip(784, 0.1, 'sine', 0.07, 1174); // 尾巴满级吃果：上行双音加分
                     blip(1174, 0.14, 'sine', 0.06, 1568);
@@ -3785,11 +3857,16 @@ function createSfx() {
                     blip(330, 1.2, 'sine', 0.07, 110);   // 下行悲鸣
                     blip(220, 1.6, 'sine', 0.06, 55);    // 低沉余韵
                     break;
-                case 'lifeUp':
-                    blip(523, 0.12, 'triangle', 0.07, 523);   // 喜悦琶音：C
-                    blip(659, 0.12, 'triangle', 0.07, 659);   // E
-                    blip(784, 0.20, 'triangle', 0.07, 784);   // G
+                case 'lifeUp': {
+                    blip(523, 0.16, 'triangle', 0.07, 523, 0);       // C
+                    blip(659, 0.16, 'triangle', 0.07, 659, 0.075);   // E
+                    blip(784, 0.16, 'triangle', 0.07, 784, 0.15);    // G
+                    blip(1046, 0.22, 'triangle', 0.08, 1046, 0.225); // 高音 C：冲顶
+                    blip(1046, 0.42, 'sine', 0.05, 1046, 0.30);      // 顶音余韵
+                    blip(2093, 0.28, 'sine', 0.028, 2093, 0.36);     // 高八度星屑
+                    blip(262, 0.30, 'triangle', 0.05, 262, 0);       // 低音垫 C4
                     break;
+                }
                 case 'victory':
                     // 胜利音乐：按等待下一关生图的实际时长动态铺满（老泡儿 2026-12-23）
                     {
@@ -4724,6 +4801,7 @@ class Game {
         this.particles = [];
         this.rings = []; // 断尾冲击光圈
         this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
+        this.lastScorePos = null; // 最近一次得分位置（爆头/对撞/吃果/自爆）：奖励命 1UP 标志落在这里
         this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失
         this.phase = 'playing';
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
@@ -5159,6 +5237,7 @@ class Game {
     retireEnemy(e, cause) {
 
         if (!e || !e.alive) return;
+        const headAt = e.cells && e.cells[0]; // 清空前记下头位置：自爆得分触发加命时 1UP 落这儿
         this.explodeCreature(e);
         e.alive = false;
         e.cells = [];
@@ -5167,6 +5246,7 @@ class Game {
         this.kills++;
         this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
         this.score += cause === 'deadend' ? 5 : 10;
+        if (headAt) this.lastScorePos = { x: headAt.x, y: headAt.y };
         this.spawnCooldown = 0.6;
         if (this.events && this.events.onKill) this.events.onKill(e, this.getLocalPlayer());
     }
@@ -5907,12 +5987,26 @@ class Game {
     }
     /** 射击命中减一节；减到 0 节即消灭，玩家得分 +10。 */
     /** 得分浮字：在击杀/对撞发生处短暂上飘淡出（显示在头消失的地方）。 */
-    addFloatText(x, y, text, color) {
-        this.floatTexts.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
+    addFloatText(x, y, text, color, opts) {
+        const o = opts || {};
+        const life = o.life || 1.0;
+        this.floatTexts.push({ x, y, text, color, life, maxLife: life, kind: o.kind || '', delay: o.delay || 0 });
+        this.lastScorePos = { x, y }; // 记下最近得分位置（奖励命 1UP 标志落这儿）
+    }
+    /** 奖励命标志：1UP（+1 整命）/ 0.1UP（+1 头命），在最近得分位置弹出（老泡儿 2026-12-27）。 */
+    addUpText(x, y, text, color) {
+        // 延迟 0.18 秒弹出：让同位置的 "+10" 得分字先飘上去，UP 标志再放大弹出，不叠字
+        this.floatTexts.push({ x, y, text, color, life: 1.7, maxLife: 1.7, kind: 'up', delay: 0.18 });
+        this.burst(x, y, color, 14); // 金色/青色星屑爆发衬托
     }
     updateFloatTexts(dt) {
         for (let i = this.floatTexts.length - 1; i >= 0; i--) {
             const f = this.floatTexts[i];
+            if (f.delay > 0) {
+                f.delay -= dt;
+                if (f.delay < 0) f.delay = 0;
+                continue; // 延迟未到：寿命不扣，到点才开始计时
+            }
             f.life -= dt;
             if (f.life <= 0) this.floatTexts.splice(i, 1);
         }
@@ -5963,12 +6057,12 @@ class Game {
             this.fruits.splice(i, 1);
             // 吃果：未满上限 +1 节；满上限转加分奖励。玩家和 NPC 同规则。
             if (atMax) {
-                if (eaten.isPlayer) this.score += TUNING.fruitMaxBonus;
+                if (eaten.isPlayer) { this.score += TUNING.fruitMaxBonus; this.lastScorePos = { x: f.x, y: f.y }; }
             } else {
                 const last = c.cells[c.cells.length - 1];
                 c.cells.push({ x: last.x, y: last.y });
                 this.syncTrail(c);
-                if (eaten.isPlayer) this.score += TUNING.fruitScore;
+                if (eaten.isPlayer) { this.score += TUNING.fruitScore; this.lastScorePos = { x: f.x, y: f.y }; }
             }
             if (eaten.isPlayer) {
                 (_b = (_a = this.events).onFruit) === null || _b === void 0 ? void 0 : _b.call(_a, atMax);
@@ -8347,7 +8441,44 @@ function render(ctx, app, options = {}) {
     }
     ctx.globalAlpha = 1;
     for (const ft of game.floatTexts) {
-        const ftAlpha = Math.max(0, ft.life / 1.0);
+        if (ft.delay > 0) continue; // 延迟弹出（1UP 标志等得分字先飘一下再弹）
+        if (ft.kind === 'up') {
+            // 奖励命 UP 标志（老泡儿 2026-12-27）：大号金字/青字，弹出回弹缩放 + 黑描边 + 彩边 + 光晕 + 亮芯
+            const upAlpha = Math.max(0, ft.life / (ft.maxLife || 1.7));
+            const prog = 1 - upAlpha; // 0→1 生命周期进度
+            const upY = HUD_TOP + (ft.y + 0.5) * CELL - 4 - prog * 34;
+            let upScale = 1;
+            if (prog < 0.16) upScale = 1.8 - 0.8 * (prog / 0.16); // 弹出：1.8 倍砸回 1.0
+            else if (prog < 0.30) upScale = 1 + 0.08 * Math.sin(((prog - 0.16) / 0.14) * Math.PI); // 轻微回弹
+            const upFade = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
+            const upCol = ft.color || '#ffd23c';
+            ctx.save();
+            ctx.globalAlpha = upFade;
+            ctx.translate((ft.x + 0.5) * CELL, upY);
+            ctx.scale(upScale, upScale);
+            ctx.font = '900 20px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = upCol;
+            ctx.shadowBlur = 16;
+            ctx.fillStyle = upCol;
+            ctx.fillText(ft.text, 0, 0); // ① 光晕底
+            clearShadow(ctx);
+            if (typeof ctx.strokeText === 'function') {
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = 'rgba(6, 12, 22, 0.92)';
+                ctx.strokeText(ft.text, 0, 0); // ② 深色粗描边（压边）
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = upCol;
+                ctx.strokeText(ft.text, 0, 0); // ③ 彩色细描边
+            }
+            ctx.fillStyle = '#fffdf2';
+            ctx.fillText(ft.text, 0, 0); // ④ 亮芯
+            ctx.restore();
+            continue;
+        }
+        const ftAlpha = Math.max(0, ft.life / (ft.maxLife || 1.0));
         const ftY = HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22;
         ctx.globalAlpha = ftAlpha;
         ctx.font = '800 15px "Microsoft YaHei", "PingFang SC", sans-serif';
@@ -9203,6 +9334,9 @@ function boot() {
                     app.game.lives += 1;
                     setBanner(t('lifeBonus'));
                     sfx.play('lifeUp'); // 得分奖励命：喜悦音
+                    // 老泡儿 2026-12-27：奖励命在最近得分位置弹「1UP」标志（整命=金色）
+                    const upP = app.game.lastScorePos || app.game.getLocalPlayer().cells[0] || { x: 0, y: 0 };
+                    app.game.addUpText(upP.x, upP.y, '1UP', '#ffd23c');
                 }
                 lifeGranted++;
                 nextLifeAt = (lifeGranted + 1) * TUNING.extraLifeScore; // 200,400,600,800... 固定步长
@@ -9213,6 +9347,9 @@ function boot() {
                 app.game.headLives = bankedHeadLives; // HUD 与库存同步
                 setBanner(t('killLife3'));
                 sfx.play('headLife'); // 每3次爆头奖励头命：清脆铃铛音
+                // 老泡儿 2026-12-27：头命奖励在最近得分位置弹「0.1UP」标志（头命=亮青）
+                const upH = app.game.lastScorePos || app.game.getLocalPlayer().cells[0] || { x: 0, y: 0 };
+                app.game.addUpText(upH.x, upH.y, '0.1UP', '#7fe9ff');
                 headLifeGranted++;
                 nextHeadLifeAt = (headLifeGranted + 1) * TUNING.killLifeEvery; // 3,6,9... 固定步长
             }
