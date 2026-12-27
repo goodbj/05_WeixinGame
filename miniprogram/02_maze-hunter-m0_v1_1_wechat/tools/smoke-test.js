@@ -2194,6 +2194,85 @@ ok('设置页语言开关有切换视觉效果：中文=开（右/青），Engli
     assert(src.indexOf("ctx.fillStyle = on ? '#9dffe4' : '#9fb6c4';") >= 0, '开关圆钮应有开(青)/关(灰)两色');
 });
 
+ok('敌人子弹发射频率放入 tuning.env 可调：倍率 + 绝对间隔两档，默认保持五关梯度', () => {
+    // 老泡儿 2026-12-27：开火频率要能自己在 tuning.env 里调
+    const T = sandbox.__mazeTest;
+    const envText = fs.readFileSync(path.join(__dirname, '..', 'tuning.env'), 'utf8');
+    assert(/^\s*enemyFireIntervalMul\s*=\s*1\s*$/m.test(envText), 'tuning.env 应有 enemyFireIntervalMul = 1');
+    assert(envText.includes('# enemyFireMin =') && envText.includes('# enemyFireMax ='),
+        'tuning.env 应给出绝对间隔 enemyFireMin/Max 的可选写法（默认注释掉）');
+    assert(!/^\s*enemyFireMin\s*=/m.test(envText), '默认不要硬填 enemyFireMin，保住五关开火梯度');
+    assert(src.includes('TUNING.enemyFireMin *= _fireMul;') && src.includes('TUNING.enemyFireMax *= _fireMul;'),
+        'applyLevel 应把 enemyFireIntervalMul 乘到开火间隔上');
+    assert(src.includes("!('enemyFireMin' in ENV_OVERRIDES) && !('enemyFireMax' in ENV_OVERRIDES)"),
+        'env 填了绝对 enemyFireMin/Max 时不再乘倍率（绝对值优先）');
+    assert(src.includes('enemyFireIntervalMul: 1'), 'ENV_OVERRIDES 应把 enemyFireIntervalMul 注入 TUNING');
+    // 手机端整体降维 GAME_TIME_SCALE=0.6：基础开火间隔 ÷0.6（实际值 = 关卡值 / 0.6）
+    const GTS = 0.6;
+    T.applyLevel(1, 1);
+    assert(Math.abs(T.TUNING.enemyFireMin - 2.2 / GTS) < 1e-6 && Math.abs(T.TUNING.enemyFireMax - 4.2 / GTS) < 1e-6,
+        '默认倍率 1 时第1关开火间隔应保持 (2.2~4.2)/0.6 秒，实为 ' + T.TUNING.enemyFireMin + '~' + T.TUNING.enemyFireMax);
+    T.applyLevel(5, 1);
+    assert(Math.abs(T.TUNING.enemyFireMin - 0.35 / GTS) < 1e-6 && Math.abs(T.TUNING.enemyFireMax - 0.7 / GTS) < 1e-6,
+        '默认倍率 1 时第5关开火间隔应保持 (0.35~0.7)/0.6 秒，实为 ' + T.TUNING.enemyFireMin + '~' + T.TUNING.enemyFireMax);
+});
+
+ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（红黄紫）+ 玩家青点，不画迷宫', () => {
+    // 老泡儿 2026-12-27：小地图只要方框 + 像素点，越简单越好，一眼看出哪边敌人多
+    const T = sandbox.__mazeTest;
+    assert(src.indexOf('function drawMiniMap(ctx, app, y)') >= 0, '应有小地图绘制函数');
+    assert(src.indexOf('drawMiniMap(ctx, app, y);') >= 0, 'drawTouchControls 应调用小地图');
+    assert(src.indexOf('const dot = 3;') >= 0 && src.indexOf("putDot(e.cells[0], e.color || '#ff5d73');") >= 0,
+        '敌龙应以当前颜色像素点绘制');
+    const rects = [];
+    let pathPts = [];
+    const cctx = {
+        fillStyle: '', strokeStyle: '', lineWidth: 1,
+        save() {}, restore() {}, moveTo(x, y) { pathPts.push([x, y]); }, lineTo(x, y) { pathPts.push([x, y]); },
+        quadraticCurveTo(cx, cy, x, y) { pathPts.push([cx, cy], [x, y]); }, closePath() {}, stroke() {},
+        beginPath() { pathPts = []; },
+        fill() {
+            if (!pathPts.length) return;
+            const xs = pathPts.map((p) => p[0]), ys = pathPts.map((p) => p[1]);
+            const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+            const y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+            rects.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, fill: this.fillStyle, box: true });
+        },
+        fillRect(x, y, w, h) { rects.push({ x, y, w, h, fill: this.fillStyle }); },
+    };
+    const mkApp = (cols, rows, enemies, player) => ({ game: { maze: { cols, rows }, enemies, getLocalPlayer: () => player } });
+    const barY = T.VIEW_H - 128; // 底栏上沿 472
+    // 小图 13×17：红/黄两条活敌龙 + 紫死龙（不该画）+ 玩家青点
+    T.drawMiniMap(cctx, mkApp(13, 17, [
+        { alive: true, cells: [{ x: 1, y: 1 }], color: '#ff5d73' },
+        { alive: true, cells: [{ x: 10, y: 15 }], color: '#ffcf5a' },
+        { alive: false, cells: [{ x: 3, y: 3 }], color: '#9b7bff' },
+    ], { alive: true, cells: [{ x: 6, y: 8 }] }), barY);
+    const box = rects.find((r) => r.w >= 20 && r.h >= 20);
+    assert(box, '应画一个方框底（唯一大矩形），实为 ' + JSON.stringify(rects));
+    const dots = rects.filter((r) => r !== box);
+    assert(dots.length === 3, '应只画 2 条活敌龙 + 玩家共 3 个像素点（死龙不画），实为 ' + dots.length);
+    const fills = dots.map((d) => d.fill);
+    assert(fills.includes('#ff5d73') && fills.includes('#ffcf5a') && fills.includes('#8affdc') && !fills.includes('#9b7bff'),
+        '像素点颜色应为敌龙自身颜色 + 玩家青点，实为 ' + fills.join(','));
+    assert(dots.every((d) => d.w === 3 && d.h === 3), '像素点应为 3×3 小方块');
+    // 位置：方框夹在摇杆右缘（62+46=108）和开火钮左缘（312-56-30=226）之间，且在底栏内
+    assert(box.x >= 108 && box.x + box.w <= 226, '小地图方框应在摇杆和开火之间，实为 ' + JSON.stringify(box));
+    assert(box.y >= barY && box.y + box.h <= T.VIEW_H, '小地图方框应在底栏内，实为 ' + JSON.stringify(box));
+    assert(dots.every((d) => d.x >= box.x && d.x + d.w <= box.x + box.w && d.y >= box.y && d.y + d.h <= box.y + box.h),
+        '所有像素点都应落在方框内');
+    assert(rects.length === 4, '小地图只画 1 个方框 + 像素点，不画迷宫，fillRect 总数应 4，实为 ' + rects.length);
+    // 40×40 大图：方框放大到 72×72 仍夹在中间、点都在框内
+    rects.length = 0;
+    T.drawMiniMap(cctx, mkApp(40, 40, [{ alive: true, cells: [{ x: 39, y: 39 }], color: '#ffcf5a' }], { alive: true, cells: [{ x: 0, y: 0 }] }), barY);
+    const boxL = rects.find((r) => r.w >= 20 && r.h >= 20);
+    assert(boxL && boxL.w === 72 && boxL.h === 72, '40×40 大图小地图应为 72×72 方框，实为 ' + JSON.stringify(boxL));
+    assert(boxL.x >= 108 && boxL.x + boxL.w <= 226, '大图小地图也应夹在摇杆和开火之间，实为 ' + JSON.stringify(boxL));
+    const dotsL = rects.filter((r) => r !== boxL);
+    assert(dotsL.length === 2 && dotsL.every((d) => d.x >= boxL.x && d.x + d.w <= boxL.x + boxL.w && d.y >= boxL.y && d.y + d.h <= boxL.y + boxL.h),
+        '大图像素点也应都在框内');
+});
+
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
     const T = sandbox.__mazeTest;
     assert(src.includes('this.updateLastNpcSelfDestruct(dt);'), 'update() 应每帧调用最后一条敌龙倒计时');

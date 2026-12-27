@@ -1701,7 +1701,44 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     js = replaceFunction(js, 'drawHud', hudNew);
 
     // 4h-3. 底栏：玻璃渐变 + 确定性星尘 + 矢量箭头摇杆 + 矢量播放/暂停 + 呼吸开火钮
-    const controlsNew = `function drawTouchControls(ctx, app) {
+    const controlsNew = `// 底栏小地图（老泡儿 2026-12-27）：摇杆与开火之间一个小框，敌龙=彩色像素点（红追猎/黄游荡/紫伏击），玩家=青点；
+// 不画迷宫不画墙，越简单越好，只用来一眼看出哪边敌人多、哪边敌人少。
+function drawMiniMap(ctx, app, y) {
+    const game = app && app.game;
+    const maze = game && game.maze;
+    if (!maze || !maze.cols || !maze.rows) return;
+    const maxW = 72, maxH = 72;
+    const scale = Math.min(maxW / maze.cols, maxH / maze.rows);
+    const w = Math.max(20, Math.round(maze.cols * scale));
+    const h = Math.max(20, Math.round(maze.rows * scale));
+    const bx = Math.round(VIEW_W / 2 - w / 2);
+    const by = Math.round(y + 64 - h / 2);
+    ctx.save();
+    ctx.fillStyle = 'rgba(4,16,30,0.72)';
+    roundedRect(ctx, bx, by, w, h, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,200,255,0.5)'; ctx.lineWidth = 1;
+    roundedRect(ctx, bx + 0.5, by + 0.5, w - 1, h - 1, 4); ctx.stroke();
+    const mx = (gx) => bx + ((gx + 0.5) / maze.cols) * w;
+    const my = (gy) => by + ((gy + 0.5) / maze.rows) * h;
+    const dot = 3;
+    // 像素点左上角（夹在框内，贴边格子的点不会画出框外）
+    const putDot = (c, color) => {
+        const dx = Math.max(bx, Math.min(bx + w - dot, Math.round(mx(c.x) - dot / 2)));
+        const dy = Math.max(by, Math.min(by + h - dot, Math.round(my(c.y) - dot / 2)));
+        ctx.fillStyle = color;
+        ctx.fillRect(dx, dy, dot, dot);
+    };
+    // 敌龙像素点：按当前颜色（追猎红 / 游荡黄 / 伏击紫）画；预警中的也画（落地前先知道那边要多）
+    for (const e of game.enemies) {
+        if (!e || !e.alive || !e.cells || !e.cells.length) continue;
+        putDot(e.cells[0], e.color || '#ff5d73');
+    }
+    // 玩家自己的龙头：青白点
+    const lp = game.getLocalPlayer ? game.getLocalPlayer() : game.player;
+    if (lp && lp.alive && lp.cells && lp.cells.length) putDot(lp.cells[0], '#8affdc');
+    ctx.restore();
+}
+function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
     const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);
     bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');
@@ -1784,6 +1821,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     text(ctx, t('fire'), fx, fy - 2, 12, '#fff', 'center', '800');
     ctx.save(); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
+    drawMiniMap(ctx, app, y);
 }`;
     js = replaceFunction(js, 'drawTouchControls', controlsNew);
 
@@ -3090,7 +3128,9 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
             js = js.replace(tdB4Anchor, envPresetStr + envCodeStr + '\n' + tdB4Anchor);
             const applyEndAnchor = '    TUNING.bulletSpeed *= TUNING.speedScale;       // NPC 弹速随关卡+轮数同步提速';
             if (!js.includes(applyEndAnchor)) die('集中配置：applyLevel 尾部锚点未找到');
-            js = js.replace(applyEndAnchor, applyEndAnchor + '\n    // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定\n    Object.assign(TUNING, ENV_OVERRIDES);\n    if (typeof applySingleMapPreset === \'function\') applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === \'net\'));');
+            js = js.replace(applyEndAnchor, applyEndAnchor + '\n    // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定\n    Object.assign(TUNING, ENV_OVERRIDES);\n' +
+                '    // tuning.env enemyFireIntervalMul：敌人开火间隔倍率（>1 更慢 / <1 更频繁），保留五关+轮次梯度；\n    // 若 env 里填了绝对 enemyFireMin/Max 则以绝对值为准（不再乘倍率）。\n    const _fireMul = Number(TUNING.enemyFireIntervalMul);\n    if (Number.isFinite(_fireMul) && _fireMul > 0 && _fireMul !== 1 && !(\'enemyFireMin\' in ENV_OVERRIDES) && !(\'enemyFireMax\' in ENV_OVERRIDES)) {\n        TUNING.enemyFireMin *= _fireMul;\n        TUNING.enemyFireMax *= _fireMul;\n    }\n' +
+                '    if (typeof applySingleMapPreset === \'function\') applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === \'net\'));');
         }
 
         // 第4条：补位上限必须挂计数器——计数器剩 3 时场上最多 3 条，剩 2 时最多 2 条，剩 0 不再出龙。
@@ -4706,6 +4746,7 @@ function drawFoeEdgeMarkers(ctx, app) {
         'globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;\r\n' +
         'globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;\r\n' +
         'globalThis.__mazeTest.drawFloatTexts = drawFloatTexts;\r\n' +
+        'globalThis.__mazeTest.drawMiniMap = drawMiniMap;\r\n' +
         'globalThis.__mazeTest.HUD_TOP = HUD_TOP;\r\nglobalThis.__mazeTest.CELL = CELL;\r\nglobalThis.__mazeTest.VIEW_W = VIEW_W;\r\nglobalThis.__mazeTest.VIEW_H = VIEW_H;\r\n' +
         'globalThis.__mazeTest.tapHelpStep = tapHelpStep;');
 }

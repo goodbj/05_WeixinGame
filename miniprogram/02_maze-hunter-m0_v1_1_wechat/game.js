@@ -3467,6 +3467,7 @@ const TUNING = {
         extraLifeScore: 200,
         playerSpeedBonus: 1.08,
         bulletLifeTiles: 20,
+        enemyFireIntervalMul: 1,
     };
 const TUNING_DEFAULTS = Object.assign({}, TUNING);
 const LEVELS = [
@@ -3502,6 +3503,13 @@ function applyLevel(level, round) {
     TUNING.bulletSpeed *= TUNING.speedScale;       // NPC 弹速随关卡+轮数同步提速
     // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定
     Object.assign(TUNING, ENV_OVERRIDES);
+    // tuning.env enemyFireIntervalMul：敌人开火间隔倍率（>1 更慢 / <1 更频繁），保留五关+轮次梯度；
+    // 若 env 里填了绝对 enemyFireMin/Max 则以绝对值为准（不再乘倍率）。
+    const _fireMul = Number(TUNING.enemyFireIntervalMul);
+    if (Number.isFinite(_fireMul) && _fireMul > 0 && _fireMul !== 1 && !('enemyFireMin' in ENV_OVERRIDES) && !('enemyFireMax' in ENV_OVERRIDES)) {
+        TUNING.enemyFireMin *= _fireMul;
+        TUNING.enemyFireMax *= _fireMul;
+    }
     if (typeof applySingleMapPreset === 'function') applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === 'net'));
     return cfg;
 }
@@ -8130,6 +8138,43 @@ function drawHud(ctx, app) {
     };
     drawRow();
 }
+// 底栏小地图（老泡儿 2026-12-27）：摇杆与开火之间一个小框，敌龙=彩色像素点（红追猎/黄游荡/紫伏击），玩家=青点；
+// 不画迷宫不画墙，越简单越好，只用来一眼看出哪边敌人多、哪边敌人少。
+function drawMiniMap(ctx, app, y) {
+    const game = app && app.game;
+    const maze = game && game.maze;
+    if (!maze || !maze.cols || !maze.rows) return;
+    const maxW = 72, maxH = 72;
+    const scale = Math.min(maxW / maze.cols, maxH / maze.rows);
+    const w = Math.max(20, Math.round(maze.cols * scale));
+    const h = Math.max(20, Math.round(maze.rows * scale));
+    const bx = Math.round(VIEW_W / 2 - w / 2);
+    const by = Math.round(y + 64 - h / 2);
+    ctx.save();
+    ctx.fillStyle = 'rgba(4,16,30,0.72)';
+    roundedRect(ctx, bx, by, w, h, 4); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,200,255,0.5)'; ctx.lineWidth = 1;
+    roundedRect(ctx, bx + 0.5, by + 0.5, w - 1, h - 1, 4); ctx.stroke();
+    const mx = (gx) => bx + ((gx + 0.5) / maze.cols) * w;
+    const my = (gy) => by + ((gy + 0.5) / maze.rows) * h;
+    const dot = 3;
+    // 像素点左上角（夹在框内，贴边格子的点不会画出框外）
+    const putDot = (c, color) => {
+        const dx = Math.max(bx, Math.min(bx + w - dot, Math.round(mx(c.x) - dot / 2)));
+        const dy = Math.max(by, Math.min(by + h - dot, Math.round(my(c.y) - dot / 2)));
+        ctx.fillStyle = color;
+        ctx.fillRect(dx, dy, dot, dot);
+    };
+    // 敌龙像素点：按当前颜色（追猎红 / 游荡黄 / 伏击紫）画；预警中的也画（落地前先知道那边要多）
+    for (const e of game.enemies) {
+        if (!e || !e.alive || !e.cells || !e.cells.length) continue;
+        putDot(e.cells[0], e.color || '#ff5d73');
+    }
+    // 玩家自己的龙头：青白点
+    const lp = game.getLocalPlayer ? game.getLocalPlayer() : game.player;
+    if (lp && lp.alive && lp.cells && lp.cells.length) putDot(lp.cells[0], '#8affdc');
+    ctx.restore();
+}
 // ===== 局部点击引导：可点范围光晕 + 目标格光圈 + BFS 最短路 =====
 const NAV_MAX_STEPS = 170;
 /** 从玩家头格出发 BFS 最短路，返回路径数组；超过 NAV_MAX_STEPS 或不可达返回 null。 */
@@ -8355,6 +8400,7 @@ function drawTouchControls(ctx, app) {
     text(ctx, t('fire'), fx, fy - 2, 12, '#fff', 'center', '800');
     ctx.save(); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
+    drawMiniMap(ctx, app, y);
 }
 const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制（保留常量兼容构建锚点）
 const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制
@@ -9653,6 +9699,7 @@ globalThis.__mazeTest.drawNavGuide = drawNavGuide;
 globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;
 globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;
 globalThis.__mazeTest.drawFloatTexts = drawFloatTexts;
+globalThis.__mazeTest.drawMiniMap = drawMiniMap;
 globalThis.__mazeTest.HUD_TOP = HUD_TOP;
 globalThis.__mazeTest.CELL = CELL;
 globalThis.__mazeTest.VIEW_W = VIEW_W;
