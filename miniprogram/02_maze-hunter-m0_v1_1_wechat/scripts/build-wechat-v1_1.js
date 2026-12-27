@@ -5249,11 +5249,15 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         }));
     }
     if (typeof wx.onShareTimeline === 'function') {
-        wx.onShareTimeline(() => ({
-            title: SHARE_TITLE,
-            imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
-            query: 'from=timeline&invite=1'
-        }));
+        wx.onShareTimeline(() => {
+            // 分享朋友圈也算复活条件（老泡儿 2026-12-28）：记一笔，切回前台时结算
+            try { reviveState.timelineShared = true; reviveState.timelineCalls++; } catch (e) {}
+            return {
+                title: SHARE_TITLE,
+                imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
+                query: 'from=timeline&invite=1'
+            };
+        });
     }
     // ②b 分享来源记账：点开转发/朋友圈卡片落地时 query 带 from/invite，存最近一次来源便于统计
     try {
@@ -5321,6 +5325,18 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             wx.onShow((res) => {
                 const q = (res && res.query) || {};
                 if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
+                // 分享复活结算（老泡儿 2026-12-28）：转发面板关掉回来 → 复活；朋友圈分享回来且还停在阵亡页 → 也复活
+                try {
+                    if (revivePendingCb) { finishRevive('onshow'); return; }
+                    if (reviveState.timelineShared) {
+                        reviveState.timelineShared = false;
+                        const app = globalThis.__mazeHunter;
+                        if (app && app.game && app.game.phase === 'dead' && typeof app.provideRevive === 'function') {
+                            reviveState.grantNext = true;
+                            app.provideRevive((ok) => { if (!ok) reviveState.grantNext = false; });
+                        }
+                    }
+                } catch (e) {}
             });
         }
     } catch (e) {}
@@ -5508,6 +5524,52 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
+    // ⑩ 分享复活（老泡儿 2026-12-28）：流量主还没开通，看广告续命先停用（__mazeAd 代码原样留着，MAZE_REVIVE_BY_AD 改 true + 填 AD_UNIT_ID 即切回）
+    //    点「分享复活」→ wx.shareAppMessage 拉起转发给好友；分享面板关掉回来（wx.onShow）或 2.5 秒兜底即复活。
+    //    朋友圈：小游戏只能走右上角菜单（onShareTimeline 已挂），从菜单分享后回到前台、还停在阵亡页也照样复活。
+    globalThis.MAZE_REVIVE_BY_AD = false; // 流量主开通后：填 AD_UNIT_ID + 改这里 true
+    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '' };
+    let revivePendingCb = null, reviveTimer = null;
+    const finishRevive = (why) => {
+        if (!revivePendingCb) return;
+        const cb = revivePendingCb;
+        revivePendingCb = null;
+        reviveState.pending = false;
+        reviveState.mode = '';
+        reviveState.result = why || 'granted';
+        if (reviveTimer) { clearTimeout(reviveTimer); reviveTimer = null; }
+        reviveState.granted++;
+        cb(true);
+    };
+    globalThis.__mazeReviveByShare = (grant) => {
+        if (typeof grant !== 'function') return;
+        if (reviveState.grantNext) {
+            reviveState.grantNext = false;
+            revivePendingCb = grant;
+            reviveState.pending = true;
+            reviveState.mode = 'timeline';
+            finishRevive('timeline');
+            return;
+        }
+        revivePendingCb = grant;
+        reviveState.pending = true;
+        reviveState.mode = 'friend';
+        let called = false;
+        if (typeof wx.shareAppMessage === 'function') {
+            try {
+                wx.shareAppMessage({
+                    title: '蛟龙大战 · 帮我续一条命，一起盘它！',
+                    imageUrl: 'assets/share-friend-600x480.jpg',
+                    query: 'from=revive&invite=1'
+                });
+                reviveState.shareCalls++;
+                called = true;
+            } catch (e) {}
+        }
+        if (!called) { finishRevive('direct'); return; }
+        if (reviveTimer) clearTimeout(reviveTimer);
+        reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
+    };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };
     globalThis.__mazeWechatTick = () => {
@@ -5591,6 +5653,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         club: clubState,
         privacy: privacyState,
         replay: replayState,
+        revive: reviveState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
         get recorder() { return recorder; },
@@ -5606,6 +5669,37 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     if (js.indexOf(beforeBootAnchor) >= 0) js = js.replace(beforeBootAnchor, () => wxCommon + '\n' + beforeBootAnchor);
     else if (js.indexOf(beforeBootLf) >= 0) js = js.replace(beforeBootLf, () => wxCommon + '\n' + beforeBootLf);
     else die('上架通用件：before-boot 锚点未找到');
+}
+
+// 4y4. 分享复活（老泡儿 2026-12-28）：流量主未开通，看广告续命先停用，改「分享好友 / 朋友圈复活」。
+//      网页真源 provideRevive 里只换广告调用这一处（__mazeAd 代码仍留在 wxCommon，MAZE_REVIVE_BY_AD=true 即切回）。
+{
+    const adCallOld = "            const ad = globalThis.__mazeAd;\r\n            if (ad && typeof ad.show === 'function') ad.show(grant);\r\n            else { setBanner(t('adSoon')); done(false); }";
+    const adCallOldLf = adCallOld.replace(/\r\n/g, '\n');
+    const adCallNew = [
+        "            // 老泡儿 2026-12-28：流量主未开通，看广告续命先停用；改分享复活（wxCommon 注入 __mazeReviveByShare）",
+        "            if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {",
+        "                globalThis.__mazeAd.show(grant);",
+        "            } else if (typeof globalThis.__mazeReviveByShare === 'function') {",
+        "                globalThis.__mazeReviveByShare(grant);",
+        "            } else { setBanner(t('adSoon')); done(false); }",
+    ].join('\r\n');
+    if (js.includes(adCallOld)) js = js.replace(adCallOld, () => adCallNew);
+    else if (js.includes(adCallOldLf)) js = js.replace(adCallOldLf, () => adCallNew.replace(/\r\n/g, '\n'));
+    else die('分享复活：provideRevive 广告调用锚点未找到');
+    // 文案：看广告 → 分享（中英都换；真源没这串就报错，别静默漏改）
+    const reviveI18n = [
+        ["reviveAd: '看广告续命'", "reviveAd: '分享复活'"],
+        ["reviveLeft: '看广告续命（剩 {0} 次）'", "reviveLeft: '分享复活（剩 {0} 次）'"],
+        ["adSoon: '广告暂未开放'", "adSoon: '分享复活暂不可用'"],
+        ["reviveAd: 'Watch Ad +1 Life'", "reviveAd: 'Share to Revive'"],
+        ["reviveLeft: 'Watch Ad +1 Life ({0} left)'", "reviveLeft: 'Share to Revive ({0} left)'"],
+        ["adSoon: 'Ads not available yet'", "adSoon: 'Share revive unavailable'"],
+    ];
+    for (const [a, b] of reviveI18n) {
+        if (!js.includes(a)) die('分享复活：文案锚点未找到：' + a);
+        js = js.split(a).join(b);
+    }
 }
 
 // 4z. 真机基础库兼容：ES2019 optional catch binding（catch {}）在部分旧 JSCore 上解析即崩，

@@ -3101,6 +3101,80 @@ ok('屏幕常亮 / 扣命震动 / 热启动分享来源记账', () => {
     assert(vibro === 2, '再扣一命再震一次，实为 ' + vibro);
 });
 
+
+ok('分享复活：阵亡页「分享复活」拉起好友转发，回来即复活；朋友圈/兜底/次数上限/无 API 降级，广告代码保留但停用', () => {
+    // 文案：看广告 → 分享（中英）
+    const T0 = sandbox.__mazeTest;
+    assert(T0.I18N.zh.reviveAd === '分享复活' && T0.I18N.zh.reviveLeft.indexOf('分享复活') === 0, '中文续命文案应改分享复活，实为 ' + T0.I18N.zh.reviveAd + ' / ' + T0.I18N.zh.reviveLeft);
+    assert(T0.I18N.en.reviveAd === 'Share to Revive' && T0.I18N.en.reviveLeft.indexOf('Share to Revive') === 0, '英文续命文案应改 Share to Revive，实为 ' + T0.I18N.en.reviveAd + ' / ' + T0.I18N.en.reviveLeft);
+    assert(src.indexOf("MAZE_REVIVE_BY_AD = false") >= 0 && src.indexOf('__mazeAd') >= 0, '广告代码应保留但开关停用（MAZE_REVIVE_BY_AD=false）');
+    assert(src.indexOf("reviveAd: '看广告续命'") < 0 && src.indexOf("reviveAd: 'Watch Ad +1 Life'") < 0, 'game.js 里不应再出现看广告续命文案');
+
+    // ① 好友转发 → onShow 回来复活
+    const shareCalls = [];
+    const onShowCbs = [];
+    let timelineCb = null;
+    const env = makeWxEnv({
+        shareAppMessage: (o) => { shareCalls.push(o); },
+        onShow: (cb) => { onShowCbs.push(cb); },
+        onShareTimeline: (cb) => { timelineCb = cb; },
+    });
+    const T = env.T, app = env.app, W = env.W;
+    assert(W.revive && W.revive.granted === 0 && W.revive.pending === false, '探针应暴露 revive 状态');
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    assert(app.screen === 'playing', '应进入 playing');
+    const maxRevive = T.TUNING.reviveMaxPerRun;
+    // 第 1 次：好友转发 + onShow 回来
+    app.game.phase = 'dead';
+    env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+    assert(shareCalls.length === 1, '点「分享复活」应调用 wx.shareAppMessage，实为 ' + shareCalls.length);
+    assert(shareCalls[0].query === 'from=revive&invite=1' && shareCalls[0].imageUrl === 'assets/share-friend-600x480.jpg' && shareCalls[0].title,
+        '转发应带复活 query + 5:4 卡面图 + 标题，实为 ' + JSON.stringify(shareCalls[0]));
+    assert(W.revive.pending === true && W.revive.shareCalls === 1 && W.revive.mode === 'friend', '应进入待复活状态，实为 ' + JSON.stringify(W.revive));
+    assert(app.game.phase === 'dead', '分享面板回来前还没复活，实为 ' + app.game.phase);
+    onShowCbs.forEach((cb) => cb({ query: {} }));
+    assert(app.game.phase === 'playing' && app.game.lives === 1 && app.reviveUsed === 1, 'onShow 回来应复活（1 命、续命计数 1），实为 ' + app.game.phase + '/' + app.game.lives + '/' + app.reviveUsed);
+    assert(W.revive.granted === 1 && W.revive.pending === false && W.revive.result === 'onshow', '复活结果应为 onshow，实为 ' + JSON.stringify(W.revive));
+    const p1 = app.game.getLocalPlayer();
+    assert(p1 && p1.invincible === 2.5, '复活保护 2.5s 应生效，实为 ' + (p1 && p1.invincible));
+
+    // ② 第 2 次：2.5 秒兜底定时器（开发者工具/个别机型不回 onShow）
+    const timers = [];
+    env.sb.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+    env.sb.clearTimeout = () => {};
+    app.game.phase = 'dead';
+    env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+    assert(shareCalls.length === 2 && timers.length === 1 && timers[0].ms === 2500, '应挂 2500ms 兜底定时器，实为 ' + timers.map((x) => x.ms));
+    assert(app.game.phase === 'dead', '定时器未到不复活');
+    timers[0].fn();
+    assert(app.game.phase === 'playing' && app.reviveUsed === 2 && W.revive.result === 'timeout', '兜底到点应复活，实为 ' + app.game.phase + ' ' + W.revive.result);
+
+    // ③ 第 3 次：朋友圈分享（右上角菜单）回来复活
+    assert(typeof timelineCb === 'function', '应注册 onShareTimeline');
+    const tl = timelineCb();
+    assert(tl && tl.imageUrl === 'assets/share-timeline-500x500.jpg' && W.revive.timelineShared === true && W.revive.timelineCalls === 1,
+        '分享朋友圈应记账，实为 ' + JSON.stringify({ tl, r: W.revive }));
+    app.game.phase = 'dead';
+    onShowCbs.forEach((cb) => cb({ query: {} }));
+    assert(app.game.phase === 'playing' && app.reviveUsed === 3 && W.revive.result === 'timeline', '朋友圈分享回来应复活，实为 ' + app.game.phase + '/' + app.reviveUsed + '/' + W.revive.result);
+    assert(W.revive.timelineShared === false, '朋友圈记账用完应清零');
+
+    // ④ 次数上限：用完不再拉分享
+    if (maxRevive <= 3) {
+        app.game.phase = 'dead';
+        const before = shareCalls.length;
+        env.tap(T.OVERLAY_AD.x, T.OVERLAY_AD.y);
+        assert(shareCalls.length === before && app.game.phase === 'dead', '续命次数用完不应再拉分享，实为 ' + shareCalls.length);
+    }
+
+    // ⑤ 无分享 API 降级：直接复活
+    const env2 = makeWxEnv({});
+    env2.tap(env2.T.HOME_START.x, env2.T.HOME_START.y);
+    env2.app.game.phase = 'dead';
+    env2.tap(env2.T.OVERLAY_AD.x, env2.T.OVERLAY_AD.y);
+    assert(env2.app.game.phase === 'playing' && env2.W.revive.result === 'direct', '无 wx.shareAppMessage 应直接复活（direct），实为 ' + env2.app.game.phase + ' ' + env2.W.revive.result);
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
 

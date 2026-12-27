@@ -80,6 +80,10 @@ server/
      主域在最高分变化时 `wx.setUserCloudStorage` 上报（值必须是字符串）。
    - **小体验**：局内 `wx.setKeepScreenOn(true)`（回首页关）、扣命 `wx.vibrateShort({type:'medium'})`、
      热启动 `wx.onShow(res)` 读 query 记分享来源 `maze-hunter-launch-from`。
+9. **分享复活（老泡儿 2026-12-28）**：流量主还没开通，阵亡页「看广告续命」先停用（`__mazeAd` 代码原样留在 wxCommon），
+   按钮改「分享复活」：点它 `wx.shareAppMessage` 拉起转发好友，分享面板关掉回来（`wx.onShow`）或 2.5 秒兜底即复活；
+   朋友圈走右上角菜单（`onShareTimeline` 记一笔），分享后回到前台且还停在阵亡页也照样复活；每轮续命次数上限不变。
+   流量主开通后：回填 `AD_UNIT_ID` + wxCommon 里 `MAZE_REVIVE_BY_AD = true` 即切回看广告续命。构建脚本 4y4 段做替换，勿手改 `game.js`。
 
 ## 四、真源与重建
 

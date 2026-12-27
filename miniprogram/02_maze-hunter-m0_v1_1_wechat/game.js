@@ -3266,8 +3266,8 @@ const I18N = {
         paused: '已暂停',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '消灭全部 {0} 条敌龙，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
-        nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
-        reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）',
+        nextLevel: '下一关', allClear: '全部通关！', reviveAd: '分享复活', adSoon: '分享复活暂不可用',
+        reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '分享复活（剩 {0} 次）',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
@@ -3311,8 +3311,8 @@ const I18N = {
         paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All {0} foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
-        nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
-        reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)',
+        nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Share to Revive', adSoon: 'Share revive unavailable',
+        reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Share to Revive ({0} left)',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
@@ -8993,9 +8993,12 @@ function boot() {
                 setBanner(t('reviveOk'));
                 done(true);
             };
-            const ad = globalThis.__mazeAd;
-            if (ad && typeof ad.show === 'function') ad.show(grant);
-            else { setBanner(t('adSoon')); done(false); }
+            // 老泡儿 2026-12-28：流量主未开通，看广告续命先停用；改分享复活（wxCommon 注入 __mazeReviveByShare）
+            if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {
+                globalThis.__mazeAd.show(grant);
+            } else if (typeof globalThis.__mazeReviveByShare === 'function') {
+                globalThis.__mazeReviveByShare(grant);
+            } else { setBanner(t('adSoon')); done(false); }
         },
     };
     // 本地联调：客户端只渲染服务端权威快照（NPC/子弹/果子/玩家全来自服务器），
@@ -9687,11 +9690,15 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         }));
     }
     if (typeof wx.onShareTimeline === 'function') {
-        wx.onShareTimeline(() => ({
-            title: SHARE_TITLE,
-            imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
-            query: 'from=timeline&invite=1'
-        }));
+        wx.onShareTimeline(() => {
+            // 分享朋友圈也算复活条件（老泡儿 2026-12-28）：记一笔，切回前台时结算
+            try { reviveState.timelineShared = true; reviveState.timelineCalls++; } catch (e) {}
+            return {
+                title: SHARE_TITLE,
+                imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
+                query: 'from=timeline&invite=1'
+            };
+        });
     }
     // ②b 分享来源记账：点开转发/朋友圈卡片落地时 query 带 from/invite，存最近一次来源便于统计
     try {
@@ -9759,6 +9766,18 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             wx.onShow((res) => {
                 const q = (res && res.query) || {};
                 if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
+                // 分享复活结算（老泡儿 2026-12-28）：转发面板关掉回来 → 复活；朋友圈分享回来且还停在阵亡页 → 也复活
+                try {
+                    if (revivePendingCb) { finishRevive('onshow'); return; }
+                    if (reviveState.timelineShared) {
+                        reviveState.timelineShared = false;
+                        const app = globalThis.__mazeHunter;
+                        if (app && app.game && app.game.phase === 'dead' && typeof app.provideRevive === 'function') {
+                            reviveState.grantNext = true;
+                            app.provideRevive((ok) => { if (!ok) reviveState.grantNext = false; });
+                        }
+                    }
+                } catch (e) {}
             });
         }
     } catch (e) {}
@@ -9946,6 +9965,52 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
+    // ⑩ 分享复活（老泡儿 2026-12-28）：流量主还没开通，看广告续命先停用（__mazeAd 代码原样留着，MAZE_REVIVE_BY_AD 改 true + 填 AD_UNIT_ID 即切回）
+    //    点「分享复活」→ wx.shareAppMessage 拉起转发给好友；分享面板关掉回来（wx.onShow）或 2.5 秒兜底即复活。
+    //    朋友圈：小游戏只能走右上角菜单（onShareTimeline 已挂），从菜单分享后回到前台、还停在阵亡页也照样复活。
+    globalThis.MAZE_REVIVE_BY_AD = false; // 流量主开通后：填 AD_UNIT_ID + 改这里 true
+    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '' };
+    let revivePendingCb = null, reviveTimer = null;
+    const finishRevive = (why) => {
+        if (!revivePendingCb) return;
+        const cb = revivePendingCb;
+        revivePendingCb = null;
+        reviveState.pending = false;
+        reviveState.mode = '';
+        reviveState.result = why || 'granted';
+        if (reviveTimer) { clearTimeout(reviveTimer); reviveTimer = null; }
+        reviveState.granted++;
+        cb(true);
+    };
+    globalThis.__mazeReviveByShare = (grant) => {
+        if (typeof grant !== 'function') return;
+        if (reviveState.grantNext) {
+            reviveState.grantNext = false;
+            revivePendingCb = grant;
+            reviveState.pending = true;
+            reviveState.mode = 'timeline';
+            finishRevive('timeline');
+            return;
+        }
+        revivePendingCb = grant;
+        reviveState.pending = true;
+        reviveState.mode = 'friend';
+        let called = false;
+        if (typeof wx.shareAppMessage === 'function') {
+            try {
+                wx.shareAppMessage({
+                    title: '蛟龙大战 · 帮我续一条命，一起盘它！',
+                    imageUrl: 'assets/share-friend-600x480.jpg',
+                    query: 'from=revive&invite=1'
+                });
+                reviveState.shareCalls++;
+                called = true;
+            } catch (e) {}
+        }
+        if (!called) { finishRevive('direct'); return; }
+        if (reviveTimer) clearTimeout(reviveTimer);
+        reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
+    };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };
     globalThis.__mazeWechatTick = () => {
@@ -10029,6 +10094,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         club: clubState,
         privacy: privacyState,
         replay: replayState,
+        revive: reviveState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
         get recorder() { return recorder; },
