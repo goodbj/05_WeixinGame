@@ -3530,6 +3530,29 @@ function createSfx() {
                     bubbleBlip(540, 0.17, 0.55, 330, 0.05, 11, 0.46);  // 哇③ 540→330
                     break;
                 }
+                case 'crashWin': {
+                    // 撞 NPC · NPC 失败（老泡儿 2026-12-28 选定 NO.08 连环闷爆，V2.0 纯振荡器近似）：
+                    // 共用撞击「咚」（与 crashLose 一致）+ 三连闷爆：主爆 0.08s → 二次爆 0.24s → 三次爆 0.40s，一下比一下小，约 1.6 秒。
+                    blip(150, 0.20, 'sine', 0.95, 52);                 // 共用撞击「咚」重击
+                    blip(300, 0.20, 'sine', 0.21, 104);                // 重击二次谐波
+                    blip(1870, 0.06, 'square', 0.3, 4370);             // 脆裂噪声近似
+                    blip(95, 0.15, 'sine', 0.55, 38, 0.01);            // 体感下潜
+                    blip(880, 0.10, 'sine', 0.2, 350);                 // 气声近似
+                    blip(910, 0.16, 'square', 0.45, 2600, 0.08);       // 主爆点：宽带脆爆近似
+                    blip(2160, 0.07, 'square', 0.35, 5200, 0.08);      // 主爆高频炸裂点近似
+                    blip(112, 0.34, 'sine', 0.95, 38, 0.08);           // 主爆低频轰 112→38
+                    blip(224, 0.34, 'sine', 0.21, 76, 0.08);           // 低频轰二次谐波
+                    blip(59, 0.50, 'sine', 0.65, 26, 0.09);            // 超低频体感 59→26
+                    blip(285, 0.42, 'triangle', 0.30, 900, 0.09);      // 中低噪声团近似（爆炸体）
+                    blip(108, 0.80, 'triangle', 0.18, 260, 0.13);      // 短余震近似
+                    blip(850, 0.14, 'square', 0.40, 2400, 0.24);       // 二次爆点近似
+                    blip(100, 0.30, 'sine', 0.60, 34, 0.24);           // 二次爆低频 100→34
+                    blip(200, 0.30, 'sine', 0.09, 68, 0.24);           // 二次爆谐波
+                    blip(750, 0.14, 'square', 0.30, 2000, 0.40);       // 三次爆点近似
+                    blip(90, 0.30, 'sine', 0.42, 30, 0.40);            // 三次爆低频 90→30
+                    blip(180, 0.30, 'sine', 0.05, 60, 0.40);           // 三次爆谐波
+                    break;
+                }
                 case 'wall': {
                     // 老泡儿 2026-12-28 选定 NO.04 薄铁片叮（试听台 wall/04_thin_tin_ding）：金属薄片非谐泛音，60ms 限流。
                     // 老泡儿 2026-12-28 拍板：整体音量减半（-50%）。
@@ -4888,6 +4911,7 @@ class Game {
                 this.addFloatText(playerHead.x, playerHead.y, '+' + ramScore, '#9bc6d8');
                 this.spawnCooldown = 0.6; // 击杀后延迟补位
                 this.burst(playerHead.x, playerHead.y, e.color, 16);
+                if (this.events && this.events.onCrashWin) this.events.onCrashWin(e); // 撞 NPC 玩家赢 → 连环闷爆（老泡儿 2026-12-28 选定 NO.08）
                 (_b = (_a = this.events).onKill) === null || _b === void 0 ? void 0 : _b.call(_a, e, this.player, false);
             }
             else {
@@ -5931,8 +5955,9 @@ function boot() {
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
         onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 选定 NO.04 薄铁片叮）
+        onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）
         onKill: (victim, _p, isHead) => {
-            sfx.play('kill');
+            if (isHead !== false) sfx.play('kill'); // 撞赢（isHead===false）的旧 kill 音已由 onCrashWin 接管
             shake = 8;
             if (isHead) {
                 totalHeadShots++; // 跨局累计爆头：重开/过关都不丢，奖励持续可拿
@@ -5944,6 +5969,7 @@ function boot() {
         onRespawn: (lives, headLives, byCrash) => { if (!byCrash) sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
         onHeadLifeSpent: () => { bankedHeadLives = Math.max(0, bankedHeadLives - 1); }, // 用掉一颗头命，全局库存同步扣
         onHit: (victim, side) => { sfx.play(side === 'player' ? 'hitPlayer' : 'hitEnemy'); setBanner(t('hit', victim.label)); },
+        onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）
         onCrashLose: () => { sfx.play('crashLose'); }, // 撞 NPC 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋）
         onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },

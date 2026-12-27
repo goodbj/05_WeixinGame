@@ -498,6 +498,13 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(noiseCount - beforeCrashNoise === 2, 'crashLose 应新增 2 路噪声（脆裂+气声），实为 ' + (noiseCount - beforeCrashNoise));
     assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(700) >= 0 && playedFreqs.indexOf(540) >= 0,
         'crashLose 应含 150Hz 共用撞击重击与 700/540Hz 哇音起音');
+    // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）：共用撞击咚 + 主爆 + 二次爆 + 三次爆
+    const beforeWin = oscCount, beforeWinNoise = noiseCount;
+    sfx.play('crashWin');
+    assert(oscCount - beforeWin === 10, 'crashWin 应新增 10 个 oscillator（撞击2+下潜1+主爆低频2+超低频1+二次爆2+三次爆2），实为 ' + (oscCount - beforeWin));
+    assert(noiseCount - beforeWinNoise === 8, 'crashWin 应新增 8 路噪声（撞击2+主爆点+高频炸裂+中低噪声团+余震+二次爆点+三次爆点），实为 ' + (noiseCount - beforeWinNoise));
+    assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(112) >= 0 && playedFreqs.indexOf(100) >= 0 && playedFreqs.indexOf(90) >= 0,
+        'crashWin 应含 150Hz 共用撞击重击与 112/100/90Hz 三连爆低频起音');
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -598,6 +605,44 @@ ok('撞 NPC 玩家失败：onCrashLose → sfx.play(crashLose)（NO.03 卡通完
     assert(crashCalls === 1, '无命撞死也应触发 1 次 onCrashLose，实为 ' + crashCalls);
     assert(g2.phase === 'dead', '无命撞死应进入 dead，实为 ' + g2.phase);
     assert(deathArgs && deathArgs[1] === true, '无命撞死 onDeath 第二参应传 true（跳过 death 音）');
+});
+
+ok('撞 NPC 玩家赢：onCrashWin → sfx.play(crashWin)（NO.08 连环闷爆），撞赢不再播旧 kill 音', () => {
+    // 静态接线
+    assert(src.indexOf("case 'crashWin'") >= 0, 'createSfx 应有 crashWin 分支');
+    assert(src.indexOf("blip(112, 0.34, 'sine', 0.95, 38, 0.08)") >= 0, 'crashWin 应含主爆低频轰 112→38（0.08s）');
+    assert(src.indexOf("blip(100, 0.30, 'sine', 0.60, 34, 0.24)") >= 0, 'crashWin 应含二次爆低频 100→34（0.24s）');
+    assert(src.indexOf("blip(90, 0.30, 'sine', 0.42, 30, 0.40)") >= 0, 'crashWin 应含三次爆低频 90→30（0.40s）');
+    assert(src.indexOf('if (this.events && this.events.onCrashWin) this.events.onCrashWin(e);') >= 0,
+        '对撞胜利分支应调 onCrashWin');
+    assert(src.indexOf("onCrashWin: () => { sfx.play('crashWin'); }") >= 0,
+        'makeGame 应把 onCrashWin 挂到 sfx.play(crashWin)');
+    assert(src.indexOf("if (isHead !== false) sfx.play('kill');") >= 0,
+        '撞赢（isHead===false）时 onKill 不应再播旧 kill 音（由 onCrashWin 接管）');
+    // 动态：长玩家撞短 NPC → onCrashWin 触发 1 次，onKill 第三参 isHead=false，玩家不掉命
+    const t = sandbox.__mazeTest;
+    const mkSnake = (cur, prev, len) => ({
+        cells: Array.from({length:len}, (_,i)=> i===0?cur:prev),
+        trail: [cur, prev, prev], moveProgress: 0.5,
+        lastHead: prev, dir: {x:0,y:0}, desiredDir: {x:0,y:0},
+        alive: true, kind: 'npc', warning: 0, invincible: 0,
+        color: '#fff', accent: '#fff', label: 'T', speed: 1,
+    });
+    let winCalls = 0, killIsHead = 'unset';
+    const g = t.createGame(t.generateMaze(7919), 7919, {
+        onCrashWin: () => { winCalls++; },
+        onKill: (_e, _p, isHead) => { killIsHead = isHead; },
+    });
+    g.spawnCooldown = 99; g.lives = 2; g.headLives = 0; g.phase = 'playing';
+    g.player = mkSnake({x:5,y:5},{x:5,y:5}, 5); g.player.kind = 'player';
+    const e = mkSnake({x:5,y:5},{x:5,y:5}, 2);
+    g.enemies = [e];
+    e.aiState = '游走中'; e.aiStall = { key: '', time: 0 }; e.chaseTimer = 0; e.fireTimer = 0;
+    g.resolveHeadCollisions();
+    assert(winCalls === 1, '撞 NPC 玩家赢应触发 1 次 onCrashWin，实为 ' + winCalls);
+    assert(killIsHead === false, '撞赢时 onKill 第三参 isHead 应为 false，实为 ' + killIsHead);
+    assert(g.lives === 2, '撞赢不应扣命，实为 ' + g.lives);
+    assert(e.alive === false, '撞赢后 NPC 应死亡');
 });
 
 ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {
