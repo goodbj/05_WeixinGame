@@ -2,11 +2,13 @@
 # -*- coding: utf-8 -*-
 """蛟龙大战 · 音效候选试听台（程序化合成，无外部素材）
 
-四组共 35 个候选：
-  fire/  开火音效 10 个（Q 版吐泡泡）
-  tail/  击中龙尾 / 击破 10 个
-  wall/  子弹击中金属墙 5 个（清脆铛铛）
-  walk/  玩家行走 10 个（嗡嗡沙沙，可循环）
+六组共 55 个候选：
+  fire/       开火音效 10 个（Q 版吐泡泡）
+  tail/       击中龙尾 / 击破 10 个
+  wall/       子弹击中金属墙 5 个（清脆铛铛）
+  walk/       玩家行走 10 个（嗡嗡沙沙，可循环）
+  crash-win/  玩家撞 NPC · NPC 失败 10 个（撞击声 + 喜悦胜利拖尾）
+  crash-lose/ 玩家撞 NPC · 玩家失败 10 个（撞击声 + 沮丧失败拖尾）
 
 输出每个音效的 .wav + .mp3，并生成 index.html 试听页。
 用法：python gen_sfx.py
@@ -482,6 +484,191 @@ def build_walk():
     return items
 
 
+def crash_impact(buf, seed, t0=0.0, weight=1.0, bright=1.0):
+    """撞 NPC 共用撞击基底：低频重击 + 碎裂噪声 + 体感下潜。"""
+    place(buf, tone(150 * weight, 52, 0.20, decay=0.055, harm=0.22), t0, 0.95 * weight)
+    place(buf, crack(seed, 0.06, 800, 4600 * bright, 0.014), t0, 0.75)
+    place(buf, tone(95, 38, 0.15, decay=0.04), t0 + 0.01, 0.55 * weight)
+    place(buf, puff(seed + 1, 0.10, 350, 2200, 0.03), t0, 0.3)
+
+
+def build_crash_win():
+    """玩家撞 NPC · NPC 失败：撞击声 + 喜悦胜利感拖尾（上行/和弦/亮闪闪）。"""
+    items = []
+
+    def new(slug, name, desc, dur):
+        return dict(slug=slug, name=name, desc=desc, buf=np.zeros(int(dur * SR)), peak=0.88, loop=False)
+
+    def arp(buf, t0, freqs, step, dur, gain, harm=0.12):
+        for i, f in enumerate(freqs):
+            place(buf, ping(f, dur, dur * 0.4, harm=harm), t0 + i * step, gain)
+
+    # 01 咚锵凯旋
+    it = new('01_thump_triumph', '咚锵凯旋', '重撞「咚」+ C-E-G-C 上行大三和弦，最直白的胜利', 0.55)
+    crash_impact(it['buf'], 601, 0, 1.0, 1.0)
+    arp(it['buf'], 0.10, [523, 659, 784, 1046], 0.07, 0.30, 0.5)
+    place(it['buf'], ping(2093, 0.30, 0.12), 0.32, 0.3)
+    items.append(it)
+
+    # 02 砰然升阶
+    it = new('02_crash_scale_up', '砰然升阶', '撞击接大调音阶快速上行，冲劲十足', 0.60)
+    crash_impact(it['buf'], 602, 0, 0.95, 1.1)
+    arp(it['buf'], 0.09, [523, 587, 659, 784, 880, 1046, 1175, 1318], 0.045, 0.16, 0.42)
+    place(it['buf'], ping(1568, 0.28, 0.10), 0.46, 0.35)
+    items.append(it)
+
+    # 03 卡通撞飞
+    it = new('03_cartoon_launch', '卡通撞飞', '卡通「啵咚」撞飞 + 欢快口哨上滑，最 Q', 0.55)
+    crash_impact(it['buf'], 603, 0, 0.85, 0.9)
+    place(it['buf'], tone(500, 1500, 0.28, decay=0.11, harm=0.1), 0.08, 0.5)
+    place(it['buf'], ping(1319, 0.20, 0.07), 0.30, 0.4)
+    place(it['buf'], ping(1760, 0.24, 0.09), 0.38, 0.35)
+    items.append(it)
+
+    # 04 星星庆祝
+    it = new('04_star_celebrate', '星星庆祝', '撞击后高音星屑连闪上行，亮闪闪的赢', 0.60)
+    crash_impact(it['buf'], 604, 0, 0.9, 1.2)
+    arp(it['buf'], 0.10, [1046, 1319, 1568, 2093, 2637, 3136], 0.05, 0.22, 0.34, harm=0.05)
+    place(it['buf'], ping(4186, 0.25, 0.09), 0.40, 0.22)
+    items.append(it)
+
+    # 05 鼓号凯旋
+    it = new('05_fanfare_kick', '鼓号凯旋', '撞击当鼓点，两短一长号角式胜利句', 0.65)
+    crash_impact(it['buf'], 605, 0, 1.05, 0.95)
+    arp(it['buf'], 0.10, [659, 659], 0.09, 0.20, 0.5)
+    place(it['buf'], ping(784, 0.18, 0.08), 0.28, 0.5)
+    place(it['buf'], ping(1046, 0.42, 0.18, harm=0.15), 0.37, 0.55)
+    place(it['buf'], ping(1568, 0.40, 0.16), 0.37, 0.3)
+    items.append(it)
+
+    # 06 弹跳喜悦
+    it = new('06_bounce_joy', '弹跳喜悦', '撞击带 boing 回弹，音符蹦蹦跳跳往上走', 0.60)
+    crash_impact(it['buf'], 606, 0, 0.8, 0.85)
+    for i, (tt, f) in enumerate([(0.08, 440), (0.18, 660), (0.28, 880), (0.40, 1320)]):
+        place(it['buf'], tone(f, f * 1.08, 0.13, decay=0.05, harm=0.12, vib=0.04, vib_hz=18), tt, 0.5)
+    items.append(it)
+
+    # 07 糖果爆炸
+    it = new('07_candy_burst', '糖果爆炸', '软爆撞 + 糖果色上行琶音，甜丝丝的赢', 0.55)
+    crash_impact(it['buf'], 607, 0, 0.75, 1.0)
+    place(it['buf'], puff(608, 0.12, 700, 3800, 0.035), 0, 0.4)
+    arp(it['buf'], 0.08, [659, 831, 988, 1319, 1568], 0.055, 0.24, 0.45, harm=0.08)
+    items.append(it)
+
+    # 08 铃铛欢庆
+    it = new('08_bells_jubilee', '铃铛欢庆', '撞击 + 铃铛式双音上行，叮叮当当庆功', 0.62)
+    crash_impact(it['buf'], 609, 0, 0.9, 1.1)
+    arp(it['buf'], 0.10, [784, 1046, 1319, 1568], 0.08, 0.34, 0.42, harm=0.2)
+    arp(it['buf'], 0.14, [1568, 2093, 2637], 0.08, 0.28, 0.22, harm=0.15)
+    items.append(it)
+
+    # 09 轻快弹射
+    it = new('09_quick_zip', '轻快弹射', '轻撞「咻」地弹射上滑，利索的秒杀', 0.45)
+    crash_impact(it['buf'], 610, 0, 0.7, 1.15)
+    place(it['buf'], tone(600, 2400, 0.22, decay=0.08, attack=0.004), 0.06, 0.5)
+    place(it['buf'], ping(2637, 0.22, 0.08), 0.26, 0.35)
+    place(it['buf'], ping(3520, 0.18, 0.06), 0.32, 0.25)
+    items.append(it)
+
+    # 10 满贯和弦
+    it = new('10_grand_slam', '满贯和弦', '大撞 + 饱满大调和弦轰鸣 + 高音收尾，最有排面', 0.75)
+    crash_impact(it['buf'], 611, 0, 1.15, 1.0)
+    for f in [523, 659, 784, 1046]:
+        place(it['buf'], ping(f, 0.55, 0.26, harm=0.1), 0.10, 0.38)
+    place(it['buf'], ping(1568, 0.45, 0.20), 0.42, 0.35)
+    place(it['buf'], ping(2093, 0.35, 0.14), 0.52, 0.28)
+    items.append(it)
+
+    return items
+
+
+def build_crash_lose():
+    """玩家撞 NPC · 玩家失败：撞击声 + 沮丧失败感拖尾（下行/泄气/完蛋了）。"""
+    items = []
+
+    def new(slug, name, desc, dur):
+        return dict(slug=slug, name=name, desc=desc, buf=np.zeros(int(dur * SR)), peak=0.88, loop=False)
+
+    def arp(buf, t0, freqs, step, dur, gain, harm=0.12):
+        for i, f in enumerate(freqs):
+            place(buf, ping(f, dur, dur * 0.4, harm=harm), t0 + i * step, gain)
+
+    # 01 咚——栽了
+    it = new('01_thump_down', '咚——栽了', '重撞 + 小调下行四连，最经典的完蛋', 0.65)
+    crash_impact(it['buf'], 701, 0, 1.0, 0.9)
+    arp(it['buf'], 0.12, [523, 466, 415, 349], 0.10, 0.34, 0.5)
+    place(it['buf'], ping(262, 0.45, 0.20), 0.46, 0.42)
+    items.append(it)
+
+    # 02 泄气坠落
+    it = new('02_deflate_fall', '泄气坠落', '撞击 + 泄气式下滑音，像被戳破的气球', 0.70)
+    crash_impact(it['buf'], 702, 0, 0.9, 0.85)
+    place(it['buf'], tone(900, 180, 0.45, decay=0.16, harm=0.12, vib=0.05, vib_hz=9), 0.10, 0.55)
+    place(it['buf'], tone(200, 70, 0.30, decay=0.10), 0.42, 0.4)
+    items.append(it)
+
+    # 03 卡通完蛋
+    it = new('03_cartoon_wah', '卡通完蛋', '卡通「哇—哇—哇—」下行滑稽音，沮丧中带点欠揍', 0.75)
+    crash_impact(it['buf'], 703, 0, 0.85, 0.9)
+    for i, (tt, f0, f1) in enumerate([(0.10, 700, 520), (0.28, 620, 450), (0.46, 540, 330)]):
+        place(it['buf'], tone(f0, f1, 0.17, decay=0.07, harm=0.15, vib=0.05, vib_hz=11), tt, 0.55)
+    items.append(it)
+
+    # 04 石头落地
+    it = new('04_stone_drop', '石头落地', '沉闷撞击 + 低沉下行小调，摔得结实', 0.70)
+    crash_impact(it['buf'], 704, 0, 1.2, 0.7)
+    arp(it['buf'], 0.12, [392, 349, 311, 262], 0.11, 0.40, 0.45)
+    place(it['buf'], tone(130, 55, 0.40, decay=0.12), 0.50, 0.5)
+    items.append(it)
+
+    # 05 乌鸦飞过
+    it = new('05_crow_wawa', '乌鸦飞过', '「哇、哇、哇」三声越来越低，社死现场', 0.75)
+    crash_impact(it['buf'], 705, 0, 0.8, 1.0)
+    for i, (tt, f0, f1) in enumerate([(0.12, 880, 700), (0.30, 700, 550), (0.48, 550, 390)]):
+        place(it['buf'], tone(f0, f1, 0.14, decay=0.055, harm=0.2, vib=0.06, vib_hz=13), tt, 0.5)
+    items.append(it)
+
+    # 06 瘪了气球
+    it = new('06_flaccid_drop', '瘪了气球', '软塌塌的撞击 + 晃晃悠悠下行，泄劲儿', 0.72)
+    crash_impact(it['buf'], 706, 0, 0.7, 0.8)
+    place(it['buf'], tone(650, 240, 0.42, decay=0.14, harm=0.1, vib=0.08, vib_hz=7), 0.10, 0.5)
+    place(it['buf'], puff(707, 0.16, 300, 1400, 0.05), 0.08, 0.3)
+    place(it['buf'], tone(220, 85, 0.26, decay=0.09), 0.44, 0.38)
+    items.append(it)
+
+    # 07 关机断电
+    it = new('07_power_down', '关机断电', '撞击 + 断电式频率坠落，「系统崩溃」既视感', 0.70)
+    crash_impact(it['buf'], 708, 0, 0.95, 0.95)
+    place(it['buf'], tone(1200, 90, 0.50, decay=0.15, harm=0.25), 0.10, 0.5)
+    place(it['buf'], tone(300, 60, 0.35, decay=0.11), 0.40, 0.42)
+    items.append(it)
+
+    # 08 沉重栽倒
+    it = new('08_heavy_collapse', '沉重栽倒', '巨大撞击 + 低音 doom 下行，败得沉重', 0.80)
+    crash_impact(it['buf'], 709, 0, 1.3, 0.75)
+    arp(it['buf'], 0.14, [349, 311, 262, 220], 0.13, 0.50, 0.5)
+    place(it['buf'], tone(110, 48, 0.55, decay=0.15, harm=0.2), 0.55, 0.55)
+    items.append(it)
+
+    # 09 心碎下行
+    it = new('09_heartbreak_sigh', '心碎下行', '撞击 + 叹气式小二度下滑，委屈巴巴', 0.72)
+    crash_impact(it['buf'], 710, 0, 0.8, 1.0)
+    place(it['buf'], tone(587, 554, 0.22, decay=0.09, harm=0.1), 0.10, 0.45)
+    place(it['buf'], tone(554, 370, 0.40, decay=0.14, harm=0.12, vib=0.04, vib_hz=8), 0.30, 0.5)
+    place(it['buf'], ping(262, 0.35, 0.16), 0.55, 0.35)
+    items.append(it)
+
+    # 10 哗啦散架
+    it = new('10_scatter_collapse', '哗啦散架', '碎裂撞击 + 碎片稀里哗啦散落下行，散架感最足', 0.78)
+    crash_impact(it['buf'], 711, 0, 1.0, 1.2)
+    place(it['buf'], shards(712, 0.55, 14, 900, 3600, t0=0.06, decay=0.03), 0, 0.55)
+    arp(it['buf'], 0.16, [494, 440, 392, 330, 262], 0.10, 0.30, 0.35)
+    place(it['buf'], tone(140, 52, 0.35, decay=0.10), 0.58, 0.45)
+    items.append(it)
+
+    return items
+
+
 # ---------------------------------------------------------------- 输出
 
 def write_wav(path, x):
@@ -509,11 +696,16 @@ GROUPS = [
          hint='墙是金属的，偏向清脆「铛铛」；喜欢更闷更沉也可以说编号。'),
     dict(id='walk', folder='walk', title='④ 玩家行走音效', sub='10 个候选 · 嗡嗡沙沙（可循环播放）',
          hint='这组是循环步态音，已勾选循环；点一下会一直循环，再点暂停。'),
+    dict(id='crashwin', folder='crash-win', title='⑤ 撞 NPC · NPC 失败', sub='10 个候选 · 撞击声 + 喜悦胜利拖尾',
+         hint='玩家撞死 NPC 的场面：前半是撞击，后半要「赢了！」的喜悦上扬拖尾，挑最爽的。'),
+    dict(id='crashlose', folder='crash-lose', title='⑥ 撞 NPC · 玩家失败', sub='10 个候选 · 撞击声 + 沮丧失败拖尾',
+         hint='玩家撞上 NPC 阵亡：前半同样是撞击，后半要泄气、完蛋了的沮丧下行拖尾。'),
 ]
 
 
 def main():
-    builders = {'fire': build_fire, 'tail': build_tail, 'wall': build_wall, 'walk': build_walk}
+    builders = {'fire': build_fire, 'tail': build_tail, 'wall': build_wall, 'walk': build_walk,
+                'crashwin': build_crash_win, 'crashlose': build_crash_lose}
     meta_groups = []
     for g in GROUPS:
         folder = os.path.join(BASE, g['folder'])
@@ -595,7 +787,7 @@ def render_html(groups):
 </head>
 <body>
   <h1>蛟龙大战 · 音效候选试听台</h1>
-  <div class="sub">四组共 35 个程序化合成音效。点 ▶ 试听，满意的点「选它」，选完把顶栏里的编号回给老泡儿（或直接说编号）即可。</div>
+  <div class="sub">六组共 55 个程序化合成音效。点 ▶ 试听，满意的点「选它」，选完把顶栏里的编号回给老泡儿（或直接说编号）即可。</div>
   <div class="picks" id="picks"></div>
   <div id="groups"></div>
   <div class="footer">
