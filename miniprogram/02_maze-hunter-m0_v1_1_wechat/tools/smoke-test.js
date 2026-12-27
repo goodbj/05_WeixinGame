@@ -2050,6 +2050,43 @@ ok('设置页「地图大小」三档：单机显示、点击切换并持久化�
     app.setScreen('home');
 });
 
+ok('地图大小游戏中锁定：进行中的局（含暂停回首页）禁止改，开新局前才解锁；英文档单字母 S/M/L', () => {
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }],
+    });
+    // 文案：英文档单个字母 S/M/L，中文仍单字 小/中/大
+    assert(src.indexOf("mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L'") >= 0,
+        '英文版地图大小应用单个字母 S/M/L');
+    assert(T.I18N.zh.mapSizeSmall === '小' && T.I18N.zh.mapSizeMedium === '中' && T.I18N.zh.mapSizeLarge === '大',
+        '中文版地图大小应保持单字 小/中/大');
+    assert(src.indexOf('function mapSizeLocked(app)') >= 0, '应有 mapSizeLocked 统一锁定判定');
+    // 开一局 → 暂停 → 回首页（这一局还没结束）
+    app.restartGame();
+    T.mapSizeCycle('small');
+    tapAt(T.HOME_START.x, T.HOME_START.y);
+    assert(app.screen === 'playing' && app.runActive === true, '应先进入 playing 局内');
+    app.setScreen('paused');
+    app.setScreen('home');
+    assert(app.runActive === true && app.game.phase === 'playing', '暂停回首页后仍是进行中的局（runActive=true）');
+    tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    assert(app.settingsOpen === true, '应能打开设置页');
+    tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    assert(T.getMapSize() === 'small', '暂停回首页打开设置，地图大小应锁定不可改（仍 small），实为 ' + T.getMapSize());
+    tapAt(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);
+    assert(T.getMapSize() === 'small', '大图按钮同样锁定，实为 ' + T.getMapSize());
+    tapAt(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    // 重玩游戏 = 开新局前：解锁可改
+    app.restartGame();
+    tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    assert(T.getMapSize() === 'medium', '新局前（首页无进行中的局）应能改地图大小，实为 ' + T.getMapSize());
+    T.mapSizeCycle('small');
+    app.restartGame();
+});
+
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
     const T = sandbox.__mazeTest;
     assert(src.includes('this.updateLastNpcSelfDestruct(dt);'), 'update() 应每帧调用最后一条敌龙倒计时');

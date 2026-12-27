@@ -432,7 +432,7 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     "        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game', help: 'How to Play',\r\n" +
     "        backHome: 'Back to Home', resume: 'Resume', home: 'Home',\r\n" +
     "        settings: 'Settings', settingsLabel: 'Game Settings', musicLabel: 'Background Music', sfxLabel: 'Sound Effects',\r\n" +
-    "        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'Small', mapSizeMedium: 'Medium', mapSizeLarge: 'Large', rightHandLabel: 'Right-Hand + Landscape', leftHandLabel: 'Left-Hand + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',\r\n" +
+    "        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L', rightHandLabel: 'Right-Hand + Landscape', leftHandLabel: 'Left-Hand + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',\r\n" +
     "        recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',\r\n" +
     "        helpClose: '✕  CLOSE', helpNext: 'NEXT TIP →', helpHeader: 'How to Play · ', helpTip: 'HELP TIP',\r\n" +
     "        helpTap1: 'Tap a maze tile to auto-steer', helpTap2: 'Within {0} tiles; thin line shows route',\r\n" +
@@ -4160,8 +4160,16 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
+/** 地图大小是否锁定（老泡儿 2026-12-27）：游戏过程中禁止修改——正在玩，或暂停/中途回首页
+ *  但这一局还没结束（runActive 且局面还在 playing / victory_delay）都算；只有开新局前（首页无进行中的局）才可选。 */
+function mapSizeLocked(app) {
+    if (!app) return false;
+    if (app.screen === 'playing') return true;
+    const ph = app.game && app.game.phase;
+    return !!(app.runActive && (ph === 'playing' || ph === 'victory_delay'));
+}
 function drawSettingsMapRow(ctx, x, y, app) {
-    const inGame = app && app.screen === 'playing';
+    const inGame = mapSizeLocked(app);
     uiGlass(ctx, x, y, 236, 44, 12, 0.62);
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.45)'; ctx.lineWidth = 1;
     roundedRect(ctx, x + 0.5, y + 0.5, 235, 43, 12); ctx.stroke(); ctx.restore();
@@ -4302,8 +4310,8 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-                // 游戏中禁用地图大小切换（只在开新局时生效）：玩家看不到操作反馈，实际不切换
-                if (app.screen === 'playing') {
+                // 游戏中禁用地图大小切换（只在开新局时生效）：正在玩 / 暂停回首页但局未结束都锁死，点了不切换
+                if (mapSizeLocked(app)) {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
                         if (nearRect(b, x, y, 2)) {
