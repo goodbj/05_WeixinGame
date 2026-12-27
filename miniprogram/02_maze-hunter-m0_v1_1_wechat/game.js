@@ -9189,19 +9189,30 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     try {
         wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
     } catch (e) {}
-    // ② 分享朋友 / 朋友圈标题（不指定 imageUrl 时微信自动用当前游戏画面截图）
+    // ② 分享朋友 / 朋友圈：带包内品牌卡面图 + 渠道参数（Issue #2；不指定 imageUrl 时微信只拿游戏画面截图）
+    //    分享图在包内 assets/，project.config.json 的 packOptions.ignore 不得排除 assets
+    const SHARE_TITLE = '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！';
     if (typeof wx.onShareAppMessage === 'function') {
         wx.onShareAppMessage(() => ({
-            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
-            query: ''
+            title: SHARE_TITLE,
+            imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（tools/make-share-images.py 生成）
+            query: 'from=share&invite=1'
         }));
     }
     if (typeof wx.onShareTimeline === 'function') {
         wx.onShareTimeline(() => ({
-            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
-            query: ''
+            title: SHARE_TITLE,
+            imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
+            query: 'from=timeline&invite=1'
         }));
     }
+    // ②b 分享来源记账：点开转发/朋友圈卡片落地时 query 带 from/invite，存最近一次来源便于统计
+    try {
+        if (typeof wx.getLaunchOptionsSync === 'function') {
+            const lq = (wx.getLaunchOptionsSync() || {}).query || {};
+            if (lq.from) saveString('maze-hunter-launch-from', String(lq.from) + (lq.invite ? '&invite=' + String(lq.invite) : ''));
+        }
+    } catch (e) {}
     // ③ 新版本更新管理：有新版本下好后弹窗提示重启，不等微信 24h 静默下发
     try {
         if (typeof wx.getUpdateManager === 'function') {

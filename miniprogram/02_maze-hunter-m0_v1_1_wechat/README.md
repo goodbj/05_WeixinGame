@@ -28,7 +28,7 @@
 ├── scripts/
 │   └── build-wechat-v1_1.js      # 转换脚本：从网页版真源抽 JS + 微信端适配 + 深空水晶舱 UI
 └── tools/
-    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（52 项，单机态）
+    ├── smoke-test.js             # 模拟 wx 环境 boot + 规则自测（58 项，单机态）
     ├── coord-test.js             # 触摸坐标换算行为测试（13 项，含顶部声音/语言热区）
     ├── local-relay-test.js       # 本地联调服务器回归（34 项，联网态）
     └── dev-net-snapshot-test.js  # 服务端权威快照回归（14 项，联网态）
@@ -54,6 +54,13 @@ server/
 6. **指针/触摸双发**：网页版 `createWechatSurface` 的 `wx.onTouchStart` 只调 tap/start
    两套回调，从不调 `pointerDownHandlers`，而 `main.js` 的 `onPointerDown(handleTap)`
    在微信端根本不触发 → 单指只走 `onTouchTap` 一套，**不会开→关/暂→恢复双发**。
+7. **分享卡面图 + 渠道参数（Issue #2）**：`wx.onShareAppMessage` 给 5:4 转发图
+   `assets/share-friend-600x480.jpg`，`wx.onShareTimeline` 给 1:1 朋友圈卡片图
+   `assets/share-timeline-500x500.jpg`；query 分别带 `from=share&invite=1` /
+   `from=timeline&invite=1`，落地时把来源记进存储 `maze-hunter-launch-from` 便于统计。
+   两张图由 `python tools/make-share-images.py` 从 `图标_海报_宣传物料/` 现成素材生成，
+   落在包内 `assets/`，`project.config.json` 的 `packOptions.ignore` 未排除 assets。
+   改分享配置改构建脚本 4y3 段（`wxCommon`）后重跑构建，勿手改 `game.js`。
 
 ## 四、真源与重建
 
@@ -75,7 +82,7 @@ server/
 
 ```bash
 node scripts/build-wechat-v1_1.js   # dev-net.js 里 netEnabled=false
-node tools/smoke-test.js     # 52 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向、网络版大地图可配尺寸、摄像机跟随）
+node tools/smoke-test.js     # 58 PASS（含无 performance 真机兼容、触屏友好迷宫 V5/V6 规则、死端入口岔口化、2格死端主力、星果动态调频、子弹寿命/出生朝向、网络版大地图可配尺寸、摄像机跟随、分享卡面图/渠道参数）
 node tools/coord-test.js     # 13 PASS（含顶栏声音/语言/开始暂停热区）
 grep -nE '\?\?|\?\.' game.js   # 排除 base64 行后为空
 grep -n 'netEnabled: false' game.js  # 单机态产物开关必须为 false

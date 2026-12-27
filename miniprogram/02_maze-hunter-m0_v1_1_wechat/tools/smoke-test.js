@@ -42,6 +42,11 @@ const wxStub = {
     onTouchCancel: (h) => touchHandlers.cancel.push(h),
     onShow: () => {}, onHide: () => {},
     createInnerAudioContext: () => ({ stop() {}, play() {}, onError() {} }),
+    // Issue #2 分享：捕获注册的回调与菜单配置
+    showShareMenu: (o) => { wxStub._shareMenu = o; },
+    onShareAppMessage: (cb) => { wxStub._shareAppMessage = cb; },
+    onShareTimeline: (cb) => { wxStub._shareTimeline = cb; },
+    getLaunchOptionsSync: () => ({ query: { from: 'share', invite: '1' } }),
 };
 const rafQueue = [];
 const sandbox = {
@@ -2047,6 +2052,55 @@ ok('多语言：zh/en 词条一一对齐无空值，胜利/帮助/提示文案�
     assert(T.t('victoryDesc', 20) === 'All {0} foes cleared. The nest is quiet.'.replace('{0}', '20'), '英文结算说明应带入本关击杀数');
     assert(T.t('helpTap2', T.NAV_MAX_STEPS) === 'Within ' + T.NAV_MAX_STEPS + ' tiles; thin line shows route', '英文帮助页应带入 navMaxSteps');
     T.setLang('zh');
+});
+
+ok('Issue #2 分享：转发 5:4 图 + 朋友圈 1:1 图 + 渠道参数，图在包内且未被 packOptions 排除', () => {
+    const root = path.join(__dirname, '..');
+    assert(wxStub._shareMenu && Array.isArray(wxStub._shareMenu.menus), 'showShareMenu 应被调用且带 menus');
+    assert(wxStub._shareMenu.menus.indexOf('shareAppMessage') >= 0 && wxStub._shareMenu.menus.indexOf('shareTimeline') >= 0,
+        'menus 应同时含 shareAppMessage/shareTimeline，实为 ' + JSON.stringify(wxStub._shareMenu.menus));
+    assert(typeof wxStub._shareAppMessage === 'function' && typeof wxStub._shareTimeline === 'function',
+        '应注册 onShareAppMessage / onShareTimeline 回调');
+    const am = wxStub._shareAppMessage();
+    const tl = wxStub._shareTimeline();
+    assert(am && am.title && am.imageUrl === 'assets/share-friend-600x480.jpg',
+        '转发卡面图应为 assets/share-friend-600x480.jpg，实为 ' + (am && am.imageUrl));
+    assert(am.query === 'from=share&invite=1', '转发 query 应为 from=share&invite=1，实为 ' + am.query);
+    assert(tl && tl.title && tl.imageUrl === 'assets/share-timeline-500x500.jpg',
+        '朋友圈卡面图应为 assets/share-timeline-500x500.jpg，实为 ' + (tl && tl.imageUrl));
+    assert(tl.query === 'from=timeline&invite=1', '朋友圈 query 应为 from=timeline&invite=1，实为 ' + tl.query);
+    assert(am.title === tl.title, '转发与朋友圈标题应一致');
+
+    // 图片文件真在包内，且 JPEG 尺寸符合 5:4 / 1:1
+    const jpegSize = (buf) => {
+        let i = 2;
+        while (i + 9 < buf.length) {
+            if (buf[i] !== 0xFF) { i++; continue; }
+            const m = buf[i + 1];
+            if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC)
+                return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+            if (m === 0xD8 || m === 0xD9 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+            i += 2 + buf.readUInt16BE(i + 2);
+        }
+        return null;
+    };
+    const fs2 = require('fs');
+    const fAm = path.join(root, am.imageUrl), fTl = path.join(root, tl.imageUrl);
+    assert(fs2.existsSync(fAm) && fs2.statSync(fAm).size > 10000, '转发图文件不存在或过小：' + fAm);
+    assert(fs2.existsSync(fTl) && fs2.statSync(fTl).size > 10000, '朋友圈图文件不存在或过小：' + fTl);
+    const sAm = jpegSize(fs2.readFileSync(fAm)), sTl = jpegSize(fs2.readFileSync(fTl));
+    assert(sAm && sAm.w === 600 && sAm.h === 480 && sAm.w * 4 === sAm.h * 5, '转发图应为 600×480（5:4），实为 ' + JSON.stringify(sAm));
+    assert(sTl && sTl.w === 500 && sTl.h === 500, '朋友圈图应为 500×500（1:1），实为 ' + JSON.stringify(sTl));
+
+    // packOptions.ignore 不得排除 assets 分享图
+    const pc = JSON.parse(fs2.readFileSync(path.join(root, 'project.config.json'), 'utf8'));
+    const ign = ((pc.packOptions || {}).ignore || []).map((x) => String((x && x.value) || '').replace(/\\/g, '/').replace(/\/$/, ''));
+    assert(!ign.some((v) => v === '' || v === '.' || v === '*' || 'assets'.indexOf(v) === 0 || v.indexOf('assets') === 0),
+        'packOptions.ignore 不得排除 assets：' + JSON.stringify(ign));
+
+    // 落地来源记账：启动 query 带 from=share&invite=1 时写入存储
+    assert(wxStub._store['maze-hunter-launch-from'] === 'share&invite=1',
+        '落地来源应记为 share&invite=1，实为 ' + wxStub._store['maze-hunter-launch-from']);
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

@@ -4927,7 +4927,7 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
 
 // 4y3. 微信小游戏上架通用件（老泡儿 2026-12-26 拍板：一次补齐，免得缺件再等一轮审核）
 //     ① showShareMenu 必须显式 menus:['shareAppMessage','shareTimeline']，否则转发按钮灰
-//     ② onShareAppMessage / onShareTimeline 给分享标题（无图片资源时走微信默认截图，不引外链）
+//     ② onShareAppMessage / onShareTimeline 给分享标题 + 包内品牌卡面图 + 渠道参数（Issue #2：转发 5:4 图、朋友圈 1:1 图）
 //     ③ getUpdateManager：新版本下载好弹窗提示重启，解决发版后 24h 静默更新慢的问题
 //     ④ wx.onError 静默兜底，避免真机偶发异常直接白屏无反馈（不弹窗打扰玩家）
 {
@@ -4939,19 +4939,30 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     try {
         wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
     } catch (e) {}
-    // ② 分享朋友 / 朋友圈标题（不指定 imageUrl 时微信自动用当前游戏画面截图）
+    // ② 分享朋友 / 朋友圈：带包内品牌卡面图 + 渠道参数（Issue #2；不指定 imageUrl 时微信只拿游戏画面截图）
+    //    分享图在包内 assets/，project.config.json 的 packOptions.ignore 不得排除 assets
+    const SHARE_TITLE = '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！';
     if (typeof wx.onShareAppMessage === 'function') {
         wx.onShareAppMessage(() => ({
-            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
-            query: ''
+            title: SHARE_TITLE,
+            imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（tools/make-share-images.py 生成）
+            query: 'from=share&invite=1'
         }));
     }
     if (typeof wx.onShareTimeline === 'function') {
         wx.onShareTimeline(() => ({
-            title: '蛟龙大战 · 贪吃蛇闯关打boss，来一起盘它！',
-            query: ''
+            title: SHARE_TITLE,
+            imageUrl: 'assets/share-timeline-500x500.jpg', // 1:1 朋友圈卡片图
+            query: 'from=timeline&invite=1'
         }));
     }
+    // ②b 分享来源记账：点开转发/朋友圈卡片落地时 query 带 from/invite，存最近一次来源便于统计
+    try {
+        if (typeof wx.getLaunchOptionsSync === 'function') {
+            const lq = (wx.getLaunchOptionsSync() || {}).query || {};
+            if (lq.from) saveString('maze-hunter-launch-from', String(lq.from) + (lq.invite ? '&invite=' + String(lq.invite) : ''));
+        }
+    } catch (e) {}
     // ③ 新版本更新管理：有新版本下好后弹窗提示重启，不等微信 24h 静默下发
     try {
         if (typeof wx.getUpdateManager === 'function') {
