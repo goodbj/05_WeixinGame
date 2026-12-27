@@ -491,6 +491,13 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(oscCount - beforePlayer === 4, 'hitPlayer 应新增 4 个 oscillator（主泡+LFO+谐波+尾泡），实为 ' + (oscCount - beforePlayer));
     assert(noiseCount - beforePlayerNoise === 2, 'hitPlayer 应新增 2 路噪声（主泡击点+尾泡击点），实为 ' + (noiseCount - beforePlayerNoise));
     assert(playedFreqs.indexOf(320) >= 0 && playedFreqs.indexOf(350) >= 0, 'hitPlayer 应含 320Hz 主泡与 350Hz 尾泡');
+    // 撞 NPC 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋）：撞击 + 三声「哇—哇—哇」下行
+    const beforeCrash = oscCount, beforeCrashNoise = noiseCount;
+    sfx.play('crashLose');
+    assert(oscCount - beforeCrash === 12, 'crashLose 应新增 12 个 oscillator（撞击2+下潜1+哇③×3含LFO+泛音3），实为 ' + (oscCount - beforeCrash));
+    assert(noiseCount - beforeCrashNoise === 2, 'crashLose 应新增 2 路噪声（脆裂+气声），实为 ' + (noiseCount - beforeCrashNoise));
+    assert(playedFreqs.indexOf(127.5) >= 0 && playedFreqs.indexOf(700) >= 0 && playedFreqs.indexOf(540) >= 0,
+        'crashLose 应含 127.5Hz 撞击重击与 700/540Hz 哇音起音');
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -536,6 +543,61 @@ ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall)
     assert(src.indexOf('if (now - lastWall < 60)') >= 0, 'wall 音效应有 60ms 限流防叠音');
     // ⑤ 行走不加音（老泡儿 2026-12-28 拍板）
     assert(src.indexOf("case 'walk'") < 0, '行走不应加音效（老泡儿选定不加）');
+});
+
+ok('撞 NPC 玩家失败：onCrashLose → sfx.play(crashLose)（NO.03 卡通完蛋），撞死跳过死亡音/复活音', () => {
+    // 静态接线
+    assert(src.indexOf("case 'crashLose'") >= 0, 'createSfx 应有 crashLose 分支');
+    assert(src.indexOf("blip(127.5, 0.20, 'sine', 0.8, 52)") >= 0, 'crashLose 应含撞击重击 127.5→52');
+    assert(src.indexOf("bubbleBlip(700, 0.17, 0.55, 520, 0.05, 11, 0.10)") >= 0, 'crashLose 应含 哇① 700→520');
+    assert(src.indexOf("bubbleBlip(540, 0.17, 0.55, 330, 0.05, 11, 0.46)") >= 0, 'crashLose 应含 哇③ 540→330');
+    assert(src.indexOf('if (this.events && this.events.onCrashLose) this.events.onCrashLose();') >= 0,
+        '对撞失败分支应调 onCrashLose');
+    assert(src.indexOf("onCrashLose: () => { sfx.play('crashLose'); }") >= 0,
+        'makeGame 应把 onCrashLose 挂到 sfx.play(crashLose)');
+    assert(src.indexOf("onDeath: (cause, byCrash) => { if (!byCrash) sfx.play('death'); shake = 14; setBanner(cause); }") >= 0,
+        '撞死时 onDeath 应跳过 death 音（由 crashLose 接管）');
+    assert(src.indexOf("onRespawn: (lives, headLives, byCrash) => { if (!byCrash) sfx.play('bonus');") >= 0,
+        '撞死复活时 onRespawn 应跳过 bonus 音');
+    // 动态：短玩家撞长 NPC → onCrashLose 触发，有命时 respawnByCrash=true，无命时 onDeath 带 byCrash=true
+    const t = sandbox.__mazeTest;
+    const mkSnake = (cur, prev, len) => ({
+        cells: Array.from({length:len}, (_,i)=> i===0?cur:prev),
+        trail: [cur, prev, prev], moveProgress: 0.5,
+        lastHead: prev, dir: {x:0,y:0}, desiredDir: {x:0,y:0},
+        alive: true, kind: 'npc', warning: 0, invincible: 0,
+        color: '#fff', accent: '#fff', label: 'T', speed: 1,
+    });
+    let crashCalls = 0, deathArgs = null;
+    const g1 = t.createGame(t.generateMaze(7919), 7919, {
+        onCrashLose: () => { crashCalls++; },
+        onDeath: (...args) => { deathArgs = args; },
+    });
+    g1.spawnCooldown = 99; g1.lives = 2; g1.headLives = 0; g1.phase = 'playing';
+    g1.player = mkSnake({x:5,y:5},{x:5,y:5}, 2); g1.player.kind = 'player';
+    const e1 = mkSnake({x:5,y:5},{x:5,y:5}, 5);
+    g1.enemies = [e1];
+    e1.aiState = '游走中'; e1.aiStall = { key: '', time: 0 }; e1.chaseTimer = 0; e1.fireTimer = 0;
+    g1.resolveHeadCollisions();
+    assert(crashCalls === 1, '撞 NPC 玩家失败应触发 1 次 onCrashLose，实为 ' + crashCalls);
+    assert(g1.lives === 1, '撞输应扣 1 条命，实为 ' + g1.lives);
+    assert(g1.respawnByCrash === true, '撞死有命时应标记 respawnByCrash=true（跳过死亡音/复活音）');
+    assert(deathArgs === null, '还有命时不应走 onDeath');
+    // 无命撞死：走 onDeath 且带 byCrash=true
+    crashCalls = 0; deathArgs = null;
+    const g2 = t.createGame(t.generateMaze(7919), 7919, {
+        onCrashLose: () => { crashCalls++; },
+        onDeath: (...args) => { deathArgs = args; },
+    });
+    g2.spawnCooldown = 99; g2.lives = 1; g2.headLives = 0; g2.phase = 'playing';
+    g2.player = mkSnake({x:5,y:5},{x:5,y:5}, 2); g2.player.kind = 'player';
+    const e2 = mkSnake({x:5,y:5},{x:5,y:5}, 5);
+    g2.enemies = [e2];
+    e2.aiState = '游走中'; e2.aiStall = { key: '', time: 0 }; e2.chaseTimer = 0; e2.fireTimer = 0;
+    g2.resolveHeadCollisions();
+    assert(crashCalls === 1, '无命撞死也应触发 1 次 onCrashLose，实为 ' + crashCalls);
+    assert(g2.phase === 'dead', '无命撞死应进入 dead，实为 ' + g2.phase);
+    assert(deathArgs && deathArgs[1] === true, '无命撞死 onDeath 第二参应传 true（跳过 death 音）');
 });
 
 ok('预警龙头：spawnDir 是可行方向，朝向与落地首步一致（无虚框/倒计时）', () => {
@@ -594,9 +656,9 @@ ok('龙头细节：尸体朝向不颠倒、无 ~ 游走标记、龙头正圆', (
 
 ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→到期复活+防撞免疫', () => {
     // 静态结构：死亡两处都走 scheduleRespawn，不再无缝 respawnPlayer
-    const schedCount = (src.match(/this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1\)/g) || []).length;
+    const schedCount = (src.match(/this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1(?:, true)?\)/g) || []).length;
     assert(schedCount === 2, '死亡有命分支应 2 处都走 scheduleRespawn，实为 ' + schedCount);
-    assert(src.indexOf('scheduleRespawn(length){') >= 0, '应有 scheduleRespawn 方法');
+    assert(src.indexOf('scheduleRespawn(length, byCrash){') >= 0, '应有 scheduleRespawn 方法（带 byCrash 标记）');
     assert(src.indexOf('this.respawnTimer=2.0;') >= 0, '重生倒计时应为 2 秒');
     assert(src.indexOf('__respawnDir(this.maze,spot)') >= 0, '重生方向应随机选可行方向');
     // 倒计时期间玩家不推进：advance 玩家前有 alive && 非预告期 gate
@@ -633,11 +695,11 @@ ok('玩家重生缓冲：死亡后有命→2秒预告（出生点闪龙头）→
     assert(game.bullets.filter((b) => b.owner === 'player').length === 1, '复活后开火应恢复正常（1 颗玩家子弹）');
 });
 
-ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.play(death)', () => {
-    assert(src.indexOf('if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();') >= 0,
-        'scheduleRespawn 应触发 onPlayerDeath（撞的瞬间播死亡音）');
-    assert(src.indexOf("onPlayerDeath: () => { sfx.play('death'); shake = 10; }") >= 0,
-        'app 层应把 onPlayerDeath 绑定到 death 音+轻震');
+ok('每次撞死都有死亡音：有命死亡也触发 onPlayerDeath → sfx.play(death)（撞 NPC 撞死除外，由 crashLose 接管）', () => {
+    assert(src.indexOf('if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath(this.respawnByCrash);') >= 0,
+        'scheduleRespawn 应触发 onPlayerDeath（撞的瞬间播死亡音，撞 NPC 传 byCrash 标记）');
+    assert(src.indexOf("onPlayerDeath: (byCrash) => { if (byCrash) return; sfx.play('death'); shake = 10; }") >= 0,
+        'app 层应把 onPlayerDeath 绑定到 death 音+轻震（byCrash 时跳过）');
     // 全命没死仍走 onDeath（不会双响：if/else 互斥）
     const deathBranch = src.match(/if \(this\.lives <= 0 && this\.headLives <= 0\) \{([\s\S]*?)\n\s*\} else \{[\s\S]*?scheduleRespawn/);
     assert(deathBranch && deathBranch[1].indexOf('onDeath') >= 0, '最终死亡仍走 onDeath');

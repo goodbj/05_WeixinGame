@@ -3898,6 +3898,22 @@ function createSfx() {
                     noiseBurst(0.005, 0.12, 'bandpass', 5000, 0.7, undefined, 0.15); // 尾泡击点
                     break;
                 }
+                case 'crashLose': {
+                    // 撞 NPC · 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋，试听台 crash-lose/03_cartoon_wah）：
+                    // 撞击（低频重击 + 脆裂噪声 + 体感下潜 + 气声）+ 三声「哇—哇—哇」下行滑稽音。
+                    blip(127.5, 0.20, 'sine', 0.8, 52);                        // 撞击重击（150×0.85→52）
+                    blip(255, 0.20, 'sine', 0.18, 104);                        // 重击二次谐波
+                    noiseBurst(0.06, 0.75, 'bandpass', 1820, 0.8);             // 脆裂噪声（800~4140 带通）
+                    blip(95, 0.15, 'sine', 0.47, 38, 0.01);                    // 体感下潜
+                    noiseBurst(0.10, 0.3, 'bandpass', 880, 0.8);               // 气声
+                    bubbleBlip(700, 0.17, 0.55, 520, 0.05, 11, 0.10);          // 哇① 700→520（带颤）
+                    blip(1400, 0.17, 'sine', 0.08, 1040, 0.10);                // 哇① 泛音
+                    bubbleBlip(620, 0.17, 0.55, 450, 0.05, 11, 0.28);          // 哇② 620→450
+                    blip(1240, 0.17, 'sine', 0.08, 900, 0.28);                 // 哇② 泛音
+                    bubbleBlip(540, 0.17, 0.55, 330, 0.05, 11, 0.46);          // 哇③ 540→330
+                    blip(1080, 0.17, 'sine', 0.08, 660, 0.46);                 // 哇③ 泛音
+                    break;
+                }
                 case 'wall': {
                     // 老泡儿 2026-12-28 选定 NO.04 薄铁片叮（试听台 wall/04_thin_tin_ding）：
                     // 金属薄片非谐泛音列（2450 ×1/1.6/2.4/3.3）+ 高频击点 + 轻体感，60ms 限流防叠音。
@@ -5034,16 +5050,17 @@ class Game {
         if (this.events && this.events.onSpawn) this.events.onSpawn(e);
     }
         /** 玩家阵亡但有命：先留 2 秒重生预告（出生点闪龙头），到期再真复活。 */
-    scheduleRespawn(length){
+    scheduleRespawn(length, byCrash){
         const p=this.getLocalPlayer();
         p.alive=false;
         this.respawnTimer=2.0;
         this.respawnLen=Math.max(1,length||TUNING.initialLength);
+        this.respawnByCrash=byCrash===true; // 撞 NPC 输：音效由 crashLose 接管，跳过死亡音/复活音
         const spot=__respawnSpot(this.maze);
         this.respawnSpot=spot;
         this.respawnDir=__respawnDir(this.maze,spot);
         // 有命死亡也要在撞的瞬间播死亡音（原来只有全命没了才 onDeath 播，3条命+头命阶段全静音）
-        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath();
+        if(this.events && this.events.onPlayerDeath) this.events.onPlayerDeath(this.respawnByCrash);
     }
 /** 玩家阵亡但有命：从屏幕中央格复活。普通命满血（initialLength 节），头命只有 1 节（跑得最快）。 */
     respawnPlayer(length) {
@@ -5250,7 +5267,8 @@ class Game {
             if(this.respawnTimer===0){
                 this.respawnPlayer(this.respawnLen);
                 this.respawnSpot=null;
-                if(this.events && this.events.onRespawn) this.events.onRespawn(this.respawnLives, this.respawnHeadLives);
+                if(this.events && this.events.onRespawn) this.events.onRespawn(this.respawnLives, this.respawnHeadLives, this.respawnByCrash===true);
+                this.respawnByCrash=false;
             }
         }
         // 预警倒计时 → 落地；落地后尾巴逐节跟进（头先入场）。
@@ -6262,6 +6280,7 @@ class Game {
                 this.makeCorpse(this.getLocalPlayer()); // 玩家对撞失败也留 2 秒渐隐尸体
                 this.explodeCreature(this.getLocalPlayer());
                 this.burst(playerHead.x, playerHead.y, this.getLocalPlayer().color, 20);
+                if (this.events && this.events.onCrashLose) this.events.onCrashLose(); // 撞 NPC 玩家失败 → 卡通完蛋（老泡儿 2026-12-28 选定）
                 // 扣命顺序（2026-12-21 老泡儿定稿）：先扣普通命，全命没了才烧头命；扣完两种都没了立刻结束，命0不白送复活
                 if (this.lives > 0) {
                     this.lives -= 1;
@@ -6273,10 +6292,10 @@ class Game {
                     this.phase = 'dead';
                     this.cause = t('deathEaten', e.label);
                     this.deathCause = e.label;
-                    (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause);
+                    (_d = (_c = this.events).onDeath) === null || _d === void 0 ? void 0 : _d.call(_c, this.cause, true); // 撞死：死亡音已由 crashLose 接管
                 } else {
                     // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
-                    this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);
+                    this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1, true);
                     this.getLocalPlayer().invincible = 2.0;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
@@ -9152,15 +9171,16 @@ function boot() {
             else setBanner(t('kill', victim.label));
         },
         onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
-        onRespawn: (lives, headLives) => { sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
+        onRespawn: (lives, headLives, byCrash) => { if (!byCrash) sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
         onHeadLifeSpent: () => { bankedHeadLives = Math.max(0, bankedHeadLives - 1); }, // 用掉一颗头命，全局库存同步扣
         onHit: (victim, side) => { sfx.play(side === 'player' ? 'hitPlayer' : 'hitEnemy'); setBanner(t('hit', victim.label)); },
+        onCrashLose: () => { sfx.play('crashLose'); }, // 撞 NPC 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋）
         onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },
         onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(t('enemyFruit', e.label)); },
         onTailChase: (e) => { sfx.play('warn'); setBanner(t('tailChase', e.label, TUNING.tailChaseDuration)); },
-        onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
-        onPlayerDeath: () => { sfx.play('death'); shake = 10; },
+        onDeath: (cause, byCrash) => { if (!byCrash) sfx.play('death'); shake = 14; setBanner(cause); },
+        onPlayerDeath: (byCrash) => { if (byCrash) return; sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
         onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },
