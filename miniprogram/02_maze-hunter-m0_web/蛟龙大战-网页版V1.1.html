@@ -5777,47 +5777,8 @@ function cameraOf(game) {
     return cameraTargetOf(game);
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
-function render(ctx, app, options = {}) {
-    var _a, _b;
-    const { game, hud } = app;
-    const time = game.elapsed;
-    ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-    // 屏幕震动与摄像机只作用在世界层，HUD 保持稳定
-    ctx.save();
-    // 世界层裁到视口（HUD 下沿 ~ 底部操作栏上沿）：大地图平移时不会画进 HUD/操作栏
-    ctx.beginPath();
-    ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
-    ctx.clip();
-    if (app.shake > 0.1) {
-        ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
-    }
-    // 摄像机平移：世界层本来就把 HUD_TOP 烤进 y 坐标，这里只减相机偏移
-    // （世界坐标 (x,y) → 屏幕 (x*CELL - cam.x, HUD_TOP + y*CELL - cam.y)；单机 cam=(0,0) 时等于不变）
-    const cam = cameraOf(game);
-    ctx.translate(-cam.x, -cam.y);
-    drawMaze(ctx, game.maze, time, app.level);
-    if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
-    for (const f of game.fruits)
-        drawFruit(ctx, f, time);
-    for (const b of game.bullets) {
-        const enemyShot = b.owner === 'enemy';
-        ctx.save();
-        ctx.shadowColor = enemyShot ? '#ff8a5c' : '#9de8ff';
-        ctx.shadowBlur = 10;
-        ctx.fillStyle = enemyShot ? '#ffd9c4' : '#dff8ff';
-        ctx.beginPath();
-        ctx.arc((b.x + 0.5) * CELL, HUD_TOP + (b.y + 0.5) * CELL, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-    }
-    for (const p of game.particles) {
-        if (p.delay > 0) continue;
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        const s = p.size || 3;
-        ctx.fillRect((p.x + 0.5) * CELL - s / 2, HUD_TOP + (p.y + 0.5) * CELL - s / 2, s, s);
-    }
-    ctx.globalAlpha = 1;
+/** 漂浮字顶层绘制：1UP / 0.1UP / +50 等，画在尸体和所有龙之后，保持最上层 */
+function drawFloatTexts(ctx, game, time) {
     for (const ft of game.floatTexts) {
         if (ft.delay > 0) continue; // 延迟弹出（1UP 标志等得分字先飘一下再弹）
         if (ft.kind === 'up') {
@@ -5869,11 +5830,55 @@ function render(ctx, app, options = {}) {
         ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
+}
+function render(ctx, app, options = {}) {
+    var _a, _b;
+    const { game, hud } = app;
+    const time = game.elapsed;
+    ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+    // 屏幕震动与摄像机只作用在世界层，HUD 保持稳定
+    ctx.save();
+    // 世界层裁到视口（HUD 下沿 ~ 底部操作栏上沿）：大地图平移时不会画进 HUD/操作栏
+    ctx.beginPath();
+    ctx.rect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.clip();
+    if (app.shake > 0.1) {
+        ctx.translate((Math.random() - 0.5) * app.shake, (Math.random() - 0.5) * app.shake);
+    }
+    // 摄像机平移：世界层本来就把 HUD_TOP 烤进 y 坐标，这里只减相机偏移
+    // （世界坐标 (x,y) → 屏幕 (x*CELL - cam.x, HUD_TOP + y*CELL - cam.y)；单机 cam=(0,0) 时等于不变）
+    const cam = cameraOf(game);
+    ctx.translate(-cam.x, -cam.y);
+    drawMaze(ctx, game.maze, time, app.level);
+    if (game.drawDeadEndMarkers) game.drawDeadEndMarkers(ctx, time);
+    for (const f of game.fruits)
+        drawFruit(ctx, f, time);
+    for (const b of game.bullets) {
+        const enemyShot = b.owner === 'enemy';
+        ctx.save();
+        ctx.shadowColor = enemyShot ? '#ff8a5c' : '#9de8ff';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = enemyShot ? '#ffd9c4' : '#dff8ff';
+        ctx.beginPath();
+        ctx.arc((b.x + 0.5) * CELL, HUD_TOP + (b.y + 0.5) * CELL, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+    for (const p of game.particles) {
+        if (p.delay > 0) continue;
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        const s = p.size || 3;
+        ctx.fillRect((p.x + 0.5) * CELL - s / 2, HUD_TOP + (p.y + 0.5) * CELL - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
     for (const corpse of game.corpses)
         drawCorpse(ctx, corpse);
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
+    // 老泡儿 2026-12-27：漂浮字（1UP / 0.1UP / +50 等）提到最顶层，画在尸体和所有龙之上，不再被龙身体挡住
+    drawFloatTexts(ctx, game, time);
     ctx.restore();
     drawHud(ctx, app);
     drawTouchControls(ctx, app);

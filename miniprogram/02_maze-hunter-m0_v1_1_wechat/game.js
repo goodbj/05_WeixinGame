@@ -8477,6 +8477,60 @@ function cameraOf(game) {
     return cameraTargetOf(game);
 }
 /** 整帧绘制。纯函数式：不推进任何游戏状态。 */
+/** 漂浮字顶层绘制：1UP / 0.1UP / +50 等，画在尸体和所有龙之后，保持最上层 */
+function drawFloatTexts(ctx, game, time) {
+    for (const ft of game.floatTexts) {
+        if (ft.delay > 0) continue; // 延迟弹出（1UP 标志等得分字先飘一下再弹）
+        if (ft.kind === 'up') {
+            // 奖励命 UP 标志（老泡儿 2026-12-27）：大号金字/青字，弹出回弹缩放 + 黑描边 + 彩边 + 光晕 + 亮芯
+            const upAlpha = Math.max(0, ft.life / (ft.maxLife || 1.7));
+            const prog = 1 - upAlpha; // 0→1 生命周期进度
+            const upY = HUD_TOP + (ft.y + 0.5) * CELL - 4 - prog * 34;
+            let upScale = 1;
+            if (prog < 0.16) upScale = 1.8 - 0.8 * (prog / 0.16); // 弹出：1.8 倍砸回 1.0
+            else if (prog < 0.30) upScale = 1 + 0.08 * Math.sin(((prog - 0.16) / 0.14) * Math.PI); // 轻微回弹
+            const upFade = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
+            const upCol = ft.color || '#ffd23c';
+            ctx.save();
+            ctx.globalAlpha = upFade;
+            ctx.translate((ft.x + 0.5) * CELL, upY);
+            ctx.scale(upScale, upScale);
+            ctx.font = '900 20px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = upCol;
+            ctx.shadowBlur = 16;
+            ctx.fillStyle = upCol;
+            ctx.fillText(ft.text, 0, 0); // ① 光晕底
+            clearShadow(ctx);
+            if (typeof ctx.strokeText === 'function') {
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = 'rgba(6, 12, 22, 0.92)';
+                ctx.strokeText(ft.text, 0, 0); // ② 深色粗描边（压边）
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = upCol;
+                ctx.strokeText(ft.text, 0, 0); // ③ 彩色细描边
+            }
+            ctx.fillStyle = '#fffdf2';
+            ctx.fillText(ft.text, 0, 0); // ④ 亮芯
+            ctx.restore();
+            continue;
+        }
+        const ftAlpha = Math.max(0, ft.life / (ft.maxLife || 1.0));
+        const ftY = HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22;
+        ctx.globalAlpha = ftAlpha;
+        ctx.font = '800 15px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffe27a';
+        ctx.shadowColor = ft.color || '#ffe27a';
+        ctx.shadowBlur = 8;
+        ctx.fillText(ft.text, (ft.x + 0.5) * CELL, ftY);
+        clearShadow(ctx);
+    }
+    ctx.globalAlpha = 1;
+}
 function render(ctx, app, options = {}) {
     var _a, _b;
     const { game, hud } = app;
@@ -8529,57 +8583,6 @@ function render(ctx, app, options = {}) {
         ctx.fillRect((p.x + 0.5) * CELL - s / 2, HUD_TOP + (p.y + 0.5) * CELL - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
-    for (const ft of game.floatTexts) {
-        if (ft.delay > 0) continue; // 延迟弹出（1UP 标志等得分字先飘一下再弹）
-        if (ft.kind === 'up') {
-            // 奖励命 UP 标志（老泡儿 2026-12-27）：大号金字/青字，弹出回弹缩放 + 黑描边 + 彩边 + 光晕 + 亮芯
-            const upAlpha = Math.max(0, ft.life / (ft.maxLife || 1.7));
-            const prog = 1 - upAlpha; // 0→1 生命周期进度
-            const upY = HUD_TOP + (ft.y + 0.5) * CELL - 4 - prog * 34;
-            let upScale = 1;
-            if (prog < 0.16) upScale = 1.8 - 0.8 * (prog / 0.16); // 弹出：1.8 倍砸回 1.0
-            else if (prog < 0.30) upScale = 1 + 0.08 * Math.sin(((prog - 0.16) / 0.14) * Math.PI); // 轻微回弹
-            const upFade = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1;
-            const upCol = ft.color || '#ffd23c';
-            ctx.save();
-            ctx.globalAlpha = upFade;
-            ctx.translate((ft.x + 0.5) * CELL, upY);
-            ctx.scale(upScale, upScale);
-            ctx.font = '900 20px "Microsoft YaHei", "PingFang SC", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.shadowColor = upCol;
-            ctx.shadowBlur = 16;
-            ctx.fillStyle = upCol;
-            ctx.fillText(ft.text, 0, 0); // ① 光晕底
-            clearShadow(ctx);
-            if (typeof ctx.strokeText === 'function') {
-                ctx.lineJoin = 'round';
-                ctx.lineWidth = 5;
-                ctx.strokeStyle = 'rgba(6, 12, 22, 0.92)';
-                ctx.strokeText(ft.text, 0, 0); // ② 深色粗描边（压边）
-                ctx.lineWidth = 2;
-                ctx.strokeStyle = upCol;
-                ctx.strokeText(ft.text, 0, 0); // ③ 彩色细描边
-            }
-            ctx.fillStyle = '#fffdf2';
-            ctx.fillText(ft.text, 0, 0); // ④ 亮芯
-            ctx.restore();
-            continue;
-        }
-        const ftAlpha = Math.max(0, ft.life / (ft.maxLife || 1.0));
-        const ftY = HUD_TOP + (ft.y + 0.5) * CELL - (1 - ftAlpha) * 22;
-        ctx.globalAlpha = ftAlpha;
-        ctx.font = '800 15px "Microsoft YaHei", "PingFang SC", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#ffe27a';
-        ctx.shadowColor = ft.color || '#ffe27a';
-        ctx.shadowBlur = 8;
-        ctx.fillText(ft.text, (ft.x + 0.5) * CELL, ftY);
-        clearShadow(ctx);
-    }
-    ctx.globalAlpha = 1;
     clearShadow(ctx);
     for (const corpse of game.corpses)
         drawCorpse(ctx, corpse);
@@ -8602,6 +8605,8 @@ function render(ctx, app, options = {}) {
         ctx.restore();
         clearShadow(ctx);
     }
+    // 老泡儿 2026-12-27：漂浮字（1UP / 0.1UP / +50 等）提到最顶层，画在尸体和所有龙之上，不再被龙身体挡住
+    drawFloatTexts(ctx, game, time);
     ctx.restore();
     clearShadow(ctx);
     if (app.screen === 'home') {

@@ -2402,6 +2402,24 @@ ok('奖励命 UP 标志：得分位置弹 1UP（整命）/ 0.1UP（头命），�
         '吃果得分应记 lastScorePos 为果实位置');
     assert(src.indexOf('if (headAt) this.lastScorePos = { x: headAt.x, y: headAt.y };') >= 0,
         '末龙自爆得分应记 lastScorePos 为自爆位置');
+    // 老泡儿 2026-12-27：漂浮字层级置顶——画在所有龙之后、HUD 之前（之前画在龙前面被身体挡住）
+    const rStart = src.indexOf('function render(ctx, app, options = {}) {');
+    const rEnd = src.indexOf('function drawPauseOverlay(', rStart);
+    assert(rStart >= 0 && rEnd > rStart, '应能找到 render 函数体');
+    const renderBody = src.slice(rStart, rEnd);
+    const iCorpse = renderBody.indexOf('drawCorpse(ctx, corpse)');
+    const iEnemy = renderBody.indexOf('drawCreature(ctx, e, time');
+    const iPlayer = renderBody.indexOf('drawCreature(ctx, game.player, time');
+    const iFloat = renderBody.indexOf('drawFloatTexts(ctx, game, time)');
+    const iRestore = renderBody.indexOf('ctx.restore()', iFloat);
+    const iHud = renderBody.indexOf('drawHud(ctx, app)');
+    assert(iCorpse >= 0 && iEnemy >= 0 && iPlayer >= 0 && iFloat >= 0 && iHud >= 0,
+        'render 应含尸体/敌龙/玩家/浮字/HUD 绘制调用');
+    assert(iFloat > iCorpse && iFloat > iEnemy && iFloat > iPlayer,
+        '漂浮字应画在尸体和所有龙之后（最顶层），实为 corpse=' + iCorpse + ' enemy=' + iEnemy + ' player=' + iPlayer + ' float=' + iFloat);
+    assert(iRestore > iFloat && iHud > iRestore,
+        '漂浮字应在世界层 restore 之前绘制（清震屏/相机后仍跟随世界），且先于 HUD');
+    assert(src.indexOf('function drawFloatTexts(ctx, game, time)') >= 0, '应抽出顶层 drawFloatTexts 绘制函数');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
