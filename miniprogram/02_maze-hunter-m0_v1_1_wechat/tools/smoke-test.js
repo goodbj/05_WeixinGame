@@ -2060,7 +2060,7 @@ ok('局内顶栏：返回首页按钮已删除（只在暂停卡/结算页保留
     assert(texts.includes(T.t('foes')), '顶栏应绘制敌龙计数徽章（含「敌龙」标签）');
 });
 
-ok('设置页「地图大小」三档：单机显示、点击切换并持久化、套用预设、中/大图点开始走异步生成', () => {
+ok('设置页「地图大小」三档：单机显示、点击切换、套用预设、中/大图点开始走异步生成', () => {
     const T = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     const L = sandbox.__wxLayout;
@@ -2089,17 +2089,17 @@ ok('设置页「地图大小」三档：单机显示、点击切换并持久化�
     }
     // 小→中
     tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
-    assert(T.getMapSize() === 'medium' && wxStub._store['maze-hunter-map-size'] === 'medium', '点「中」应切到中图并持久化');
+    assert(T.getMapSize() === 'medium', '点「中」应切到中图');
     assert(T.TUNING.enemiesOnField === 8 && T.TUNING.killsToWin === 20 && T.TUNING.targetSearchRange === 14, '中图应套用预设 8/20/14');
     assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 26, rows: 34 }), '中图 getSingleMapOpts 应为 26×34');
     // 中→大
     tapAt(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);
-    assert(T.getMapSize() === 'large' && wxStub._store['maze-hunter-map-size'] === 'large', '点「大」应切到大图并持久化');
+    assert(T.getMapSize() === 'large', '点「大」应切到大图');
     assert(T.TUNING.enemiesOnField === 10 && T.TUNING.killsToWin === 30 && T.TUNING.targetSearchRange === 16, '大图应套用预设 10/30/16');
     assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 40, rows: 40 }), '大图 getSingleMapOpts 应为 40×40');
     // 大→小
     tapAt(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
-    assert(T.getMapSize() === 'small' && wxStub._store['maze-hunter-map-size'] === 'small', '点「小」应切回小图并持久化');
+    assert(T.getMapSize() === 'small', '点「小」应切回小图');
     assert(T.TUNING.enemiesOnField === 3 && T.TUNING.killsToWin === 10 && T.TUNING.targetSearchRange === 1000, '小图应套用预设 3/10/1000');
     assert(T.getSingleMapOpts() === null, '小图 getSingleMapOpts 应返回 null（13×17 原样）');
     // 切回中图 → 关设置 → 点开始：走 startLevelAsync 先画「地图生成中…」（异步生成，不卡点击）
@@ -2120,6 +2120,43 @@ ok('设置页「地图大小」三档：单机显示、点击切换并持久化�
     tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
     assert(app.settingsOpen === false, '游戏中点设置按钮不应打开设置页');
     app.setScreen('home');
+});
+
+ok('默认竖屏 + 默认小图：game.json 竖屏、冷启动无视本机旧档位都从小图开始', () => {
+    const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'game.json'), 'utf8'));
+    assert(cfg.deviceOrientation === 'portrait', 'game.json deviceOrientation 应为 portrait（竖屏），实为 ' + cfg.deviceOrientation);
+    const pc = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'project.config.json'), 'utf8'));
+    const ignored = (((pc.packOptions && pc.packOptions.ignore) || [])).map((i) => i.value);
+    assert(!ignored.includes('game.json'), 'game.json 不应被 packOptions.ignore 排除');
+    // 冷启动：本机 storage 残留上次选的大图，仍应默认小图
+    const store2 = { 'maze-hunter-map-size': 'large' };
+    const wx2 = {
+        createCanvas: () => ({ width: 0, height: 0, getContext: () => ctxStub }),
+        getWindowInfo: () => ({ windowWidth: 375, windowHeight: 812, pixelRatio: 2 }),
+        getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, language: 'zh_CN' }),
+        getStorageSync: (k) => store2[k] || '',
+        setStorageSync: (k, v) => { store2[k] = v; },
+        onTouchStart: () => {}, onTouchMove: () => {}, onTouchEnd: () => {}, onTouchCancel: () => {},
+        onShow: () => {}, onHide: () => {},
+        createInnerAudioContext: () => ({ stop() {}, play() {}, onError() {} }),
+        showShareMenu: () => {}, onShareAppMessage: () => {}, onShareTimeline: () => {},
+        getLaunchOptionsSync: () => ({ query: {} }),
+    };
+    const sb2 = {
+        wx: wx2, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 1,
+        performance: { now: () => Date.now() }, atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+        AudioContext: undefined, globalThis: null,
+    };
+    sb2.globalThis = sb2;
+    vm.createContext(sb2);
+    vm.runInContext(src, sb2, { filename: 'game.js' });
+    const T2 = sb2.__mazeTest;
+    assert(T2 && T2.getMapSize() === 'small', '冷启动默认应为小图（无视上次存档），实为 ' + (T2 && T2.getMapSize()));
+    assert(T2.TUNING.enemiesOnField === 3 && T2.TUNING.killsToWin === 10 && T2.TUNING.targetSearchRange === 1000,
+        '冷启动应套用小图预设 3/10/1000，实为 ' + [T2.TUNING.enemiesOnField, T2.TUNING.killsToWin, T2.TUNING.targetSearchRange].join('/'));
+    assert(T2.getSingleMapOpts() === null, '冷启动小图 getSingleMapOpts 应为 null');
 });
 
 ok('地图大小游戏中锁定：进行中的局（含暂停回首页）禁止改，开新局前才解锁；英文档单字母 S/M/L', () => {
@@ -2271,7 +2308,7 @@ ok('敌人子弹发射频率放入 tuning.env 可调：倍率 + 绝对间隔两�
         '默认倍率 1 时第5关开火间隔应保持 (0.35~0.7)/0.6 秒，实为 ' + T.TUNING.enemyFireMin + '~' + T.TUNING.enemyFireMax);
 });
 
-ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（红黄紫）+ 玩家青点，不画迷宫', () => {
+ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（红黄紫）+ 玩家白点（比敌龙大），不画迷宫', () => {
     // 老泡儿 2026-12-27：小地图只要方框 + 像素点，越简单越好，一眼看出哪边敌人多
     const T = sandbox.__mazeTest;
     assert(src.indexOf('function drawMiniMap(ctx, app, y)') >= 0, '应有小地图绘制函数');
@@ -2307,9 +2344,12 @@ ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（�
     const dots = rects.filter((r) => r !== box);
     assert(dots.length === 3, '应只画 2 条活敌龙 + 玩家共 3 个像素点（死龙不画），实为 ' + dots.length);
     const fills = dots.map((d) => d.fill);
-    assert(fills.includes('#ff5d73') && fills.includes('#ffcf5a') && fills.includes('#8affdc') && !fills.includes('#9b7bff'),
-        '像素点颜色应为敌龙自身颜色 + 玩家青点，实为 ' + fills.join(','));
-    assert(dots.every((d) => d.w === 3 && d.h === 3), '像素点应为 3×3 小方块');
+    assert(fills.includes('#ff5d73') && fills.includes('#ffcf5a') && fills.includes('#ffffff') && !fills.includes('#9b7bff'),
+        '像素点颜色应为敌龙自身颜色 + 玩家白点，实为 ' + fills.join(','));
+    const npcDots = dots.filter((d) => d.fill !== '#ffffff');
+    const meDot = dots.find((d) => d.fill === '#ffffff');
+    assert(npcDots.every((d) => d.w === 3 && d.h === 3), '敌龙像素点应为 3×3 小方块');
+    assert(meDot && meDot.w === 5 && meDot.h === 5, '玩家白点应比敌龙大（5×5），实为 ' + JSON.stringify(meDot));
     // 位置：方框夹在摇杆右缘（62+46=108）和开火钮左缘（312-56-30=226）之间，且在底栏内
     assert(box.x >= 108 && box.x + box.w <= 226, '小地图方框应在摇杆和开火之间，实为 ' + JSON.stringify(box));
     assert(box.y >= barY && box.y + box.h <= T.VIEW_H, '小地图方框应在底栏内，实为 ' + JSON.stringify(box));

@@ -1722,20 +1722,21 @@ function drawMiniMap(ctx, app, y) {
     const my = (gy) => by + ((gy + 0.5) / maze.rows) * h;
     const dot = 3;
     // 像素点左上角（夹在框内，贴边格子的点不会画出框外）
-    const putDot = (c, color) => {
-        const dx = Math.max(bx, Math.min(bx + w - dot, Math.round(mx(c.x) - dot / 2)));
-        const dy = Math.max(by, Math.min(by + h - dot, Math.round(my(c.y) - dot / 2)));
+    const putDot = (c, color, size) => {
+        const d = size || dot;
+        const dx = Math.max(bx, Math.min(bx + w - d, Math.round(mx(c.x) - d / 2)));
+        const dy = Math.max(by, Math.min(by + h - d, Math.round(my(c.y) - d / 2)));
         ctx.fillStyle = color;
-        ctx.fillRect(dx, dy, dot, dot);
+        ctx.fillRect(dx, dy, d, d);
     };
     // 敌龙像素点：按当前颜色（追猎红 / 游荡黄 / 伏击紫）画；预警中的也画（落地前先知道那边要多）
     for (const e of game.enemies) {
         if (!e || !e.alive || !e.cells || !e.cells.length) continue;
         putDot(e.cells[0], e.color || '#ff5d73');
     }
-    // 玩家自己的龙头：青白点
+    // 玩家自己的龙头：白点，比敌龙点大一圈（老泡儿 2026-12-27：白点一眼找到自己）
     const lp = game.getLocalPlayer ? game.getLocalPlayer() : game.player;
-    if (lp && lp.alive && lp.cells && lp.cells.length) putDot(lp.cells[0], '#8affdc');
+    if (lp && lp.alive && lp.cells && lp.cells.length) putDot(lp.cells[0], '#ffffff', 5);
     ctx.restore();
 }
 function drawTouchControls(ctx, app) {
@@ -4762,9 +4763,9 @@ const devNetIifeSrc = `
     // 单机三档地图大小（设置页可切，小/中/大默认值全在 tuning.env）：
     //   MAP_SIZE 决定 generateMaze 的尺寸，applySingleMapPreset 同步覆盖 killsToWin/enemiesOnField/targetSearchRange。
     //   联网模式地图由服务端下发，客户端预设不插手。
-    let MAP_SIZE = (typeof loadString === 'function'
-        && ['small', 'medium', 'large'].indexOf(loadString('maze-hunter-map-size')) >= 0)
-        ? loadString('maze-hunter-map-size') : ${JSON.stringify(MAP_DEFAULT_SIZE)};
+    // 老泡儿 2026-12-27：默认档位固定取 tuning.env 的 mapDefaultSize（small）——
+    //   每次冷启动都从小图开始，不再回读本机上次选的档位（老泡儿实测：之前切过中/大后重开还是中/大，默认不生效）
+    let MAP_SIZE = ${JSON.stringify(MAP_DEFAULT_SIZE)};
     const getSingleMapOpts = () => (MAP_SIZE === 'small')
         ? null : { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
     const applySingleMapPreset = (isNet) => {
@@ -4777,7 +4778,6 @@ const devNetIifeSrc = `
     const mapSizeCycle = (next) => {
         if (['small', 'medium', 'large'].indexOf(next) < 0) return;
         MAP_SIZE = next;
-        try { saveString('maze-hunter-map-size', next); } catch (e) {}
         applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === 'net'));
     };
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
