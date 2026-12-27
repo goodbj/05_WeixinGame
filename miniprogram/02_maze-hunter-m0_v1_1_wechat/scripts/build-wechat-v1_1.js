@@ -3571,7 +3571,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         const evAnchor = "        onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播";
         if (!js.includes(evAnchor)) die('狂暴机制：events 锚点未找到');
         js = js.replace(evAnchor, evAnchor + `
-        onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },`);
+        onRage: (e) => { sfx.play('rage'); setBanner(t('rageOn', e.label)); }, // 暴走提示音 = NO.07 轻快哒哒（老泡儿 2026-12-28）`);
         // 中英文狂暴横幅词条
         const i18nZh = "        tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',";
         const i18nEn = "        tailChase: '{0} targets your tail — firing for {1}s!',";

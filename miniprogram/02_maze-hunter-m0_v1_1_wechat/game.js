@@ -4033,6 +4033,20 @@ function createSfx() {
                 case 'warn':
                     blip(330, 0.14, 'square', 0.05, 494); // NPC 出生预警：短促提示
                     break;
+                case 'rage': {
+                    // 最后一条 NPC 狂暴暴走 = NO.07 轻快哒哒（试听台 walk/07_light_patter，老泡儿 2026-12-28）：
+                    // 8 步/秒的轻快小脚步「哒哒哒哒」+ 每步一口轻沙沙 + 低嗡垫底（原 0.5s 循环取一遍当暴走提示）。
+                    noiseBurst(0.5, 0.08, 'bandpass', 2425, 0.9);                  // 沙沙底噪（1400~4200 带通）
+                    for (let k = 0; k < 4; k++) {
+                        const d = k / 8;                                            // 8 步/秒：0 / 125 / 250 / 375ms
+                        blip(170, 0.12, 'sine', 0.55, 85, d);                       // 小脚步「哒」170→85（thump_f0=170）
+                        noiseBurst(0.11, 0.14, 'bandpass', 2425, 0.9, undefined, d); // 每步一口沙沙（step 包络）
+                    }
+                    blip(130, 0.5, 'triangle', 0.05, 130);                         // 低嗡 130Hz（原 buzz 低通 480Hz，三角波近似）
+                    blip(260, 0.5, 'sine', 0.035, 260);                            // 二次谐波
+                    blip(390, 0.5, 'sine', 0.02, 390);                             // 三次谐波（480Hz 低通内还留着）
+                    break;
+                }
                 case 'spawn':
                     blip(180, 0.3, 'sawtooth', 0.07, 520); // NPC 落地：低频冲击
                     break;
@@ -9331,7 +9345,7 @@ function boot() {
         onPlayerDeath: (byCrash) => { if (byCrash) return; sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
         onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
-        onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },
+        onRage: (e) => { sfx.play('rage'); setBanner(t('rageOn', e.label)); }, // 暴走提示音 = NO.07 轻快哒哒（老泡儿 2026-12-28）
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。

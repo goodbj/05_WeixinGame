@@ -518,6 +518,14 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(oscCount - beforeHead === 4, 'headshot 应新增 4 个 oscillator（主音+谐波+小上滑泡+低音垫底），实为 ' + (oscCount - beforeHead));
     assert(noiseCount - beforeHeadNoise === 1, 'headshot 应新增 1 路噪声（轻击点），实为 ' + (noiseCount - beforeHeadNoise));
     assert(playedFreqs.indexOf(900) >= 0 && playedFreqs.indexOf(350) >= 0, 'headshot 应含 900Hz 主音与 350Hz 上滑泡');
+    // 最后一条 NPC 狂暴暴走 = NO.07 轻快哒哒（老泡儿 2026-12-28 选定，试听台 walk/07_light_patter）：
+    // 4 个脚步「哒」(170→85) + 低嗡 130 + 二次谐波 260 + 三次谐波 390 = 7 osc；沙沙底噪 1 + 每步一口 4 = 5 noise
+    const beforeRage = oscCount, beforeRageNoise = noiseCount;
+    sfx.play('rage');
+    assert(oscCount - beforeRage === 7, 'rage 应新增 7 个 oscillator（4 脚步哒 + 低嗡 130/260/390），实为 ' + (oscCount - beforeRage));
+    assert(noiseCount - beforeRageNoise === 5, 'rage 应新增 5 路噪声（沙沙底噪 + 每步一口沙沙），实为 ' + (noiseCount - beforeRageNoise));
+    assert(playedFreqs.indexOf(170) >= 0 && playedFreqs.indexOf(130) >= 0 && playedFreqs.indexOf(260) >= 0 && playedFreqs.indexOf(390) >= 0,
+        'rage 应含 170Hz 脚步起音与 130/260/390Hz 低嗡');
     // 1UP/0.1UP：微信版早已有 lifeUp/headLife 两个不同音（老泡儿：已加就不用换），这里只验能播
     const beforeLife = oscCount;
     sfx.play('lifeUp');
@@ -572,6 +580,14 @@ ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall)
     assert(src.indexOf('if (now - lastWall < 60)') >= 0, 'wall 音效应有 60ms 限流防叠音');
     // ⑤ 行走不加音（老泡儿 2026-12-28 拍板）
     assert(src.indexOf("case 'walk'") < 0, '行走不应加音效（老泡儿选定不加）');
+    // ⑥ 最后一条 NPC 狂暴暴走 → NO.07 轻快哒哒（老泡儿 2026-12-28）：8 步/秒 4 个脚步 + 沙沙 + 低嗡，不再用旧 warn
+    assert(src.indexOf("case 'rage'") >= 0, 'createSfx 应有 rage 分支（NO.07 轻快哒哒）');
+    assert(src.indexOf("blip(170, 0.12, 'sine', 0.55, 85, d)") >= 0, 'rage 应含 8 步/秒的 170→85 小脚步「哒」');
+    assert(src.indexOf("noiseBurst(0.11, 0.14, 'bandpass', 2425, 0.9, undefined, d)") >= 0, 'rage 应含每步一口沙沙（1400~4200 带通）');
+    assert(src.indexOf("blip(130, 0.5, 'triangle', 0.05, 130)") >= 0 && src.indexOf("blip(390, 0.5, 'sine', 0.02, 390)") >= 0,
+        'rage 应含 130Hz 低嗡铺底（三角波近似 480Hz 低通）与 390Hz 谐波');
+    assert(src.indexOf("onRage: (e) => { sfx.play('rage'); setBanner(t('rageOn', e.label)); }") >= 0,
+        'onRage 应播 rage（NO.07 轻快哒哒），不再播旧 warn');
 });
 
 ok('撞 NPC 玩家失败：onCrashLose → sfx.play(crashLose)（NO.03 卡通完蛋），撞死跳过死亡音/复活音', () => {
