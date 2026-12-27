@@ -480,6 +480,17 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(oscCount - before === 1, 'shoot 应新增 1 个 oscillator（泡泡上滑 420→1350），实为 ' + (oscCount - before));
     assert(playedFreqs.indexOf(420) >= 0, 'shoot 应含 420Hz 泡泡起音（经典啵泡泡）');
     assert(playedFreqs.indexOf(880) < 0, '有噪声节点时不应再走旧的 880Hz 方波音');
+    // 击中尾巴双向音（老泡儿 2026-12-28）：玩家打掉敌人尾巴=啵唧弹射 / 敌人打掉玩家尾巴=悠悠气泡
+    const beforeEnemy = oscCount, beforeEnemyNoise = noiseCount;
+    sfx.play('hitEnemy');
+    assert(oscCount - beforeEnemy === 3, 'hitEnemy 应新增 3 个 oscillator（主泡+LFO+低频弹射），实为 ' + (oscCount - beforeEnemy));
+    assert(noiseCount - beforeEnemyNoise === 2, 'hitEnemy 应新增 2 路噪声（弹射气流+击点），实为 ' + (noiseCount - beforeEnemyNoise));
+    assert(playedFreqs.indexOf(520) >= 0 && playedFreqs.indexOf(160) >= 0, 'hitEnemy 应含 520Hz 起音与 160Hz 低频弹射');
+    const beforePlayer = oscCount, beforePlayerNoise = noiseCount;
+    sfx.play('hitPlayer');
+    assert(oscCount - beforePlayer === 4, 'hitPlayer 应新增 4 个 oscillator（主泡+LFO+谐波+尾泡），实为 ' + (oscCount - beforePlayer));
+    assert(noiseCount - beforePlayerNoise === 2, 'hitPlayer 应新增 2 路噪声（主泡击点+尾泡击点），实为 ' + (noiseCount - beforePlayerNoise));
+    assert(playedFreqs.indexOf(320) >= 0 && playedFreqs.indexOf(350) >= 0, 'hitPlayer 应含 320Hz 主泡与 350Hz 尾泡');
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -496,6 +507,9 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     sfxOld.play('shoot');
     assert(osc2 - beforeOld === 2, '无噪声节点环境 shoot 应回退发声（泡泡上滑 + 660Hz 回退），实为 ' + (osc2 - beforeOld));
     assert(freq2.indexOf(660) >= 0, '回退时应含 660Hz 回退音（不能静默）');
+    const beforeOldHit = osc2;
+    sfxOld.play('hitEnemy');
+    assert(osc2 - beforeOldHit === 4, '无噪声节点环境 hitEnemy 应回退发声（主泡+LFO+低频+回退气声），实为 ' + (osc2 - beforeOldHit));
 });
 
 // 老泡儿 2026-12-28 选定音效接线：开火=NO.01 经典啵泡泡 / 击中龙尾=NO.01 脆皮崩断 / 撞金属墙=NO.04 薄铁片叮；行走不加音。
@@ -503,9 +517,17 @@ ok('选定音效接线：shoot/hit 换新音 + 撞墙 onWallHit→sfx.play(wall)
     // ① 开火：经典啵泡泡（上滑 420→1350 + 击点 + 轻气声 + 无噪声回退）
     assert(src.indexOf("blip(420, 0.13, 'sine', 0.9, 1350)") >= 0, 'shoot 应含 420→1350 泡泡上滑');
     assert(src.indexOf("case 'wall'") >= 0, 'createSfx 应有 wall 分支（薄铁片叮）');
-    // ② 击中龙尾：脆皮崩断（脆裂噪声 + 1850 小铃 + 160 下潜 + 尾泡）
-    assert(src.indexOf("noiseBurst(0.07, 0.9, 'bandpass', 2400, 0.9, 800)") >= 0, 'hit 应含脆皮崩断脆裂噪声');
-    assert(src.indexOf("blip(160, 0.17, 'sine', 0.75, 62)") >= 0, 'hit 应含 160→62 低频下潜');
+    // ② 击中尾巴按方向分音（老泡儿 2026-12-28）：玩家打掉敌人尾巴=啵唧弹射 / 敌人打掉玩家尾巴=悠悠气泡
+    assert(src.indexOf("case 'hitEnemy'") >= 0 && src.indexOf("bubbleBlip(520, 0.10, 0.9, 1900, 0.06, 60)") >= 0,
+        'hitEnemy 应含 fire/08 啵唧弹射 520→1900 上滑泡泡');
+    assert(src.indexOf("blip(160, 0.08, 'sine', 0.25, 70)") >= 0, 'hitEnemy 应含 160→70 低频弹射感');
+    assert(src.indexOf("case 'hitPlayer'") >= 0 && src.indexOf("bubbleBlip(320, 0.20, 0.85, 820, 0.07, 18)") >= 0,
+        'hitPlayer 应含 fire/10 悠悠气泡 320→820 晃动主泡');
+    assert(src.indexOf("bubbleBlip(350, 0.08, 0.4, 880, 0, 0, 0.15)") >= 0, 'hitPlayer 应含 0.15s 后的小尾泡');
+    assert(src.indexOf("case 'hit':") < 0, '旧的 hit 分支应已被 hitEnemy/hitPlayer 取代');
+    assert(src.indexOf("_b.call(_a, victim, 'enemy')") >= 0, '玩家子弹打中 NPC 尾巴应传 enemy 方向');
+    assert(src.indexOf("_f.call(_e, p, 'player')") >= 0, 'NPC 子弹打中玩家尾巴应传 player 方向');
+    assert(src.indexOf("sfx.play(side === 'player' ? 'hitPlayer' : 'hitEnemy')") >= 0, 'onHit 应按方向播 hitPlayer/hitEnemy');
     // ③ 撞金属墙：子弹撞墙分支发 onWallHit（只在 hitType==='wall' 播，飞出边界仍静默）
     assert(src.indexOf("if (hitType === 'wall' && this.events && this.events.onWallHit)") >= 0,
         '撞墙分支应调 onWallHit（飞出边界不播）');

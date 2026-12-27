@@ -3825,6 +3825,43 @@ function createSfx() {
         }
         catch (e) { return false; }
     };
+    // 带晃动的泡泡音（老泡儿 2026-12-28 选定 fire/10 悠悠气泡、fire/08 啵唧弹射）：
+    // 正弦上滑 + 可选 LFO 频率晃动（wobble=幅度比例、wobHz=晃动频率），LFO 不可用时自动退回纯上滑。
+    const bubbleBlip = (freq, dur, gain, slideTo, wobble, wobHz, delay) => {
+        const ac = ensure();
+        if (!ac)
+            return;
+        try {
+            const osc = ac.createOscillator();
+            const g = ac.createGain();
+            const t0 = ac.currentTime + (delay || 0);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t0);
+            if (slideTo !== undefined)
+                osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+            g.gain.setValueAtTime(gain, t0);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+            osc.connect(g);
+            g.connect(ac.destination);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.02);
+            if (wobble) {
+                try {
+                    const lfo = ac.createOscillator();
+                    const lg = ac.createGain();
+                    lfo.frequency.setValueAtTime(wobHz || 20, t0);
+                    lg.gain.setValueAtTime((slideTo !== undefined ? (freq + slideTo) / 2 : freq) * wobble, t0);
+                    lg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+                    lfo.connect(lg);
+                    lg.connect(osc.frequency);
+                    lfo.start(t0);
+                    lfo.stop(t0 + dur + 0.02);
+                }
+                catch { /* 不支持 LFO 调制就干唱主音 */ }
+            }
+        }
+        catch { /* 音频失败不影响玩法 */ }
+    };
     // 金属墙音效限流（老泡儿 2026-12-28）：子弹连续撞墙时别叠成一锅糊，60ms 内只播一次。
     let lastWall = 0;
     return {
@@ -3841,14 +3878,24 @@ function createSfx() {
                     if (!okNoise) blip(660, 0.09, 'sine', 0.07, 990);          // 无噪声节点环境回退
                     break;
                 }
-                case 'hit': {
-                    // 老泡儿 2026-12-28 选定 NO.01 脆皮崩断（试听台 tail/01_crisp_snap）：
-                    // 脆裂噪声 + 高频小铃 + 低频下潜 + 尾泡轻爆。
-                    noiseBurst(0.07, 0.9, 'bandpass', 2400, 0.9, 800);        // 脆裂
-                    blip(1850, 0.09, 'sine', 0.35);                            // 高频小铃
-                    blip(3730, 0.06, 'sine', 0.12);                            // 泛音
-                    blip(160, 0.17, 'sine', 0.75, 62);                         // 低频下潜
-                    blip(420, 0.05, 'sine', 0.25, 1100, 0.035);                // 尾泡轻爆
+                case 'hitEnemy': {
+                    // 玩家打掉敌人尾巴（老泡儿 2026-12-28 选定 fire/08 啵唧弹射）：
+                    // 快速上滑泡泡 520→1900 + 弹射气流噪声 + 高频击点 + 低频弹射感。
+                    bubbleBlip(520, 0.10, 0.9, 1900, 0.06, 60);                // 啵唧上滑泡泡
+                    const okNoise = noiseBurst(0.09, 0.28, 'bandpass', 3240, 0.8); // 弹射气流
+                    noiseBurst(0.006, 0.3, 'bandpass', 5900, 0.8);             // 高频击点
+                    blip(160, 0.08, 'sine', 0.25, 70);                         // 低频弹射感
+                    if (!okNoise) blip(1200, 0.06, 'sine', 0.2, 350);          // 无噪声节点环境回退
+                    break;
+                }
+                case 'hitPlayer': {
+                    // 敌人打掉玩家尾巴（老泡儿 2026-12-28 选定 fire/10 悠悠气泡）：
+                    // 慢悠悠晃动软泡泡 320→820 + 轻击点，0.15s 后跟一颗小尾泡。
+                    bubbleBlip(320, 0.20, 0.85, 820, 0.07, 18);                // 悠悠主泡（带晃动）
+                    blip(640, 0.20, 'sine', 0.13, 1640);                       // 二次谐波加暖
+                    noiseBurst(0.006, 0.15, 'bandpass', 4500, 0.7);            // 轻击点
+                    bubbleBlip(350, 0.08, 0.4, 880, 0, 0, 0.15);               // 小尾泡
+                    noiseBurst(0.005, 0.12, 'bandpass', 5000, 0.7, undefined, 0.15); // 尾泡击点
                     break;
                 }
                 case 'wall': {
@@ -5927,7 +5974,7 @@ class Game {
                     if (victim) {
                         this.shrink(victim, TUNING.hitShrink);
                         this.tailBurst(b.x, b.y, victim.color);
-                        (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim);
+                        (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim, 'enemy'); // 玩家打掉敌人尾巴 → 啵唧弹射
                     }
                 } else {
                     const p = this.getLocalPlayer();
@@ -5960,7 +6007,7 @@ class Game {
                         p.cells.length -= 1;
                         this.syncTrail(p);
                         if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
-                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p);
+                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p, 'player'); // 敌人打掉玩家尾巴 → 悠悠气泡
                     }
                 }
                 this.bullets.splice(i, 1);
@@ -9107,7 +9154,7 @@ function boot() {
         onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'fruit'); setBanner(atMax ? t('fruitMax', TUNING.fruitMaxBonus) : t('fruit', TUNING.fruitScore)); },
         onRespawn: (lives, headLives) => { sfx.play('bonus'); setBanner(t('loseLife', lives, headLives)); },
         onHeadLifeSpent: () => { bankedHeadLives = Math.max(0, bankedHeadLives - 1); }, // 用掉一颗头命，全局库存同步扣
-        onHit: (victim) => { sfx.play('hit'); setBanner(t('hit', victim.label)); },
+        onHit: (victim, side) => { sfx.play(side === 'player' ? 'hitPlayer' : 'hitEnemy'); setBanner(t('hit', victim.label)); },
         onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },
         onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(t('enemyFruit', e.label)); },
