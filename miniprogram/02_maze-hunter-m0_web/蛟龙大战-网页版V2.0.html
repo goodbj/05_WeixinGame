@@ -6215,7 +6215,8 @@ function boot() {
             return;
         }
         if (key === 'n') {
-            app.nextMap();
+            // 换图只在局内战斗中生效：首页/暂停/结算页按 N 不许偷偷开局、白送重开（老泡儿 2026-12-28 复核）
+            if (app.screen === 'playing' && app.game && app.game.phase === 'playing') app.nextMap();
             return;
         }
         if (key === 'p' || key === 'escape') {

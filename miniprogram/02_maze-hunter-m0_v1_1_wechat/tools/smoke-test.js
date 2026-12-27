@@ -2389,6 +2389,104 @@ ok('地图大小游戏中锁定：进行中的局（含暂停回首页）禁止�
     app.restartGame();
 });
 
+ok('地图档位全流程锁死：清场/过关回首页不可改，阵亡才算一局结束；死局换档=作废重开，P/N 不越界', () => {
+    // 老泡儿 2026-12-28：过关结算时进配置页，地图又变可选 → 中途换档必出乱子，逐流程锁死
+    const keys = { down: [], up: [] };
+    const env = makeWxEnv({ onKeyDown: (h) => keys.down.push(h), onKeyUp: (h) => keys.up.push(h) });
+    const T = env.T, app = env.app;
+    const down = (key) => keys.down.forEach((h) => h({ key }));
+    const up = (key) => keys.up.forEach((h) => h({ key }));
+    const tap = env.tap;
+    assert(src.includes("return !!(app.runActive && ph !== 'dead');"),
+        'mapSizeLocked 应对进行中的局（含 victory）一律锁定，仅阵亡放开');
+    // 逐个局面验证：playing / victory_delay / victory 回首页开设置，点地图按钮都不许变
+    for (const ph of ['playing', 'victory_delay', 'victory']) {
+        T.mapSizeCycle('small');
+        app.restartGame();
+        tap(T.HOME_START.x, T.HOME_START.y);
+        assert(app.screen === 'playing', '[' + ph + '] 应先进入局内');
+        app.game.phase = ph;
+        app.setScreen('home'); // 模拟从暂停卡/结算页「返回首页」
+        tap(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+        assert(app.settingsOpen === true, '[' + ph + '] 回首页应能打开设置页');
+        tap(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+        assert(T.getMapSize() === 'small', '[' + ph + '] 这一局没结束，地图档位必须锁死，实为 ' + T.getMapSize());
+        assert(app.runActive === true && app.game.phase === ph, '[' + ph + '] 点锁定档位不应作废此局');
+        tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    }
+    // 阵亡：这局算结束，回首页允许换档；换档 = 作废旧局（分享复活失效），下次开始是新局
+    T.mapSizeCycle('small');
+    app.restartGame();
+    tap(T.HOME_START.x, T.HOME_START.y);
+    app.game.phase = 'dead';
+    app.setScreen('home');
+    // 阵亡回首页按钮文案应是「开始」，不是「继续游戏」
+    const texts = [];
+    const rctx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { if (k === 'fillText') texts.push(String(args[0])); };
+        },
+        set() { return true; },
+    });
+    T.drawHome(rctx, app);
+    assert(texts.includes(T.t('start')) && !texts.includes(T.t('resume')), '阵亡回首页主按钮应显示「开始」');
+    tap(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    tap(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    assert(T.getMapSize() === 'medium', '阵亡后回首页应允许换档（这局已结束），实为 ' + T.getMapSize());
+    assert(app.runActive === false && app.game.phase === 'playing' && app.level === 1,
+        '换档时应作废旧局（runActive=false、回到全新 1-1 局），实为 ' + app.runActive + '/' + app.game.phase + '/' + app.level);
+    let revived = null;
+    app.provideRevive((ok) => { revived = ok; });
+    assert(revived === false, '作废旧局后分享复活应不可用');
+    tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    // 阵亡回首页直接点开始（不换档）：同样作废旧局，从 1-1 开新局，不回到阵亡页
+    T.mapSizeCycle('small');
+    app.restartGame();
+    tap(T.HOME_START.x, T.HOME_START.y);
+    app.game.phase = 'dead';
+    app.setScreen('home');
+    tap(T.HOME_START.x, T.HOME_START.y);
+    assert(app.screen === 'playing' && app.runActive === true && app.game.phase === 'playing' && app.level === 1,
+        '阵亡后点开始应从 1-1 开新局（不再回到阵亡页），实为 ' + app.screen + '/' + app.game.phase + '/L' + app.level);
+    // P 键只在真对局里暂停：清场倒计时/过关/阵亡页按 P 不许切进无遮罩的假死暂停态
+    for (const ph of ['victory_delay', 'victory', 'dead']) {
+        app.screen = 'playing';
+        app.game.phase = ph;
+        down('p');
+        up('p');
+        assert(app.screen === 'playing', '[' + ph + '] 按 P 不应暂停，实为 ' + app.screen);
+        down('Escape');
+        up('Escape');
+        assert(app.screen === 'playing', '[' + ph + '] 按 Esc 不应暂停，实为 ' + app.screen);
+    }
+    app.game.phase = 'playing';
+    down('p');
+    up('p');
+    assert(app.screen === 'paused', '真对局中 P 仍应能暂停');
+    down('p');
+    up('p');
+    assert(app.screen === 'playing', '再按 P 应恢复');
+    // N 键换图只在局内战斗中生效：首页/结算页按 N 不许偷偷开局或白送重开
+    app.restartGame();
+    down('n');
+    up('n');
+    assert(app.screen === 'home' && app.generating === false, '首页按 N 不应开局换图');
+    tap(T.HOME_START.x, T.HOME_START.y);
+    app.game.phase = 'victory';
+    app.generating = false;
+    down('n');
+    up('n');
+    assert(app.generating === false, '结算页按 N 不应换图重开');
+    app.game.phase = 'playing';
+    down('n');
+    up('n');
+    assert(app.generating === true, '局内战斗中按 N 仍应能换图');
+    T.mapSizeCycle('small');
+    app.restartGame();
+});
+
 ok('第5关棋盘格地图跟随地图大小档位（小13×17 / 中26×34 / 大40×40）', () => {
     // 老泡儿 2026-12-27：第5关之前写死 13×17，中/大图档位下仍生成小图
     const T = sandbox.__mazeTest;

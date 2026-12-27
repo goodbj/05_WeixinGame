@@ -7342,8 +7342,10 @@ function drawHome(ctx, app) {
     ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
     roundedRect(ctx, cx - 105.5, startY + 0.5, 211, 49, 16); ctx.stroke(); ctx.restore();
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
-    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
-    text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过/已阵亡 → 开始
+    // 阵亡回首页不再算「进行中」：再点开始会作废死局、从 1-1 开新局（老泡儿 2026-12-28 复核）
+    const canResume = !!(app && app.runActive && !(app.game && app.game.phase === 'dead'));
+    text(ctx, canResume ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
     // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
     if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
         const modeY = startY + 60;
@@ -8295,13 +8297,16 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
-/** 地图大小是否锁定（老泡儿 2026-12-27）：游戏过程中禁止修改——正在玩，或暂停/中途回首页
- *  但这一局还没结束（runActive 且局面还在 playing / victory_delay）都算；只有开新局前（首页无进行中的局）才可选。 */
+/** 地图大小是否锁定（老泡儿 2026-12-27 定，2026-12-28 复核补漏）：
+ *  只要这一局还没结束，一律锁死——正在玩、暂停、清场倒计时、**过关结算页**、暂停后回首页都算；
+ *  只有「首页还没有进行中的局」或「已经阵亡（这局到此为止）」才可选。
+ *  过关（victory）也必须锁：从结算页回首页改档，下一关会拿新档生成，等于中途换地图，属必杜绝的乱子。
+ *  阵亡后回首页改档 = 作废死局开新局（见 handleTap 设置页/开始按钮），不会再回到那盘死局。 */
 function mapSizeLocked(app) {
     if (!app) return false;
     if (app.screen === 'playing') return true;
     const ph = app.game && app.game.phase;
-    return !!(app.runActive && (ph === 'playing' || ph === 'victory_delay'));
+    return !!(app.runActive && ph !== 'dead');
 }
 function drawSettingsMapRow(ctx, x, y, app) {
     const inGame = mapSizeLocked(app);
@@ -9449,8 +9454,10 @@ function boot() {
         hud.bannerTimer = 3;
     };
     // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen
+    // 只在真对局（phase=playing）里响应：清场倒计时/结算页按 P 不许切进一个没有遮罩的暂停态（老泡儿 2026-12-28 复核）
     const togglePause = () => {
-        if (app.screen === 'playing') app.setScreen('paused');
+        const ph = app.game && app.game.phase;
+        if (app.screen === 'playing') { if (ph === 'playing') app.setScreen('paused'); }
         else if (app.screen === 'paused') app.setScreen('playing');
     };
     app.restart = () => { resetRunCounters(); startLevelAsync(1); if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true }); }; // 从第一轮第一关开始重开游戏（所有计数器全重置，和刚打开一样）
@@ -9480,7 +9487,8 @@ function boot() {
             return;
         }
         if (key === 'n') {
-            app.nextMap();
+            // 换图只在局内战斗中生效：首页/暂停/结算页按 N 不许偷偷开局、白送重开（老泡儿 2026-12-28 复核）
+            if (app.screen === 'playing' && app.game && app.game.phase === 'playing') app.nextMap();
             return;
         }
         if (key === 'p' || key === 'escape') {
@@ -9513,15 +9521,10 @@ function boot() {
     app.tapHelpDemo = null;
     app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;
     app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();
-    app.restartGame = () => {
-        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到首页
-        saveString('maze-hunter-best', '0');
-        saveString(RECORDS_KEY, '');
-        best = 0;
-        hud.best = 0;
-        app.records = loadRecords();
-        openHomePanel(null);
-        app.screen = 'home';
+    /** 把这一局彻底作废、退回「还没开局」的首页状态（不动本机最高分/战绩）：
+     *  阵亡后点了开始、或阵亡后在设置里换了地图档位，都走这里——死局不再保留，分享复活一并失效。
+     *  和「重玩游戏」（restartGame）的区别：不清档案、不关首页弹层。 */
+    const resetRunToIdle = () => {
         paused = true; app.paused = true;
         started = false; app.started = false;
         app.runActive = false;
@@ -9530,7 +9533,7 @@ function boot() {
         applyLevel(1);
         resetRunCounters();
         nextTemplateCache = null;
-        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 重玩回首页先用小图秒开，中/大图点开始再异步生成
+        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 回首页先用小图秒开，中/大图点开始再异步生成
         currentTemplate.level = 1; currentTemplate.round = 1;
         app.game = makeGame();
         hud.score = 0; hud.kills = 0; hud.time = 0;
@@ -9544,6 +9547,17 @@ function boot() {
         app.cam = null;
         generating = false; app.generating = false;
         resultSaved = false;
+    };
+    app.restartGame = () => {
+        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到首页
+        saveString('maze-hunter-best', '0');
+        saveString(RECORDS_KEY, '');
+        best = 0;
+        hud.best = 0;
+        app.records = loadRecords();
+        openHomePanel(null);
+        app.screen = 'home';
+        resetRunToIdle();
     };
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };
     const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;
@@ -9602,6 +9616,8 @@ function boot() {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
                         if (nearRect(b, x, y, 2)) {
+                            // 阵亡后回首页换档：死局直接作废（分享复活一并失效），下次开始按新档开新局
+                            if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                             mapSizeCycle(size);
                             return true;
                         }
@@ -9624,6 +9640,8 @@ function boot() {
                 if (typeof globalThis.__mazePrivacyOnGesture === 'function') globalThis.__mazePrivacyOnGesture();
                 // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
                 if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
+                // 阵亡后回首页再点开始 = 开新局：死局作废（不再保留分享复活），从 1-1 重来（老泡儿 2026-12-28 复核）
+                if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                 const wasRunActive = app.runActive; // 暂停后回首页再点「继续游戏」不清局
                 app.setScreen('playing'); bgm.play(app.level);
                 // 单机中/大地图：boot 只生成小图秒开首页，这里再走异步生成所选档位地图（先画“地图生成中…”）

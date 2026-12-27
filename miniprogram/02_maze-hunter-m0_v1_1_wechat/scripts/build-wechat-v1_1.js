@@ -1590,8 +1590,10 @@ function drawHome(ctx, app) {
     ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
     roundedRect(ctx, cx - 105.5, startY + 0.5, 211, 49, 16); ctx.stroke(); ctx.restore();
     uiTransport(ctx, cx - 62, startY + 25, 'play', UIK.teal);
-    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过 → 开始
-    text(ctx, app && app.runActive ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
+    // 有未打完的局（回首页但没重置）→ 继续游戏；刚开箱/重玩过/已阵亡 → 开始
+    // 阵亡回首页不再算「进行中」：再点开始会作废死局、从 1-1 开新局（老泡儿 2026-12-28 复核）
+    const canResume = !!(app && app.runActive && !(app.game && app.game.phase === 'dead'));
+    text(ctx, canResume ? t('resume') : t('start'), cx + 10, startY + 25, 19, '#eafffa', 'center', '800');
     // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
     if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
         const modeY = startY + 60;
@@ -4342,13 +4344,16 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
-/** 地图大小是否锁定（老泡儿 2026-12-27）：游戏过程中禁止修改——正在玩，或暂停/中途回首页
- *  但这一局还没结束（runActive 且局面还在 playing / victory_delay）都算；只有开新局前（首页无进行中的局）才可选。 */
+/** 地图大小是否锁定（老泡儿 2026-12-27 定，2026-12-28 复核补漏）：
+ *  只要这一局还没结束，一律锁死——正在玩、暂停、清场倒计时、**过关结算页**、暂停后回首页都算；
+ *  只有「首页还没有进行中的局」或「已经阵亡（这局到此为止）」才可选。
+ *  过关（victory）也必须锁：从结算页回首页改档，下一关会拿新档生成，等于中途换地图，属必杜绝的乱子。
+ *  阵亡后回首页改档 = 作废死局开新局（见 handleTap 设置页/开始按钮），不会再回到那盘死局。 */
 function mapSizeLocked(app) {
     if (!app) return false;
     if (app.screen === 'playing') return true;
     const ph = app.game && app.game.phase;
-    return !!(app.runActive && (ph === 'playing' || ph === 'victory_delay'));
+    return !!(app.runActive && ph !== 'dead');
 }
 function drawSettingsMapRow(ctx, x, y, app) {
     const inGame = mapSizeLocked(app);
@@ -4421,15 +4426,8 @@ function drawSettingsPanel(ctx, app) {
     js = js.replace(helpStateAnchor,
         '    app.helpOpen = false; app.helpPage = 0; app.helpAnim = 0;\r\n' +
         '    app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();\r\n' +
-        '    app.restartGame = () => {\r\n' +
-        '        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到首页\r\n' +
-        '        saveString(\'maze-hunter-best\', \'0\');\r\n' +
-        '        saveString(RECORDS_KEY, \'\');\r\n' +
-        '        best = 0;\r\n' +
-        '        hud.best = 0;\r\n' +
-        '        app.records = loadRecords();\r\n' +
-        '        openHomePanel(null);\r\n' +
-        '        app.screen = \'home\';\r\n' +
+        // 死局作废回「没开局」状态（老泡儿 2026-12-28 复核）：阵亡后点开始/换地图档位都走这里
+        '    const resetRunToIdle = () => {\r\n' +
         '        paused = true; app.paused = true;\r\n' +
         '        started = false; app.started = false;\r\n' +
         '        app.runActive = false;\r\n' +
@@ -4447,10 +4445,22 @@ function drawSettingsPanel(ctx, app) {
         '        hud.banner = t(\'startTip\'); hud.bannerTimer = 4;\r\n' +
         '        control.joyId = -1; control.joyX = 0; control.joyY = 0;\r\n' +
         '        control.fire = false; control.restart = false;\r\n' +
+        '        app.navGuide = null;\r\n' +
         '        shake = 0; app.shake = 0;\r\n' +
         '        app.cam = null;\r\n' +
         '        generating = false; app.generating = false;\r\n' +
         '        resultSaved = false;\r\n' +
+        '    };\r\n' +
+        '    app.restartGame = () => {\r\n' +
+        '        // 与重新打开小程序同效：清本机最高分与本机战绩，关卡/分数/命/头命/爆头/奖励全初始化，停 BGM 回到首页\r\n' +
+        '        saveString(\'maze-hunter-best\', \'0\');\r\n' +
+        '        saveString(RECORDS_KEY, \'\');\r\n' +
+        '        best = 0;\r\n' +
+        '        hud.best = 0;\r\n' +
+        '        app.records = loadRecords();\r\n' +
+        '        openHomePanel(null);\r\n' +
+        '        app.screen = \'home\';\r\n' +
+        '        resetRunToIdle();\r\n' +
         '    };');
 
     // ④ 统一点击分发（一处入口，按 弹层 → 首页 → 顶栏 → 结算 → 暂停 → 操作 单层判定）
@@ -4498,7 +4508,7 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-                // 游戏中禁用地图大小切换（只在开新局时生效）：正在玩 / 暂停回首页但局未结束都锁死，点了不切换
+                // 游戏中禁用地图大小切换（只在开新局时生效）：进行中/过关结算/暂停回首页一律锁死，点了不切换
                 if (mapSizeLocked(app)) {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
@@ -4510,6 +4520,8 @@ function drawSettingsPanel(ctx, app) {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
                         if (nearRect(b, x, y, 2)) {
+                            // 阵亡后回首页换档：死局直接作废（分享复活一并失效），下次开始按新档开新局
+                            if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                             mapSizeCycle(size);
                             return true;
                         }
@@ -4532,6 +4544,8 @@ function drawSettingsPanel(ctx, app) {
                 if (typeof globalThis.__mazePrivacyOnGesture === 'function') globalThis.__mazePrivacyOnGesture();
                 // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
                 if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
+                // 阵亡后回首页再点开始 = 开新局：死局作废（不再保留分享复活），从 1-1 重来（老泡儿 2026-12-28 复核）
+                if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                 const wasRunActive = app.runActive; // 暂停后回首页再点「继续游戏」不清局
                 app.setScreen('playing'); bgm.play(app.level);
                 // 单机中/大地图：boot 只生成小图秒开首页，这里再走异步生成所选档位地图（先画“地图生成中…”）
@@ -5300,8 +5314,10 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
     if (tpStart < 0 || tpEnd < 0) die('状态机收口：togglePause 区块未找到');
     js = js.slice(0, tpStart) +
 `    // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen
+    // 只在真对局（phase=playing）里响应：清场倒计时/结算页按 P 不许切进一个没有遮罩的暂停态（老泡儿 2026-12-28 复核）
     const togglePause = () => {
-        if (app.screen === 'playing') app.setScreen('paused');
+        const ph = app.game && app.game.phase;
+        if (app.screen === 'playing') { if (ph === 'playing') app.setScreen('paused'); }
         else if (app.screen === 'paused') app.setScreen('playing');
     };
 ` + js.slice(tpEnd);
