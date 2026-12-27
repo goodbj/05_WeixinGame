@@ -1209,16 +1209,36 @@ function uiNote(ctx, cx, cy, color, muted) {
     ctx.restore();
 }
 function uiGear(ctx, cx, cy, r, color) {
-    ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.5;
-    for (let i = 0; i < 8; i++) {
-        const a = i * Math.PI / 4;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * r * 0.62, cy + Math.sin(a) * r * 0.62);
-        ctx.lineTo(cx + Math.cos(a) * r * 1.18, cy + Math.sin(a) * r * 1.18);
-        ctx.stroke();
+    // 老泡儿 2026-12-27：原来 8 根放射线像个太阳/星号，换成正经八齿齿轮：
+    // 梯形齿（齿顶窄、齿根宽）+ 齿根圆弧连起来 + 中心孔挖空（反向绕圈 nonzero 填充），一眼就是齿轮。
+    ctx.save();
+    ctx.fillStyle = color;
+    const teeth = 8;
+    const rOut = r * 1.28;   // 齿顶圆
+    const rRoot = r * 0.88;  // 齿根圆（齿槽底）
+    const rHole = r * 0.34;  // 中心孔
+    const step = Math.PI * 2 / teeth;
+    const halfTip = step * 0.2;
+    const halfRoot = step * 0.32;
+    ctx.beginPath();
+    for (let i = 0; i < teeth; i++) {
+        const mid = i * step - Math.PI / 2; // 起始让一个齿正朝上
+        const a1 = mid - halfRoot, a2 = mid - halfTip, a3 = mid + halfTip, a4 = mid + halfRoot;
+        const x1 = cx + Math.cos(a1) * rRoot, y1 = cy + Math.sin(a1) * rRoot;
+        const x2 = cx + Math.cos(a2) * rOut, y2 = cy + Math.sin(a2) * rOut;
+        const x3 = cx + Math.cos(a3) * rOut, y3 = cy + Math.sin(a3) * rOut;
+        const x4 = cx + Math.cos(a4) * rRoot, y4 = cy + Math.sin(a4) * rRoot;
+        if (i === 0) ctx.moveTo(x1, y1); else ctx.lineTo(x1, y1);
+        ctx.lineTo(x2, y2); // 齿根左 → 齿顶左
+        ctx.lineTo(x3, y3); // 齿顶
+        ctx.lineTo(x4, y4); // 齿顶右 → 齿根右
+        ctx.arc(cx, cy, rRoot, a4, mid + step - halfRoot, false); // 齿根圆弧连到下一个齿
     }
-    ctx.beginPath(); ctx.arc(cx, cy, r * 0.52, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, r * 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.closePath();
+    // 中心孔：反向绕一圈，nonzero 填充自然挖空（不依赖 evenodd / 不破坏底下的玻璃背景）
+    ctx.moveTo(cx + rHole, cy);
+    ctx.arc(cx, cy, rHole, 0, Math.PI * 2, true);
+    ctx.fill();
     ctx.restore();
 }
 function uiQuestion(ctx, cx, cy, r, color) {
