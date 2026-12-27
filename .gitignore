@@ -66,3 +66,6 @@ project.private.config.json
 
 # 蛟龙大战临时体检目录（体检报告/日志/设计草稿，见效即弃，不入库）
 /miniprogram/02_maze-hunter-m0_v1_1_wechat/Teme/
+
+# 蛟龙大战宣传物料的过程文件目录（截图/草稿/中间版本，老泡儿 2026-12-28 定：只入库最终稿，Temp 屏蔽提交）
+/miniprogram/02_maze-hunter-m0_v1_1_wechat/图标_海报_宣传物料/Temp/
