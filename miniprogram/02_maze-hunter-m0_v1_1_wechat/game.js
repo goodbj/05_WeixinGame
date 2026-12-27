@@ -3331,7 +3331,7 @@ const I18N = {
         recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game', help: 'How to Play',
         backHome: 'Back to Home', resume: 'Resume', home: 'Home',
         settings: 'Settings', settingsLabel: 'Game Settings', musicLabel: 'Background Music', sfxLabel: 'Sound Effects',
-        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L', rightHandLabel: 'Right-Hand + Landscape', leftHandLabel: 'Left-Hand + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',
+        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L', rightHandLabel: 'Right + Landscape', leftHandLabel: 'Left + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',
         recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',
         helpClose: '✕  CLOSE', helpNext: 'NEXT TIP →', helpHeader: 'How to Play · ', helpTip: 'HELP TIP',
         helpTap1: 'Tap a maze tile to auto-steer', helpTap2: 'Within {0} tiles; thin line shows route',
