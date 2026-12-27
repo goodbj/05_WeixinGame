@@ -2161,6 +2161,39 @@ ok('第5关棋盘格地图跟随地图大小档位（小13×17 / 中26×34 / 大
     checkLv5('大图', 40, 40);
 });
 
+ok('设置页语言开关有切换视觉效果：中文=开（右/青），English=关（左/灰）', () => {
+    // 老泡儿 2026-12-27：切语言生效了，但开关胶囊一直画成「开」，看不出切换
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    assert(src.indexOf("drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');") >= 0,
+        '语言行开关状态应跟 LANG 联动（之前写死 true，切到英文开关不动）');
+    const arcs = [], texts = [];
+    const mk = () => new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...a) => { if (k === 'arc') arcs.push([a[0], a[1]]); if (k === 'fillText') texts.push(String(a[0])); };
+        },
+        set() { return true; },
+    });
+    // 语言行开关圆心 y = VIEW_H/2 - 114 + 92 + 22 = 300（312×600 画布）
+    const knobAt = (lang) => {
+        T.setLang(lang);
+        arcs.length = 0; texts.length = 0;
+        T.drawSettingsPanel(mk(), app);
+        const hit = arcs.find(([x, y]) => Math.abs(y - 300) < 0.01);
+        return { x: hit ? hit[0] : null, texts: texts.slice() };
+    };
+    const zh = knobAt('zh');
+    const en = knobAt('en');
+    T.setLang('zh');
+    assert(zh.x !== null && en.x !== null, '设置页应画出语言开关圆钮（y=300），实为 zh=' + zh.x + ' en=' + en.x);
+    assert(Math.abs((zh.x - en.x) - 22) < 0.01, '中英文开关圆钮应左右换位（开关行程 22px），实为 zh=' + zh.x + ' en=' + en.x);
+    assert(zh.texts.includes('中文') && en.texts.includes('English'), '语言值文字应跟随显示 中文 / English');
+    // 圆钮颜色同步：中文亮青 #9dffe4，英文灰 #9fb6c4
+    assert(src.indexOf("ctx.fillStyle = on ? '#9dffe4' : '#9fb6c4';") >= 0, '开关圆钮应有开(青)/关(灰)两色');
+});
+
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
     const T = sandbox.__mazeTest;
     assert(src.includes('this.updateLastNpcSelfDestruct(dt);'), 'update() 应每帧调用最后一条敌龙倒计时');

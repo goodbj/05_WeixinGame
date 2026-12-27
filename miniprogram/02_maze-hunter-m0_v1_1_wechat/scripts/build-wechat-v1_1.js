@@ -4194,7 +4194,8 @@ function drawSettingsPanel(ctx, app) {
     const x = cx - 118, y0 = cy - 114;
     drawSettingsRow(ctx, x, y0, t('musicLabel'), MUSIC_ON ? t('on') : t('off'), MUSIC_ON);
     drawSettingsRow(ctx, x, y0 + 46, t('sfxLabel'), SFX_ON ? t('on') : t('off'), SFX_ON);
-    drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', true);
+    // 老泡儿 2026-12-27：语言开关跟 LANG 联动——中文=开（右/青），English=关（左/灰），切了有图上反馈
+    drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');
     drawSettingsRow(ctx, x, y0 + 138, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
     // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
     if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
