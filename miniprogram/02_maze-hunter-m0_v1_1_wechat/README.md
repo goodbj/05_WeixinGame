@@ -22,8 +22,11 @@
 
 ```
 02_maze-hunter-m0_v1_1_wechat/
-├── game.js                       # 微信小游戏入口（单文件，~320KB，BGM 已剥离，音效走 wx.createWebAudioContext）
-├── game.json                     # 小游戏配置（workers 字段已删，用默认值）
+├── game.js                       # 微信小游戏入口（单文件构建产物，勿手改）
+├── game.json                     # 小游戏配置（含 openDataContext: openDataContext）
+├── openDataContext/
+│   └── index.js                  # 开放数据域好友榜：拉好友分、排序、画 sharedCanvas（ES5）
+├── assets/                       # 包内资源：分享卡面图、首页龙头图、回放配乐 replay-bgm.mp3
 ├── project.config.json           # 微信开发者工具项目配置（测试号，不碰生产）
 ├── scripts/
 │   └── build-wechat-v1_1.js      # 转换脚本：从网页版真源抽 JS + 微信端适配 + 深空水晶舱 UI
@@ -61,6 +64,22 @@ server/
    两张图由 `python tools/make-share-images.py` 从 `图标_海报_宣传物料/` 现成素材生成，
    落在包内 `assets/`，`project.config.json` 的 `packOptions.ignore` 未排除 assets。
    改分享配置改构建脚本 4y3 段（`wxCommon`）后重跑构建，勿手改 `game.js`。
+8. **流量/互动三件套（老泡儿 2026-12-28）**：都走构建脚本 4y3 段 `wxCommon` 注入，勿手改 `game.js`。
+   - **游戏圈入口**：首页左下角原生绿色 `wx.createGameClubButton`（56 CSS px，按窗口居中比例摆位），
+     进局 / 开弹层自动 `hide`、回首页 `show`；`__mazeWechatTick` 每帧同步显隐，无 API 静默降级。
+   - **隐私授权**：启动 `wx.getPrivacySetting` 查状态；点「开始游戏」手势内 `wx.requirePrivacyAuthorize`
+     （同意/拒绝都不拦着玩，同会话只问一次）；首页右下「隐私保护指引」小字：待授权时先申请，
+     已授权后 `wx.openPrivacyContract` 打开协议。
+   - **对局回放分享**：`wx.getGameRecorder`（开局自动 `start`、暂停 `pause`、继续 `resume`、回首页 `abort`、
+     结算 `stop`），录像 ≥2 秒后在结算页显示原生 `wx.createGameRecorderShareButton`「分享回放」按钮：
+     `bgm=assets/replay-bgm.mp3`（60s 循环配乐，包内文件）、`timeRange` 截最后 ≤60s、`query=from=replay`、
+     `title.template=default.score` 带最高分；无 API / 未支持帧录制时静默降级。
+   - **开放数据域好友榜**：`game.json` 配 `"openDataContext": "openDataContext"`，`openDataContext/index.js`
+     用 `wx.getFriendCloudStorage` 拉好友 `maze_hunter_score` 按分降序画到 `sharedCanvas`；
+     主域 `drawFriendsPanel` 定 2 倍稿 472×520、打开面板 `postMessage({type:'show',lang})` 每帧 `drawImage` 上屏；
+     主域在最高分变化时 `wx.setUserCloudStorage` 上报（值必须是字符串）。
+   - **小体验**：局内 `wx.setKeepScreenOn(true)`（回首页关）、扣命 `wx.vibrateShort({type:'medium'})`、
+     热启动 `wx.onShow(res)` 读 query 记分享来源 `maze-hunter-launch-from`。
 
 ## 四、真源与重建
 

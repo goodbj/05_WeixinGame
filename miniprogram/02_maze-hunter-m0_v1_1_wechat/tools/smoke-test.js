@@ -2750,6 +2750,357 @@ ok('奖励命 UP 标志：得分位置弹 1UP（整命）/ 0.1UP（头命），�
     assert(Math.abs((withCam - rctx._draws[0].x)) > 50, '浮字应随相机偏移（camX=100 时 x 应明显左移，实为 ' + withCam + ' → ' + rctx._draws[0].x + '）');
 });
 
+
+// ===== 老泡儿 2026-12-28：微信能力三件套（游戏圈入口 / 对局回放分享 / 开放数据域好友榜）+ 隐私/常亮/震动/热启动 =====
+function makeWxEnv(extraWx, storeInit) {
+    const store = Object.assign({}, storeInit || {});
+    const touches = { start: [], move: [], end: [], cancel: [] };
+    const base = {
+        createCanvas: () => ({ width: 0, height: 0, getContext: () => ctxStub }),
+        getWindowInfo: () => ({ windowWidth: 375, windowHeight: 812, pixelRatio: 2 }),
+        getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, language: 'zh_CN' }),
+        getStorageSync: (k) => store[k] || '',
+        setStorageSync: (k, v) => { store[k] = v; },
+        onTouchStart: (h) => touches.start.push(h),
+        onTouchMove: (h) => touches.move.push(h),
+        onTouchEnd: (h) => touches.end.push(h),
+        onTouchCancel: (h) => touches.cancel.push(h),
+        onShow: () => {}, onHide: () => {},
+        createInnerAudioContext: () => ({ stop() {}, play() {}, onError() {} }),
+        showShareMenu: () => {}, onShareAppMessage: () => {}, onShareTimeline: () => {},
+        getLaunchOptionsSync: () => ({ query: {} }),
+    };
+    Object.assign(base, extraWx || {});
+    const sb = {
+        wx: base, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
+        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 1,
+        performance: { now: () => Date.now() }, atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+        AudioContext: undefined, globalThis: null,
+    };
+    sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(src, sb, { filename: 'game.js' });
+    const env = { sb, wx: base, store, touches, T: sb.__mazeTest, W: sb.__mazeWechat, app: sb.__mazeHunter };
+    env.tap = (lx, ly) => {
+        const L = sb.__wxLayout;
+        touches.start[0]({ touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }] });
+    };
+    env.tick = () => sb.__mazeWechatTick();
+    return env;
+}
+
+ok('游戏圈入口：首页左下角绿色原生按钮，进局/开弹层自动隐藏，无 API 静默降级', () => {
+    const calls = { created: [], show: 0, hide: 0 };
+    const btn = { style: null, _err: null, show() { calls.show++; }, hide() { calls.hide++; }, onError(cb) { btn._err = cb; } };
+    const env = makeWxEnv({ createGameClubButton: (opt) => { calls.created.push(opt); btn.style = opt.style; return btn; } });
+    assert(calls.created.length === 1, '应创建 1 个游戏圈按钮，实为 ' + calls.created.length);
+    const opt = calls.created[0];
+    assert(opt.icon === 'green', '游戏圈按钮 icon 应为 green，实为 ' + opt.icon);
+    assert(opt.style.width >= 40 && opt.style.height >= 40, '游戏圈按钮不小于 40 点击尺寸，实为 ' + JSON.stringify(opt.style));
+    assert(opt.style.left >= 0 && opt.style.left < 100 && opt.style.top > 812 * 0.7 && opt.style.top + opt.style.height < 812,
+        '游戏圈按钮应摆首页左下角且在窗口内，实为 ' + JSON.stringify(opt.style));
+    assert(env.W.club.created === true && env.W.club.state === 'ready', '探针应记录 created/ready，实为 ' + JSON.stringify(env.W.club));
+    assert(calls.hide === 1 && calls.show === 0, '创建后先隐藏等首页同步，实为 show=' + calls.show + ' hide=' + calls.hide);
+    // 首页主界面：显示
+    env.tick();
+    assert(calls.show === 1 && env.W.club.showCount === 1, '首页主界面应 show 一次，实为 ' + calls.show);
+    env.tick();
+    assert(calls.show === 1, '状态不变不应重复 show，实为 ' + calls.show);
+    // 开弹层：隐藏
+    env.app.openHomePanel('settings');
+    env.tick();
+    assert(calls.hide === 2 && env.W.club.hideCount === 1, '打开弹层应 hide，实为 ' + calls.hide + ' / ' + env.W.club.hideCount);
+    env.app.closeHomePanel();
+    env.tick();
+    assert(calls.show === 2, '关弹层回首页应重新 show，实为 ' + calls.show);
+    // 进局：隐藏
+    env.app.setScreen('playing');
+    env.tick();
+    assert(calls.hide === 3, '进局内应 hide，实为 ' + calls.hide);
+    // 无 API 降级：主沙箱没 createGameClubButton，不报错、状态 supported=false
+    const W0 = sandbox.__mazeWechat;
+    assert(W0 && W0.club && W0.club.supported === false && W0.club.state === 'none', '无 API 时应静默降级，实为 ' + JSON.stringify(W0 && W0.club));
+    sandbox.__mazeWechatTick();
+});
+
+ok('隐私授权：启动查状态 → 点开始游戏手势内申请 → 拒绝也照常进游戏 → 隐私指引可打开', () => {
+    let psOpt = null, rpaCalls = 0, rpaOpt = null, openCalls = 0;
+    const env = makeWxEnv({
+        getPrivacySetting: (o) => { psOpt = o; },
+        requirePrivacyAuthorize: (o) => { rpaCalls++; rpaOpt = o; },
+        openPrivacyContract: () => { openCalls++; },
+    });
+    assert(psOpt && typeof psOpt.success === 'function', '启动应调用 wx.getPrivacySetting');
+    assert(env.W.privacy.supported === false, '回调前 supported 仍 false');
+    psOpt.success({ needAuthorization: true, privacyContractName: '《蛟龙大战隐私保护指引》' });
+    assert(env.W.privacy.supported === true && env.W.privacy.needAuthorization === true, '应记录需授权状态，实为 ' + JSON.stringify(env.W.privacy));
+    assert(env.W.privacy.contractName === '《蛟龙大战隐私保护指引》', '应记录隐私协议名');
+    // 点开始游戏：手势内触发 requirePrivacyAuthorize，且照常进游戏
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    assert(rpaCalls === 1 && rpaOpt, '点开始游戏应调用一次 wx.requirePrivacyAuthorize，实为 ' + rpaCalls);
+    assert(env.app.screen === 'playing', '申请归申请，不能拦住进游戏，实为 ' + env.app.screen);
+    // 玩家点拒绝：不崩、不踢回首页、本会话不再反复弹
+    rpaOpt.fail({ errMsg: 'requirePrivacyAuthorize:fail auth deny' });
+    assert(env.W.privacy.result === 'requirePrivacyAuthorize:fail auth deny', '应记录拒绝结果，实为 ' + env.W.privacy.result);
+    assert(env.app.screen === 'playing', '拒绝后仍在局内');
+    env.app.setScreen('home');
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    assert(rpaCalls === 1, '同会话已问过不再反复弹，实为 ' + rpaCalls);
+    env.app.setScreen('home');
+    // 点隐私保护指引：仍待授权 → 再申请一次；同意后再点 → 打开协议
+    env.tap(env.T.HOME_PRIVACY.x, env.T.HOME_PRIVACY.y);
+    assert(rpaCalls === 2, '待授权时点隐私指引应再申请一次，实为 ' + rpaCalls);
+    rpaOpt.success();
+    assert(env.W.privacy.needAuthorization === false && env.W.privacy.authorized === true && env.W.privacy.result === 'agree', '同意后状态应更新，实为 ' + JSON.stringify(env.W.privacy));
+    env.tap(env.T.HOME_PRIVACY.x, env.T.HOME_PRIVACY.y);
+    assert(openCalls === 1, '已授权后点隐私指引应调用 wx.openPrivacyContract，实为 ' + openCalls);
+    // 无 API 降级：主沙箱调用不报错
+    sandbox.__mazePrivacyOnGesture();
+    sandbox.__mazePrivacyLinkTap();
+});
+
+ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s 才亮「分享回放」，时长/区间合规', () => {
+    const recCalls = [];
+    const recH = {};
+    const recStub = {
+        isFrameSupported: () => true,
+        on: (ev, cb) => { recH[ev] = cb; },
+        start: (o) => { recCalls.push(['start', o]); return Promise.resolve(); },
+        stop: () => { recCalls.push(['stop']); return Promise.resolve(); },
+        pause: () => { recCalls.push(['pause']); return Promise.resolve(); },
+        resume: () => { recCalls.push(['resume']); return Promise.resolve(); },
+        abort: () => { recCalls.push(['abort']); },
+    };
+    let shareOpt = null, shareShow = 0, shareHide = 0;
+    const shareBtn = { share: null, text: '', show() { shareShow++; }, hide() { shareHide++; }, onTap(cb) { this._tap = cb; } };
+    const env = makeWxEnv({
+        getGameRecorder: () => recStub,
+        createGameRecorderShareButton: (o) => { shareOpt = o; shareBtn.share = o.share; shareBtn.text = o.text; return shareBtn; },
+    });
+    // 按钮配置合规：height>=40、bgm 在包内、timeRange 合法、带 from=replay
+    assert(shareOpt, '应创建分享回放按钮');
+    assert(shareOpt.style && shareOpt.style.height >= 40, '分享按钮高度应 ≥40，实为 ' + (shareOpt.style && shareOpt.style.height));
+    assert(shareOpt.text === '分享回放', '默认文案应为「分享回放」，实为 ' + shareOpt.text);
+    assert(shareOpt.share && shareOpt.share.bgm === 'assets/replay-bgm.mp3', 'share.bgm 应为 assets/replay-bgm.mp3，实为 ' + (shareOpt.share && shareOpt.share.bgm));
+    const bgmPath = path.join(__dirname, '..', shareOpt.share.bgm);
+    assert(fs.existsSync(bgmPath) && fs.statSync(bgmPath).size > 5000, '回放配乐文件应在包内且非空：' + bgmPath);
+    assert(shareOpt.share.query === 'from=replay', '分享 query 应带 from=replay，实为 ' + shareOpt.share.query);
+    assert(Array.isArray(shareOpt.share.timeRange) && shareOpt.share.timeRange[0][1] - shareOpt.share.timeRange[0][0] >= 2000,
+        'timeRange 至少 2 秒，实为 ' + JSON.stringify(shareOpt.share.timeRange));
+    assert(env.W.replay.supported === true && env.W.replay.btnState === 'ready', '探针应记录 supported/ready，实为 ' + JSON.stringify(env.W.replay));
+    // 开局：自动 start
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    assert(env.app.screen === 'playing', '应进入 playing');
+    env.tick();
+    assert(recCalls.length === 1 && recCalls[0][0] === 'start', '进局首帧应开录，实为 ' + JSON.stringify(recCalls));
+    assert(recCalls[0][1] && recCalls[0][1].duration >= 5, 'start 应带合法 duration，实为 ' + JSON.stringify(recCalls[0][1]));
+    recH.start && recH.start();
+    assert(env.W.replay.state === 'recording', 'start 事件后应为 recording，实为 ' + env.W.replay.state);
+    // 暂停 / 继续
+    env.app.setScreen('paused');
+    env.tick();
+    assert(recCalls[recCalls.length - 1][0] === 'pause' && env.W.replay.state === 'paused', '暂停应 pause，实为 ' + JSON.stringify(recCalls[recCalls.length - 1]) + ' ' + env.W.replay.state);
+    env.app.setScreen('playing');
+    env.tick();
+    assert(recCalls[recCalls.length - 1][0] === 'resume' && env.W.replay.state === 'recording', '继续应 resume，实为 ' + JSON.stringify(recCalls[recCalls.length - 1]) + ' ' + env.W.replay.state);
+    // 结算：stop，录像不足 2 秒不亮分享按钮
+    env.app.game.phase = 'dead';
+    env.tick();
+    assert(recCalls[recCalls.length - 1][0] === 'stop' && env.W.replay.state === 'stopping', '结算应 stop，实为 ' + JSON.stringify(recCalls[recCalls.length - 1]) + ' ' + env.W.replay.state);
+    env.tick();
+    assert(shareShow === 0, '录像未就绪时不应显示分享按钮，实为 ' + shareShow);
+    recH.stop({ duration: 1200 });
+    env.tick();
+    assert(env.W.replay.ready === false && shareShow === 0, '不足 2 秒不应亮分享按钮，实为 ready=' + env.W.replay.ready + ' show=' + shareShow);
+    // 再来一局 → 录满 8 秒 → 结算亮按钮，timeRange 收尾 ≤60s
+    env.app.game.phase = 'playing';
+    env.tick();
+    assert(recCalls[recCalls.length - 1][0] === 'start', '新一局应重新开录，实为 ' + JSON.stringify(recCalls[recCalls.length - 1]));
+    recH.start && recH.start();
+    env.tick();
+    assert(recCalls.filter((c) => c[0] === 'start').length === 2, '录制中不应重复 start，实为 ' + recCalls.filter((c) => c[0] === 'start').length);
+    env.app.game.phase = 'victory';
+    env.app.hud.best = 456;
+    env.tick();
+    recH.stop({ duration: 8000 });
+    env.tick();
+    assert(env.W.replay.ready === true && shareShow === 1, '录像 ≥2 秒结算页应显示分享按钮，实为 ready=' + env.W.replay.ready + ' show=' + shareShow);
+    assert(env.W.replay.timeRange && env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 8000,
+        '8 秒录像 timeRange 应 [[0,8000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(shareBtn.share && shareBtn.share.timeRange && shareBtn.share.timeRange[0][1] === 8000, '按钮 share.timeRange 应同步更新，实为 ' + JSON.stringify(shareBtn.share && shareBtn.share.timeRange));
+    assert(shareBtn.share.title && shareBtn.share.title.template === 'default.score' && shareBtn.share.title.data.score === 456,
+        '分享标题应带最高分 456，实为 ' + JSON.stringify(shareBtn.share.title));
+    // 超过 60 秒：只截最后 60 秒
+    recH.stop({ duration: 75000 });
+    env.tick();
+    assert(env.W.replay.timeRange[0][0] === 15000 && env.W.replay.timeRange[0][1] === 75000,
+        '超 60 秒录像应截最后 60 秒 [[15000,75000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    // 回首页隐藏 + 新局中止
+    env.app.game.phase = 'playing';
+    env.tick();
+    recH.start && recH.start();
+    env.app.setScreen('home');
+    env.tick();
+    assert(shareShow === 1 && recCalls[recCalls.length - 1][0] === 'abort', '回首页应隐藏分享按钮并 abort 录制，实为 ' + JSON.stringify(recCalls[recCalls.length - 1]) + ' hide=' + shareHide);
+    // 无 API 降级：主沙箱不报错
+    assert(sandbox.__mazeWechat.replay.supported === false && sandbox.__mazeWechat.shareBtn === null, '主沙箱无 API 应降级');
+    sandbox.__mazeWechatTick();
+});
+
+ok('好友榜：首页入口/弹层/关闭、sharedCanvas 尺寸与 postMessage、云分数上报、game.json 开放数据域', () => {
+    const kv = [];
+    const msgs = [];
+    const shared = { width: 0, height: 0 };
+    const env = makeWxEnv({
+        setUserCloudStorage: (o) => { kv.push(o); },
+        getOpenDataContext: () => ({ canvas: shared, postMessage: (m) => msgs.push(m) }),
+    });
+    const T = env.T, app = env.app;
+    assert(T.HOME_FRIENDS && T.HOME_PRIVACY && typeof T.drawFriendsPanel === 'function', '__mazeTest 应暴露 HOME_FRIENDS / HOME_PRIVACY / drawFriendsPanel');
+    assert(app.homePanel === null, '启动应在首页无弹层');
+    // 点首页「好友榜」→ 开弹层
+    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    assert(app.homePanel === 'friends' && app.friendsOpen === true, '点好友榜应打开 friends 弹层，实为 ' + app.homePanel);
+    T.drawFriendsPanel(ctxStub, app);
+    assert(shared.width === 472 && shared.height === 520, 'sharedCanvas 应设为 2 倍稿 472×520，实为 ' + shared.width + '×' + shared.height);
+    assert(msgs.length === 1 && msgs[0].type === 'show' && msgs[0].lang === 'zh', '首次绘制应 postMessage show/zh，实为 ' + JSON.stringify(msgs));
+    T.drawFriendsPanel(ctxStub, app);
+    assert(msgs.length === 1, '同一面板多帧绘制不应重复 postMessage，实为 ' + msgs.length);
+    // 点榜单中部（恰好是设置页音乐开关位置）：不关面板、不误触音乐
+    const musicBefore = T.getMusicOn();
+    env.tap(T.SET_MUSIC.x, T.SET_MUSIC.y);
+    assert(app.homePanel === 'friends' && T.getMusicOn() === musicBefore, '好友榜内点榜单不应误触设置开关，实为 ' + app.homePanel + ' music=' + T.getMusicOn());
+    // 关闭 → 再开 → 重新拉榜
+    env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    assert(app.homePanel === null, '点关闭应回首页，实为 ' + app.homePanel);
+    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    T.drawFriendsPanel(ctxStub, app);
+    assert(msgs.length === 2, '重新打开好友榜应重新 postMessage，实为 ' + msgs.length);
+    env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    // 云分数：最高分变化才上报、值必须是字符串
+    env.tick();
+    assert(kv.length === 0, '最高分为 0 不应上报，实为 ' + kv.length);
+    app.hud.best = 321;
+    env.tick();
+    assert(kv.length === 1 && kv[0].KVDataList[0].key === 'maze_hunter_score' && kv[0].KVDataList[0].value === '321',
+        '最高分 321 应上报 maze_hunter_score=321（字符串），实为 ' + JSON.stringify(kv[0]));
+    env.tick();
+    assert(kv.length === 1, '最高分没变不应重复上报，实为 ' + kv.length);
+    app.hud.best = 400;
+    env.tick();
+    assert(kv.length === 2 && kv[1].KVDataList[0].value === '400', '破纪录应再上报 400，实为 ' + JSON.stringify(kv[1]));
+    // game.json 开开放数据域，且未被 packOptions 排除；开放数据域入口文件在包内
+    const root = path.join(__dirname, '..');
+    const cfg = JSON.parse(fs.readFileSync(path.join(root, 'game.json'), 'utf8'));
+    assert(cfg.openDataContext === 'openDataContext', 'game.json 应配置 openDataContext=openDataContext，实为 ' + cfg.openDataContext);
+    assert(fs.existsSync(path.join(root, 'openDataContext', 'index.js')), 'openDataContext/index.js 应在包内');
+    const pc = JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'), 'utf8'));
+    const ign = (((pc.packOptions || {}).ignore || [])).map((x) => String((x && x.value) || '').replace(/\\/g, '/').replace(/\/$/, ''));
+    assert(!ign.some((v) => v.indexOf('openDataContext') >= 0 || v.indexOf('assets') >= 0), 'packOptions.ignore 不得排除 openDataContext/assets：' + JSON.stringify(ign));
+    // 非微信环境画好友榜不崩（走提示文案分支）
+    const mainEnv = sandbox;
+    mainEnv.__mazeTest.drawFriendsPanel(ctxStub, { friendsPosted: false });
+});
+
+ok('开放数据域脚本：拉好友最高分、按分降序绘制、空/失败态文案（ES5 无 ?. / ??）', () => {
+    const odcSrc = fs.readFileSync(path.join(__dirname, '..', 'openDataContext', 'index.js'), 'utf8');
+    assert(!odcSrc.includes('??') && !odcSrc.includes('?.'), '开放数据域脚本不得含 ?? / ?. （老基础库 ES5）');
+    const calls = { texts: [], clear: 0 };
+    const octx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'fillText') return (s, x, y) => { calls.texts.push({ s: String(s), x, y }); };
+            if (k === 'clearRect') return () => { calls.clear++; };
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k in t) return t[k];
+            return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+    const shared = { width: 472, height: 520, getContext: () => octx };
+    let msgCb = null, friendOpt = null;
+    const wxO = {
+        getSharedCanvas: () => shared,
+        onMessage: (cb) => { msgCb = cb; },
+        getFriendCloudStorage: (o) => { friendOpt = o; },
+        createImage: () => ({ set src(v) {}, onload: null, onerror: null }),
+    };
+    const sbO = { wx: wxO, console, Math, Date, JSON, Object, Array, String, Number, Boolean, isNaN, parseInt, parseFloat, Infinity, NaN };
+    sbO.globalThis = sbO;
+    vm.createContext(sbO);
+    vm.runInContext(odcSrc, sbO, { filename: 'openDataContext/index.js' });
+    assert(typeof msgCb === 'function', '应注册 wx.onMessage');
+    assert(calls.texts.some((c) => c.s === '加载中…'), '初始应画加载中文案');
+    msgCb({ type: 'show', lang: 'zh' });
+    assert(friendOpt && Array.isArray(friendOpt.keyList) && friendOpt.keyList[0] === 'maze_hunter_score', '应请求 keyList=[maze_hunter_score]，实为 ' + JSON.stringify(friendOpt && friendOpt.keyList));
+    calls.texts.length = 0;
+    friendOpt.success({ data: [
+        { nickname: '小明', avatarUrl: '', KVDataList: [{ key: 'maze_hunter_score', value: '120' }] },
+        { nickname: '小红', avatarUrl: '', KVDataList: [{ key: 'maze_hunter_score', value: '300' }] },
+        { nickname: '无分好友', avatarUrl: '', KVDataList: [] },
+    ] });
+    const texts = calls.texts.map((c) => c.s);
+    assert(texts.indexOf('300') >= 0 && texts.indexOf('120') >= 0, '应画出好友分数，实为 ' + JSON.stringify(texts));
+    assert(texts.indexOf('300') < texts.indexOf('120'), '应高分在前（300 在 120 之前），实为 ' + JSON.stringify(texts));
+    assert(texts.indexOf('小红') >= 0 && texts.indexOf('小明') >= 0 && texts.indexOf('无分好友') < 0, '应画昵称且无分好友不上榜，实为 ' + JSON.stringify(texts));
+    // 空数据
+    calls.texts.length = 0;
+    friendOpt.success({ data: [] });
+    assert(calls.texts.some((c) => c.s === '还没有好友数据'), '空数据应画空态文案，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
+    // 英文
+    msgCb({ type: 'show', lang: 'en' });
+    calls.texts.length = 0;
+    friendOpt.success({ data: [] });
+    assert(calls.texts.some((c) => c.s === 'No friend data yet'), '英文空态文案应生效，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
+    // 失败
+    calls.texts.length = 0;
+    friendOpt.fail({ errMsg: 'getFriendCloudStorage:fail' });
+    assert(calls.texts.some((c) => c.s === 'Leaderboard unavailable'), '失败应画不可用文案，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
+});
+
+ok('屏幕常亮 / 扣命震动 / 热启动分享来源记账', () => {
+    const keep = [];
+    let vibro = 0;
+    const onShowCbs = [];
+    const env = makeWxEnv({
+        setKeepScreenOn: (o) => { keep.push(o.keepScreenOn); },
+        vibrateShort: () => { vibro++; },
+        onShow: (cb) => { onShowCbs.push(cb); },
+        getLaunchOptionsSync: () => ({ query: { from: 'share', invite: '1' } }),
+    });
+    // 冷启动来源仍记原有口径
+    assert(env.store['maze-hunter-launch-from'] === 'share&invite=1', '冷启动来源应记为 share&invite=1，实为 ' + env.store['maze-hunter-launch-from']);
+    // 热启动：切回前台带 query 也记账
+    assert(onShowCbs.length > 0, '应注册 wx.onShow 热启动监听');
+    onShowCbs.forEach((cb) => cb({ query: { from: 'timeline', invite: '1' } }));
+    assert(env.store['maze-hunter-launch-from'] === 'timeline&invite=1', '热启动来源应记为 timeline&invite=1，实为 ' + env.store['maze-hunter-launch-from']);
+    // 屏幕常亮：首页关、局内/暂停开、回首页关
+    env.tick();
+    assert(keep.length === 0 && env.W.keepScreenOn === false, '首页不应开常亮，实为 ' + JSON.stringify(keep));
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    env.tick();
+    assert(keep.length === 1 && keep[0] === true && env.W.keepScreenOn === true, '局内应开常亮，实为 ' + JSON.stringify(keep));
+    env.app.setScreen('paused');
+    env.tick();
+    assert(keep.length === 1, '暂停时保持常亮不重复设，实为 ' + JSON.stringify(keep));
+    env.app.setScreen('home');
+    env.tick();
+    assert(keep.length === 2 && keep[1] === false && env.W.keepScreenOn === false, '回首页应关常亮，实为 ' + JSON.stringify(keep));
+    // 扣命轻震：只在局内命数减少那一下
+    env.tap(env.T.HOME_START.x, env.T.HOME_START.y);
+    env.app.game.lives = 3;
+    env.tick();
+    assert(vibro === 0, '首次记录命数不应震动，实为 ' + vibro);
+    env.app.game.lives = 2;
+    env.tick();
+    assert(vibro === 1, '扣命应轻震一次，实为 ' + vibro);
+    env.tick();
+    assert(vibro === 1, '命数不变不重复震，实为 ' + vibro);
+    env.app.game.lives = 1;
+    env.tick();
+    assert(vibro === 2, '再扣一命再震一次，实为 ' + vibro);
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
 

@@ -428,7 +428,8 @@ js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\
     "        helpGrow1: '吃黄色星星，身体长一节', helpGrow2: '节数越少，出星越快，越容易翻盘',\r\n" +
     "        helpRed1: '两条龙头迎面撞：长的赢', helpRed2: '撞红龙：对方比你长，玩家出局',\r\n" +
     "        helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',\r\n" +
-    "        tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',\r\n");
+    "        tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',\r\n" +
+    "        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',\r\n");
 js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n",
     "tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n" +
     "        records: 'Local Records', myBest: 'My Best', totalGames: 'Games', clearCount: 'Clears',\r\n" +
@@ -446,7 +447,8 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     "        helpGrow1: 'Eat yellow stars to grow longer', helpGrow2: 'Shorter snake = faster stars = comeback',\r\n" +
     "        helpRed1: 'Head-on crash: the longer snake wins', helpRed2: 'Red dragon is longer — you lose',\r\n" +
     "        helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',\r\n" +
-    "        tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',\r\n");
+    "        tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',\r\n" +
+    "        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',\r\n");
 
 // tip 文案随左右手布局动态取（网页真源靠 DOM #tip，微信端无 DOM）
 // 注意：按语言各取各的（不能走 t()，否则当前 LANG=en 时 zh.tip 会被写成英文）
@@ -1560,8 +1562,13 @@ function drawHome(ctx, app) {
     // 设置入口：小齿轮图标（底部居中）
     uiGlass(ctx, cx - 16, 532, 32, 32, 10, 0.45);
     uiGear(ctx, cx, 548, 8, 'rgba(197,234,255,0.78)');
-    // 底部版本落款
+    // 好友榜入口（右下，老泡儿 2026-12-28）：奖杯 + 文字；左下同一高度留给原生游戏圈按钮
+    uiGlass(ctx, 204, 532, 96, 32, 10, 0.45);
+    uiTrophy(ctx, 224, 548, 7, 'rgba(255,213,77,0.88)');
+    text(ctx, t('friendsEntry'), 240, 548, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    // 底部版本落款 + 右下隐私保护指引入口（小字，不抢眼）
     uiGlow(ctx, 'YouPick', cx, 586, 13, '#8fc8e8', 'rgba(94,200,255,0.2)', 'center', '700');
+    text(ctx, t('privacyLink'), 300, 586, 9, 'rgba(150,200,230,0.66)', 'right', '600');
 }
 `;
     js = js.replace(kitAnchor, (m0, a) => homeUi + uiKit + a);
@@ -1584,6 +1591,8 @@ function drawHome(ctx, app) {
 const HOME_BEST = { x: 156, y: 437, w: 212, h: 54 };
 const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };
 const HOME_SETTINGS = { x: 156, y: 548, w: 32, h: 32 };
+const HOME_FRIENDS = { x: 252, y: 548, w: 96, h: 32 };
+const HOME_PRIVACY = { x: 272, y: 586, w: 70, h: 20 };
 const HOME_AVATAR = { x: 156, y: 154, r: 56 }; // 首页龙头头像（drawDragonEmblem 圆心 156,154，半径 46*1.12≈52）：点头像弹爱心
 const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
 `;
@@ -1678,7 +1687,7 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         app.started = started;
         app.paused = paused;
         app.navGuide = null;
-        if (next !== 'home') { app.homePanel = null; app.helpOpen = false; app.recordsOpen = false; app.settingsOpen = false; }
+        if (next !== 'home') { app.homePanel = null; app.helpOpen = false; app.recordsOpen = false; app.settingsOpen = false; app.friendsOpen = false; app.friendsPosted = false; }
         if (next === 'playing') { app.runActive = true; bgm.resume(); }
         else bgm.pause();
     };
@@ -1688,6 +1697,8 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
         app.helpOpen = panel === 'help';
         app.recordsOpen = panel === 'records';
         app.settingsOpen = panel === 'settings';
+        app.friendsOpen = panel === 'friends';
+        app.friendsPosted = false;
         if (panel === 'records') app.records = loadRecords();
         if (panel === 'help') { app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null; }
     };
@@ -2923,12 +2934,15 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     // 胜利音乐：铺满整段「清场后等待下一关生图」的自由活动时间（老泡儿 2026-12-23）：
     // 等待时长 = victoryDelayTimer = 5 * TUNING.timeScale（1-1 约 8.3s，随轮次递增），
     // 旋律按该时长动态铺满全段、留 0.15s 尾韵，不再出现「曲子早放完干等」。
+    // 2026-12-28：网页真源若已带 delay 形参（音效副本改过），两版锚点都认，避免重复替换/误杀
     const blipAnchor = '    const blip = (freq, dur, type, gain, slideTo) => {';
-    if (!js.includes(blipAnchor)) die('胜利音乐：blip 定义锚点未找到');
-    js = js.replace(blipAnchor, '    const blip = (freq, dur, type, gain, slideTo, delay) => {');
+    const blipAnchorNew = '    const blip = (freq, dur, type, gain, slideTo, delay) => {';
+    if (js.includes(blipAnchor)) js = js.replace(blipAnchor, blipAnchorNew);
+    else if (!js.includes(blipAnchorNew)) die('胜利音乐：blip 定义锚点未找到');
     const t0Anchor = '            const t0 = ac.currentTime;';
-    if (!js.includes(t0Anchor)) die('胜利音乐：blip t0 锚点未找到');
-    js = js.replace(t0Anchor, '            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout');
+    const t0AnchorNew = '            const t0 = ac.currentTime + (delay || 0); // 支持延时排程：整段旋律一次排完，不靠 setTimeout';
+    if (js.includes(t0Anchor)) js = js.replace(t0Anchor, t0AnchorNew);
+    else if (!js.includes(t0AnchorNew)) die('胜利音乐：blip t0 锚点未找到');
 
     const victoryOld = "                case 'victory':\r\n                    blip(523, 0.4, 'triangle', 0.08, 1046);\r\n                    break;";
     const victoryOldLf = victoryOld.replace(/\r\n/g, '\n');
@@ -3556,7 +3570,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const renderAnchor = '        render(ctx, app);\r\n        surface.requestFrame(loop);';
     if (!js.includes(renderAnchor) && !js.includes(renderAnchor.replace(/\r\n/g, '\n'))) die('帮助页：主循环 render 锚点未找到');
     // BGM 排程 tick：每帧提前 0.32s 铺音符，不依赖 setInterval；暂停时 ctx.suspend 同步冻结
-    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }\r\n        bgm.tick();\r\n' + renderAnchor;
+    const loopNew = '        if (app.helpOpen) { app.helpAnim += dt; if (app.helpPage === 0) tapHelpStep(app, dt); else app.helpDemoStep(dt); }\r\n        bgm.tick();\r\n        if (globalThis.__mazeWechatTick) globalThis.__mazeWechatTick();\r\n' + renderAnchor;
     js = js.replace(renderAnchor, loopNew).replace(renderAnchor.replace(/\r\n/g, '\n'), loopNew.replace(/\r\n/g, '\n'));
 
     // ④ 绘制：在 render() 末尾 drawOverlay 之后画帮助页（最上层）。
@@ -3568,7 +3582,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     const homeRenderAnchor = '    drawHud(ctx, app);\n    drawTouchControls(ctx, app);';
     if (!js.includes(homeRenderAnchor) && !js.includes(homeRenderAnchor.replace(/\n/g, '\r\n')))
         die('主界面：render 锚点未找到');
-    const homeRenderNew = '    if (app.screen === \'home\') {\n        drawHome(ctx, app);\n        if (app.homePanel === \'help\') drawHelpPage(ctx, app);\n        else if (app.homePanel === \'records\') drawRecordsPanel(ctx, app);\n        else if (app.homePanel === \'settings\') drawSettingsPanel(ctx, app);\n        void hud;\n        return;\n    }\n' + homeRenderAnchor;
+    const homeRenderNew = '    if (app.screen === \'home\') {\n        drawHome(ctx, app);\n        if (app.homePanel === \'help\') drawHelpPage(ctx, app);\n        else if (app.homePanel === \'records\') drawRecordsPanel(ctx, app);\n        else if (app.homePanel === \'settings\') drawSettingsPanel(ctx, app);\n        else if (app.homePanel === \'friends\') drawFriendsPanel(ctx, app);\n        void hud;\n        return;\n    }\n' + homeRenderAnchor;
     js = js.replace(homeRenderAnchor, homeRenderNew).replace(homeRenderAnchor.replace(/\n/g, '\r\n'), homeRenderNew.replace(/\n/g, '\r\n'));
 
     // ⑤ 演示局：完全独立的 Game 实例（不碰 app.game），用游戏自己的地图/HUD/摇杆/龙/星果/子弹/尸体复刻实机场景。
@@ -4191,6 +4205,43 @@ function drawRecordsPanel(ctx, app) {
     roundedRect(ctx, rc.x - rc.w / 2 + 0.5, rc.y - rc.h / 2 + 0.5, rc.w - 1, rc.h - 1, 12); ctx.stroke();
     text(ctx, t('recordsClose'), rc.x, rc.y, 14, '#fff', 'center', '800');
 }
+// 好友榜（开放数据域，老泡儿 2026-12-28）：主域只管开面板/定 sharedCanvas 尺寸/上屏，
+// 拉好友数据、排序、头像、文案全在 openDataContext/index.js 里画；点关闭键回首页。
+function drawFriendsPanel(ctx, app) {
+    const cx = VIEW_W / 2, cy = VIEW_H / 2;
+    drawPanelBase(ctx, t('friendsTitle'), uiTrophy);
+    const px = cx - 118, py = cy - 114, pw = 236, ph = 260;
+    let odc = null;
+    try {
+        if (typeof wx !== 'undefined' && typeof wx.getOpenDataContext === 'function') odc = wx.getOpenDataContext();
+    } catch (e) { odc = null; }
+    if (odc && odc.canvas) {
+        // 每次打开面板只发一次 show（openHomePanel 重置 friendsPosted），主域定 2 倍稿尺寸
+        if (!app.friendsPosted) {
+            app.friendsPosted = true;
+            try {
+                if (odc.canvas.width !== pw * 2) odc.canvas.width = pw * 2;
+                if (odc.canvas.height !== ph * 2) odc.canvas.height = ph * 2;
+                if (typeof odc.postMessage === 'function') odc.postMessage({ type: 'show', lang: LANG });
+            } catch (e) {}
+        }
+        try {
+            ctx.save();
+            roundedRect(ctx, px, py, pw, ph, 12);
+            ctx.clip();
+            ctx.drawImage(odc.canvas, px, py, pw, ph);
+            ctx.restore();
+        } catch (e) {}
+    } else {
+        // 非微信环境 / 旧基础库未开开放数据域：给一句提示，别空着
+        text(ctx, t('friendsNeedWechat'), cx, cy, 12, '#9fc3d1', 'center');
+    }
+    const rc = PANEL_CLOSE;
+    uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    roundedRect(ctx, rc.x - rc.w / 2 + 0.5, rc.y - rc.h / 2 + 0.5, rc.w - 1, rc.h - 1, 12); ctx.stroke();
+    text(ctx, t('panelClose'), rc.x, rc.y, 14, '#fff', 'center', '800');
+}
 function drawSettingsRow(ctx, x, y, label, value, on) {
     uiGlass(ctx, x, y, 236, 44, 12, 0.62);
     ctx.save(); ctx.strokeStyle = on ? 'rgba(49,226,200,0.65)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = 1;
@@ -4334,6 +4385,11 @@ function drawSettingsPanel(ctx, app) {
             }
             return true;
         }
+        if (app.homePanel === 'friends') {
+            // 好友榜：只认关闭键，点榜单别处吞掉不关、不穿透到设置项
+            if (nearRect(PANEL_CLOSE, x, y)) { closeHomePanel(); return true; }
+            return true;
+        }
         if (app.homePanel === 'records' || app.homePanel === 'settings') {
             // 只认关闭按钮（战绩面板与设置面板），点屏幕别处吞掉不关
             if (nearRect(PANEL_CLOSE, x, y)) { closeHomePanel(); return true; }
@@ -4387,6 +4443,8 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             if (nearHome(HOME_START, x, y)) {
+                // 隐私授权必须在用户手势内触发（老泡儿 2026-12-28）：同意/拒绝都不拦着进游戏
+                if (typeof globalThis.__mazePrivacyOnGesture === 'function') globalThis.__mazePrivacyOnGesture();
                 // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
                 if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
                 const wasRunActive = app.runActive; // 暂停后回首页再点「继续游戏」不清局
@@ -4398,6 +4456,8 @@ function drawSettingsPanel(ctx, app) {
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
+            if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }
+            if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }
             // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）
             if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {
                 if (!app.homeHearts) app.homeHearts = [];
@@ -5102,6 +5162,9 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
     if (!js.includes(probeTail)) die('页面探针：tapHelpStep 锚点未找到');
     js = js.replace(probeTail, probeTail + '\r\n' +
         'globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;\r\n' +
+        'globalThis.__mazeTest.HOME_FRIENDS = HOME_FRIENDS;\r\n' +
+        'globalThis.__mazeTest.HOME_PRIVACY = HOME_PRIVACY;\r\n' +
+        'globalThis.__mazeTest.drawFriendsPanel = drawFriendsPanel;\r\n' +
         'globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;\r\n' +
         'globalThis.__mazeTest.SET_MUSIC = SET_MUSIC;\r\n' +
         'globalThis.__mazeTest.SET_SFX = SET_SFX;\r\n' +
@@ -5252,6 +5315,293 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         };
         loadAd();
     })();
+    // ②c 热启动来源记账（老泡儿 2026-12-28）：从分享卡片/朋友圈再次切回前台时 onShow 会带 query，同样记一笔
+    try {
+        if (typeof wx.onShow === 'function') {
+            wx.onShow((res) => {
+                const q = (res && res.query) || {};
+                if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
+            });
+        }
+    } catch (e) {}
+    // ⑥ 游戏圈入口（老泡儿 2026-12-28）：首页左下角原生绿色游戏圈按钮，进局/开弹层自动隐藏
+    let gameClubBtn = null;
+    let gameClubVisible = false;
+    const clubState = { supported: typeof wx.createGameClubButton === 'function', created: false, state: 'none', showCount: 0, hideCount: 0, left: 0, top: 0, error: '' };
+    const cssLayout = () => {
+        let ww = 375, wh = 667;
+        try {
+            const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : (typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : null);
+            if (wi && wi.windowWidth) { ww = wi.windowWidth; wh = wi.windowHeight || wh; }
+        } catch (e) {}
+        const sc = Math.min(ww / 312, wh / 600);
+        return { ww, wh, sc, ox: (ww - 312 * sc) / 2, oy: (wh - 600 * sc) / 2 };
+    };
+    const initGameClub = () => {
+        if (gameClubBtn || typeof wx.createGameClubButton !== 'function') return;
+        try {
+            const L = cssLayout();
+            const left = Math.round(L.ox + 10 * L.sc);
+            const top = Math.round(L.oy + 530 * L.sc);
+            gameClubBtn = wx.createGameClubButton({
+                icon: 'green',
+                style: { left: left, top: top, width: 56, height: 56 }
+            });
+            if (!gameClubBtn) { clubState.state = 'failed'; return; }
+            clubState.created = true;
+            clubState.left = left;
+            clubState.top = top;
+            if (typeof gameClubBtn.onError === 'function') gameClubBtn.onError((res) => { clubState.error = (res && res.errMsg) || 'error'; });
+            if (typeof gameClubBtn.hide === 'function') gameClubBtn.hide();
+            clubState.state = 'ready';
+        } catch (e) {
+            gameClubBtn = null;
+            clubState.state = 'failed';
+            clubState.error = (e && e.message) || 'init:error';
+        }
+    };
+    const syncGameClub = () => {
+        const app = globalThis.__mazeHunter;
+        const want = !!(app && app.screen === 'home' && !app.homePanel);
+        if (want === gameClubVisible) return;
+        gameClubVisible = want;
+        if (!gameClubBtn) return;
+        try {
+            if (want && typeof gameClubBtn.show === 'function') { gameClubBtn.show(); clubState.showCount++; }
+            else if (!want && typeof gameClubBtn.hide === 'function') { gameClubBtn.hide(); clubState.hideCount++; }
+        } catch (e) {}
+    };
+    initGameClub();
+    // ⑦ 隐私授权三件套（老泡儿 2026-12-28）：启动查状态 → 点开始游戏/隐私指引时按需申请 → 可打开隐私保护指引
+    //    同意/拒绝/不支持都不拦着玩，别把玩家挡门外
+    const privacyState = { supported: false, needAuthorization: false, contractName: '', authorized: false, asked: false, result: '' };
+    const initPrivacy = () => {
+        if (typeof wx.getPrivacySetting !== 'function') return;
+        try {
+            wx.getPrivacySetting({
+                success: (res) => {
+                    privacyState.supported = true;
+                    privacyState.needAuthorization = !!(res && res.needAuthorization);
+                    privacyState.contractName = (res && res.privacyContractName) || '';
+                    privacyState.authorized = !privacyState.needAuthorization;
+                },
+                fail: (err) => { privacyState.result = (err && err.errMsg) || 'getPrivacySetting:fail'; }
+            });
+        } catch (e) { privacyState.result = (e && e.message) || 'getPrivacySetting:error'; }
+    };
+    const askPrivacy = () => {
+        if (typeof wx.requirePrivacyAuthorize !== 'function') return;
+        try {
+            wx.requirePrivacyAuthorize({
+                success: () => { privacyState.needAuthorization = false; privacyState.authorized = true; privacyState.result = 'agree'; },
+                fail: (err) => { privacyState.result = (err && err.errMsg) || 'disagree'; }
+            });
+        } catch (e) { privacyState.result = (e && e.message) || 'requirePrivacyAuthorize:error'; }
+    };
+    globalThis.__mazePrivacyOnGesture = () => {
+        if (privacyState.asked || !privacyState.needAuthorization) return;
+        privacyState.asked = true;
+        askPrivacy();
+    };
+    globalThis.__mazePrivacyLinkTap = () => {
+        if (privacyState.needAuthorization) { privacyState.asked = true; askPrivacy(); return; }
+        if (typeof wx.openPrivacyContract === 'function') {
+            try { wx.openPrivacyContract({ fail: () => {} }); } catch (e) {}
+        }
+    };
+    initPrivacy();
+    // ⑧ 好友榜云端最高分：破纪录就把本机最高分写进微信托管数据，开放数据域读好友数据排榜
+    let cloudBest = -1;
+    const syncCloudBest = (bestNow) => {
+        if (!(bestNow > 0) || bestNow === cloudBest) return;
+        cloudBest = bestNow;
+        if (typeof wx.setUserCloudStorage !== 'function') return;
+        try {
+            wx.setUserCloudStorage({ KVDataList: [{ key: 'maze_hunter_score', value: String(bestNow) }], fail: () => {} });
+        } catch (e) {}
+    };
+    // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
+    //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0 };
+    let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
+    const shareCfg = (score, range) => ({
+        query: 'from=replay',
+        bgm: 'assets/replay-bgm.mp3',
+        timeRange: range || [[0, 2000]],
+        title: { template: 'default.score', data: { score: score || 0 } },
+        button: { template: 'default.enter' }
+    });
+    const initReplay = () => {
+        if (typeof wx.getGameRecorder !== 'function') return;
+        try {
+            recorder = wx.getGameRecorder();
+            if (!recorder) return;
+            let ok = true;
+            if (typeof recorder.isFrameSupported === 'function') {
+                try { ok = !!recorder.isFrameSupported(); } catch (e) { ok = false; }
+            }
+            replayState.supported = ok;
+            if (!ok) return;
+            if (typeof recorder.on === 'function') {
+                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; });
+                recorder.on('stop', (res) => {
+                    replayState.state = 'idle';
+                    replayState.duration = (res && res.duration) || 0;
+                    replayState.ready = replayState.duration >= 2000;
+                });
+                recorder.on('error', (res) => {
+                    replayState.error = (res && res.error && res.error.message) || (res && res.errMsg) || 'error';
+                    replayState.state = 'idle';
+                    replayFailAt = Date.now();
+                });
+            }
+        } catch (e) { replayState.supported = false; replayState.error = (e && e.message) || 'init:error'; }
+    };
+    const initShareButton = () => {
+        if (shareBtn || typeof wx.createGameRecorderShareButton !== 'function') return;
+        try {
+            const L = cssLayout();
+            shareBtn = wx.createGameRecorderShareButton({
+                style: {
+                    left: Math.round(L.ww / 2 - 64),
+                    top: Math.round(L.oy + 80 * L.sc),
+                    height: 40,
+                    fontSize: 17,
+                    color: '#ffffff',
+                    textAlign: 'center',
+                    backgroundColor: '#0e8a78',
+                    borderRadius: 12,
+                    paddingLeft: 16,
+                    paddingRight: 16
+                },
+                text: '分享回放',
+                share: shareCfg(0)
+            });
+            if (!shareBtn) { replayState.btnState = 'failed'; return; }
+            replayState.btnState = 'ready';
+            if (typeof shareBtn.onTap === 'function') {
+                shareBtn.onTap((res) => { if (res && res.error && res.error.message) replayState.error = res.error.message; });
+            }
+            if (typeof shareBtn.hide === 'function') shareBtn.hide();
+        } catch (e) {
+            shareBtn = null;
+            replayState.btnState = 'failed';
+            replayState.error = (e && e.message) || 'shareBtn:error';
+        }
+    };
+    const refreshShareBtn = (score) => {
+        if (!shareBtn) return;
+        try {
+            const dur = replayState.duration || 0;
+            if (dur < 2000) return;
+            const range = [[Math.max(0, dur - 60000), dur]];
+            replayState.timeRange = range;
+            shareBtn.share = shareCfg(score, range);
+        } catch (e) {}
+    };
+    const refreshShareText = () => {
+        if (!shareBtn) return;
+        try {
+            const want = (typeof t === 'function') ? t('replayShare') : '';
+            if (want && shareBtn.text !== want) shareBtn.text = want;
+        } catch (e) {}
+    };
+    initReplay();
+    initShareButton();
+    // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
+    const wxTickState = { keepScreen: false, lastLives: -1 };
+    globalThis.__mazeWechatTick = () => {
+        const app = globalThis.__mazeHunter;
+        if (!app) return;
+        syncGameClub();
+        // 屏幕常亮：局内（含暂停/结算）常亮，回首页关掉
+        const wantKeep = app.screen === 'playing' || app.screen === 'paused';
+        if (wantKeep !== wxTickState.keepScreen) {
+            wxTickState.keepScreen = wantKeep;
+            try { if (typeof wx.setKeepScreenOn === 'function') wx.setKeepScreenOn({ keepScreenOn: wantKeep }); } catch (e) {}
+        }
+        // 扣命轻震：只在战斗中命数减少那一下
+        const lives = app.game && app.game.lives;
+        if (typeof lives === 'number') {
+            if (app.screen === 'playing' && wxTickState.lastLives >= 0 && lives < wxTickState.lastLives) {
+                try { if (typeof wx.vibrateShort === 'function') wx.vibrateShort({ type: 'medium' }); } catch (e) {}
+            }
+            wxTickState.lastLives = lives;
+        }
+        // 好友榜：本机最高分同步到微信托管数据
+        syncCloudBest((app.hud && app.hud.best) || 0);
+        // 回放录制状态机
+        if (replayState.supported && recorder) {
+            const phase = app.game && app.game.phase;
+            const over = app.screen === 'playing' && (phase === 'victory' || phase === 'dead');
+            const playing = app.screen === 'playing' && !over;
+            const now = Date.now();
+            if (replayState.state === 'stopping' && now - (replayState.stopAt || 0) > 3000) {
+                replayState.state = 'idle';
+                replayFailAt = now;
+            }
+            try {
+                if (playing && replayState.state === 'idle' && now - replayFailAt > 3000) {
+                    replayState.state = 'starting';
+                    replayState.ready = false;
+                    replayState.duration = 0;
+                    const p = recorder.start({ duration: 300 });
+                    if (p && typeof p.catch === 'function') p.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
+                } else if (playing && replayState.state === 'paused') {
+                    replayState.state = 'recording';
+                    const p2 = recorder.resume();
+                    if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+                } else if (app.screen === 'paused' && (replayState.state === 'recording' || replayState.state === 'starting')) {
+                    replayState.state = 'paused';
+                    const p3 = recorder.pause();
+                    if (p3 && typeof p3.catch === 'function') p3.catch(() => {});
+                } else if (over && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
+                    replayState.state = 'stopping';
+                    replayState.stopAt = now;
+                    const p4 = recorder.stop();
+                    if (p4 && typeof p4.catch === 'function') p4.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
+                } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
+                    replayState.state = 'idle';
+                    replayState.ready = false;
+                    if (typeof recorder.abort === 'function') recorder.abort();
+                }
+            } catch (e) { replayState.state = 'idle'; replayFailAt = Date.now(); }
+        }
+        // 「分享回放」原生按钮：只在胜利/阵亡结算页、且录像 >= 2 秒时显示
+        const phase2 = app.game && app.game.phase;
+        const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
+        const wantShare = !!(overPage && replayState.ready);
+        if (wantShare) {
+            refreshShareBtn((app.hud && app.hud.best) || 0);
+            refreshShareText();
+        }
+        if (wantShare !== shareVisible) {
+            shareVisible = wantShare;
+            replayState.btnVisible = wantShare;
+            if (shareBtn) {
+                try {
+                    if (wantShare && typeof shareBtn.show === 'function') shareBtn.show();
+                    else if (!wantShare && typeof shareBtn.hide === 'function') shareBtn.hide();
+                } catch (e) {}
+            }
+        }
+    };
+    // 冒烟测试探针（只暴露状态，不参与玩法）
+    globalThis.__mazeWechat = {
+        club: clubState,
+        privacy: privacyState,
+        replay: replayState,
+        get gameClubBtn() { return gameClubBtn; },
+        get shareBtn() { return shareBtn; },
+        get recorder() { return recorder; },
+        get cloudBest() { return cloudBest; },
+        get keepScreenOn() { return wxTickState.keepScreen; },
+        initGameClub: initGameClub,
+        initPrivacy: initPrivacy,
+        initReplay: initReplay,
+        initShareButton: initShareButton,
+        cssLayout: cssLayout
+    };
 }`;
     if (js.indexOf(beforeBootAnchor) >= 0) js = js.replace(beforeBootAnchor, () => wxCommon + '\n' + beforeBootAnchor);
     else if (js.indexOf(beforeBootLf) >= 0) js = js.replace(beforeBootLf, () => wxCommon + '\n' + beforeBootLf);
