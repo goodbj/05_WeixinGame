@@ -3840,6 +3840,12 @@ function createSfx() {
                 case 'fruit':
                     blip(660, 0.12, 'sine', 0.08, 990);
                     break;
+                case 'heart': {
+                    // 首页点头像爱心（老泡儿 2026-12-27）：软萌「啵」声——短促上行小三度 + 亮尾音
+                    blip(659, 0.09, 'sine', 0.07, 988);              // 啵：659→988 上行
+                    blip(1319, 0.18, 'sine', 0.045, 1319, 0.07);     // 亮尾音：延迟 70ms 轻叮
+                    break;
+                }
                 case 'headLife': {
                     blip(1568, 0.22, 'sine', 0.085, 1568, 0);      // 叮：基音
                     blip(3136, 0.12, 'sine', 0.03, 3136, 0);        // 泛音：提亮
@@ -7037,6 +7043,44 @@ function drawDragonEmblem(ctx, cx, cy, scale) {
     clearShadow(ctx);
     ctx.restore();
 }
+/** 首页点头像爱心（老泡儿 2026-12-27）：淡淡的粉心从点击处上漂、先弹后缓、渐渐消失。
+ *  数据挂在 app.homeHearts（{x,y,born,dur,size,sway,rot}），按时间戳算进度，不用另开定时器。 */
+function drawHomeHearts(ctx, app) {
+    const hs = app && app.homeHearts;
+    if (!hs || !hs.length) return;
+    const now = Date.now();
+    for (let i = hs.length - 1; i >= 0; i--) {
+        const h = hs[i];
+        const p = (now - h.born) / h.dur; // 0→1 生命周期
+        if (p >= 1) { hs.splice(i, 1); continue; }
+        const ease = 1 - Math.pow(1 - p, 2);           // 先快后缓地往上飘
+        const y = h.y - 88 * ease;
+        const x = h.x + Math.sin(p * Math.PI * 1.2) * 10 * h.sway;
+        // 弹出缩放：前 15% 从 0.6 放大到 1.12，再回落定到 1.0
+        const k = p < 0.15 ? 0.6 + (p / 0.15) * 0.52 : 1.12 - 0.12 * Math.min(1, (p - 0.15) / 0.25);
+        // 淡入 8%，保持，后半程渐隐
+        const fade = p < 0.08 ? p / 0.08 : p > 0.45 ? Math.max(0, 1 - (p - 0.45) / 0.55) : 1;
+        const a = fade * 0.62; // 「淡淡的」：最高 62% 不透明度
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(h.rot * (0.6 + p));
+        ctx.scale(k, k);
+        ctx.globalAlpha = a;
+        ctx.shadowColor = 'rgba(255,120,165,0.85)';
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = '#ff9dbb';
+        uiHeartPath(ctx, h.size);
+        ctx.fill();
+        clearShadow(ctx);
+        // 左上高光一点，心形更立体
+        ctx.globalAlpha = a * 0.85;
+        ctx.fillStyle = 'rgba(255,238,244,0.92)';
+        ctx.beginPath();
+        ctx.ellipse(-h.size * 0.42, -h.size * 0.38, h.size * 0.22, h.size * 0.14, -0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+}
 let homeDragonImg = null;
 function getHomeDragonImage() {
     if (homeDragonImg !== null) return homeDragonImg;
@@ -7069,6 +7113,7 @@ function drawHome(ctx, app) {
     // 顶部：腾讯小游戏胶囊留白（y<58 不摆任何可点元素）
     uiGlow(ctx, 'MAZE HUNTER', cx, 86, 10, 'rgba(158,220,255,0.75)', 'rgba(94,200,255,0.35)', 'center', '800');
     drawDragonEmblem(ctx, cx, 154, 1.12);
+    drawHomeHearts(ctx, app); // 首页点头像的爱心上漂（老泡儿 2026-12-27）
     // 标题：大号发光主标题 + 副标题
     const title = t('startTitle');
     uiGlow(ctx, title, cx, 236, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
@@ -7232,6 +7277,16 @@ function uiGear(ctx, cx, cy, r, color) {
     ctx.fill();
     ctx.restore();
 }
+/** 心形路径（老泡儿 2026-12-27 首页点头像爱心）：纯贝塞尔心形，s ≈ 半宽。 */
+function uiHeartPath(ctx, s) {
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.78);
+    ctx.bezierCurveTo(-s * 1.02, s * 0.06, -s * 1.06, -s * 0.74, -s * 0.46, -s * 0.74);
+    ctx.bezierCurveTo(-s * 0.16, -s * 0.74, 0, -s * 0.48, 0, -s * 0.34);
+    ctx.bezierCurveTo(0, -s * 0.48, s * 0.16, -s * 0.74, s * 0.46, -s * 0.74);
+    ctx.bezierCurveTo(s * 1.06, -s * 0.74, s * 1.02, s * 0.06, 0, s * 0.78);
+    ctx.closePath();
+}
 function uiQuestion(ctx, cx, cy, r, color) {
     ctx.save(); ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
@@ -7311,6 +7366,7 @@ const HOME_START = { x: 156, y: 357, w: 212, h: 50 };
 const HOME_BEST = { x: 156, y: 437, w: 212, h: 54 };
 const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };
 const HOME_SETTINGS = { x: 156, y: 548, w: 32, h: 32 };
+const HOME_AVATAR = { x: 156, y: 154, r: 56 }; // 首页龙头头像（drawDragonEmblem 圆心 156,154，半径 46*1.12≈52）：点头像弹爱心
 const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
 // ===== 帮助页：实机场景复刻（独立演示局，零新绘制轮子） =====
 const HELP_DEMO_SEED = 20261222;
@@ -9174,6 +9230,21 @@ function boot() {
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
+            // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）
+            if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {
+                if (!app.homeHearts) app.homeHearts = [];
+                if (app.homeHearts.length > 16) app.homeHearts.shift(); // 连点封顶，别无限堆
+                app.homeHearts.push({
+                    x, y,
+                    born: Date.now(),
+                    dur: 1150 + Math.random() * 250,
+                    size: 15 + Math.random() * 3,          // 半宽 15~18 → 心宽约 32~38px，不能太小
+                    sway: (Math.random() - 0.5) * 2,
+                    rot: (Math.random() - 0.5) * 0.5,
+                });
+                sfx.play('heart');
+                return true;
+            }
             return true;
         }
         // ③ 局内顶栏：暂停·继续（返回首页只在暂停卡/结算页，局内误触风险大）

@@ -1641,6 +1641,60 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     assert(app.runActive === true, '进入对局后 runActive 应为 true（回主界面应显示「继续游戏」）');
 });
 
+ok('首页点头像弹爱心：点龙头徽章出淡粉爱心上漂渐隐 + heart 音效', () => {
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }],
+    });
+    // 静态：heart 音效 case + 点击处播 heart + 爱心绘制/心形路径存在
+    assert(src.indexOf("case 'heart':") >= 0, '应有 heart 爱心音效 case');
+    assert(src.indexOf("sfx.play('heart');") >= 0, '首页点头像应播 heart 音效');
+    assert(src.indexOf('function drawHomeHearts(') >= 0 && src.indexOf('function uiHeartPath(') >= 0,
+        '应有首页爱心层与贝塞尔心形路径');
+    assert(src.indexOf('drawHomeHearts(ctx, app);') >= 0, 'drawHome 应调用爱心层');
+    // 动态：回首页 → 点头像中心 → 生成 1 颗爱心，尺寸够大
+    if (app.screen !== 'home') app.setScreen('home');
+    app.closeHomePanel();
+    app.homeHearts = [];
+    tapAt(156, 154); // 龙头头像中心
+    assert(app.homeHearts.length === 1, '首页点头像应生成 1 颗爱心，实为 ' + app.homeHearts.length);
+    const h = app.homeHearts[0];
+    assert(h.size >= 15, '爱心尺寸不应太小（半宽≥15 → 心宽≥30px），实为 ' + h.size);
+    assert(h.dur >= 1000, '爱心应上漂渐隐一段可见时间（≥1s）');
+    // 点非头像区域不弹爱心
+    app.homeHearts = [];
+    tapAt(156, 236); // 标题位置
+    assert(app.homeHearts.length === 0, '点非头像区域不应弹爱心');
+    // 绘制：过期爱心自动清理；新爱心会走贝塞尔心形路径且不崩
+    const hctx = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return () => {};
+        },
+        set() { return true; },
+    });
+    app.homeHearts = [{ x: 156, y: 150, born: Date.now() - 99999, dur: 1000, size: 16, sway: 0, rot: 0 }];
+    T.drawHome(hctx, app);
+    assert(app.homeHearts.length === 0, '过期的爱心应在绘制时清理');
+    let heartDrawn = false;
+    const hctx2 = new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'bezierCurveTo') return () => { heartDrawn = true; };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    app.homeHearts = [{ x: 156, y: 150, born: Date.now(), dur: 1200, size: 16, sway: 1, rot: 0.2 }];
+    T.drawHome(hctx2, app);
+    assert(heartDrawn, '首页应画心形曲线（贝塞尔）');
+    app.homeHearts = [];
+});
+
 ok('局部点击引导：BFS 限距（格数由 tuning.env 的 navMaxSteps 配置，默认 7）、点格自动转向、开火不受影响、手动一碰即取消', () => {
     const T = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
