@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>蛟龙大战 V1.1 · 微信版预览壳</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #070b12; }
+  canvas { position: absolute; left: 0; top: 0; display: block; }
+</style>
+</head>
+<body>
+<script>
+/* 最小 wx 运行时壳：只为在浏览器里真实渲染 game.js，做截图验证用 */
+(function () {
+  var WIN_W = 375, WIN_H = 812;
+  var storage = {};
+  var audioCtx = null;
+  var touchHandlers = { start: [], move: [], end: [], cancel: [] };
+  window.__wxTouch = touchHandlers;
+
+  window.wx = {
+    createCanvas: function () {
+      var c = document.createElement('canvas');
+      c.width = WIN_W; c.height = WIN_H;
+      document.body.appendChild(c);
+      return c;
+    },
+    createImage: function () { return new Image(); },
+    getWindowInfo: function () { return { windowWidth: WIN_W, windowHeight: WIN_H, pixelRatio: 1 }; },
+    getSystemInfoSync: function () {
+      return { windowWidth: WIN_W, windowHeight: WIN_H, screenWidth: WIN_W, screenHeight: WIN_H, language: 'zh_CN' };
+    },
+    getStorageSync: function (k) { return storage[k] || ''; },
+    setStorageSync: function (k, v) { storage[k] = v; },
+    createWebAudioContext: function () {
+      if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; } }
+      return audioCtx;
+    },
+    createInnerAudioContext: function () {
+      return { onCanplay: function () {}, onEnded: function () {}, onError: function () {},
+               play: function () {}, stop: function () {}, pause: function () {}, destroy: function () {} };
+    },
+    onTouchStart: function (h) { touchHandlers.start.push(h); },
+    onTouchMove: function (h) { touchHandlers.move.push(h); },
+    onTouchEnd: function (h) { touchHandlers.end.push(h); },
+    onTouchCancel: function (h) { touchHandlers.cancel.push(h); },
+    onShow: function () {}, onHide: function () {},
+    onShareAppMessage: function () {}, onShareTimeline: function () {}, showShareMenu: function () {},
+    onError: function () {},
+    getUpdateManager: function () { return { onUpdateReady: function () {}, applyUpdate: function () {} }; },
+    createRewardedVideoAd: function () {
+      return { onLoad: function () {}, onShow: function () {}, load: function () { return Promise.resolve(); }, show: function () { return Promise.resolve(); } };
+    },
+    showModal: function () {},
+    connectSocket: function () {
+      return { onOpen: function () {}, onMessage: function () {}, onClose: function () {}, onerror: function () {}, send: function () {}, close: function () {} };
+    },
+    scale: function (v) { return v; }
+  };
+})();
+</script>
+<script src="../game.js"></script>
+</body>
+</html>

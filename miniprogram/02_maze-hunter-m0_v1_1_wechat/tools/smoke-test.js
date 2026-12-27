@@ -22,7 +22,7 @@ const touchHandlers = { start: [], move: [], end: [], cancel: [] };
 const canvasStub = { width: 0, height: 0, getContext: () => ctxStub };
 const ctxStub = new Proxy({}, {
     get(t, k) {
-        if (k === 'createLinearGradient') return () => ({ addColorStop() {} });
+        if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
         if (k === 'measureText') return () => ({ width: 10 });
         if (k in t) return t[k];
         return () => {};
@@ -96,7 +96,9 @@ ok('规则：TUNING 撤封顶（killsToWin 默认 10、tuning.env 可覆盖, max
         const mm = fs.readFileSync(envFile, 'utf8').match(/^\s*killsToWin\s*=\s*(\d+)\s*$/m);
         if (mm) expectKills = parseInt(mm[1], 10);
     }
-    assert(t.TUNING.killsToWin === expectKills, 'killsToWin 应为 ' + expectKills + '（tuning.env 可调），实为 ' + t.TUNING.killsToWin);
+    const def = t.MAP_PRESETS[t.getMapSize()] || t.MAP_PRESETS.small;
+    expectKills = def.killsToWin; // 单机默认档位覆盖通用 killsToWin
+    assert(t.TUNING.killsToWin === expectKills, 'killsToWin 应为 ' + expectKills + '（地图预设可调），实为 ' + t.TUNING.killsToWin);
     assert(t.TUNING.maxLength === 8, 'maxLength 应为 8');
     assert(t.TUNING.extraLifeScore === 200, 'extraLifeScore 应为 200');
 });
@@ -760,7 +762,7 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
     assert(src.indexOf('// 胜利音乐：按等待下一关生图的实际时长动态铺满') >= 0, 'victory 应铺满整段清场等待时长');
     assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间") >= 0, '敌龙清零那一刻应播胜利音乐');
-    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner')); }") >= 0, '结算界面不应重复播胜利音乐');
+    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }") >= 0, '结算界面不应重复播胜利音乐');
     // ⑥ 吐弹嘴再大一倍：O 嘴椭圆系数 0.10→0.20、0.14→0.28；常态 ω 不动。
     assert(src.indexOf('r * (0.20 + 0.20 * flash), r * (0.20 + 0.28 * flash)') >= 0, '吐弹 O 嘴应比上版再大一倍');
     assert(src.indexOf('r * (0.10 + 0.10 * flash)') < 0, '不应残留旧的小嘴尺寸');
@@ -947,7 +949,7 @@ ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全
     assert(src.indexOf('const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);') >= 0,
         '胜利曲应按 victoryDelayTimer 动态铺满整段等待');
     assert((src.match(/sfx\.play\('victory'\)/g) || []).length === 1, '胜利音乐全局只应播 1 次');
-    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner')); }") >= 0, '结算界面不应重复播胜利曲');
+    assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }") >= 0, '结算界面不应重复播胜利曲');
     // 胜利音乐期间玩家可自由活动：handleTap 不再拦截 victory_delay，主循环照常 advance + updateFruits
     assert(!src.includes("if (app.game.phase === 'victory_delay') return true;"), 'victory_delay 不应拦截点格引导与开火');
     t.applyLevel(1, 1);
@@ -1439,14 +1441,14 @@ ok('沿墙 30 格硬规则：超过 ringMaxCells 强制转进内格并清零计�
     }
     assert(verified, '沿墙超 30 格后应强制选内格方向并清零计数');
 });
-ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击杀递减、顶栏不挤占', () => {
-    assert(src.includes('const remainFoes = Math.max(0, app.game.enemiesRemaining);'),
-        '底栏应读取 enemiesRemaining 作为剩余敌龙计数');
-    assert(src.includes('const bx = 166, by = y + 64;') && src.includes('uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);'),
-        '敌龙计数徽章应位于底栏摇杆(62)与开火(256)之间');
-    assert(src.includes("text(ctx, t('foes'), bx, by - 8") && src.includes('uiGlow(ctx, String(remainFoes)'),
+ok('每关剩余敌龙计数：顶栏卡槽徽章、随击杀递减、底栏不再画', () => {
+    assert(src.includes('const remainFoes = Math.max(0, game.enemiesRemaining);'),
+        '顶栏 HUD 应读取 enemiesRemaining 作为剩余敌龙计数');
+    assert(src.includes('const fx = 152, fy = cardY, fw = 88;') && src.includes('uiGlass(ctx, fx, fy, fw, cardH, cardR, 0.72);'),
+        '敌龙计数徽章应位于顶栏下行暂停键(133)与命(246)之间的卡槽');
+    assert(src.includes("text(ctx, t('foes'), fx + 24, fy + 7") && src.includes('uiGlow(ctx, String(remainFoes)'),
         '徽章应显示敌龙词条与大号剩余数字');
-    assert(!src.includes('uiGlass(ctx, 66, 5, 62, 20'), '顶栏不应再挤占敌龙徽章');
+    assert(!src.includes('const bx = 166, by = y + 64;'), '底栏不应再画敌龙计数徽章');
     const app = sandbox.__mazeHunter;
     const drawn = [];
     const rctx = new Proxy({}, {
@@ -1459,7 +1461,7 @@ ok('每关剩余敌龙计数：底栏摇杆与开火之间水晶徽章、随击�
     });
     app.game.kills = 3;
     app.game.enemiesRemaining = 7;
-    sandbox.__mazeTest.drawTouchControls(rctx, app);
+    sandbox.__mazeTest.drawHud(rctx, app);
     assert(drawn.filter(d => d[0] === 'fillText' && d[1][0] === '7').length >= 1,
         '剩余配额 7 时应绘出剩余 7 只敌龙');
     app.game.kills = 0;
@@ -1595,10 +1597,18 @@ ok('主界面：全屏独立首页（非暂停卡/过场），按钮与热区一
     assert(app.runActive === true, '进入对局后 runActive 应为 true（回主界面应显示「继续游戏」）');
 });
 
-ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影响、手动一碰即取消', () => {
+ok('局部点击引导：BFS 限距（格数由 tuning.env 的 navMaxSteps 配置，默认 7）、点格自动转向、开火不受影响、手动一碰即取消', () => {
     const T = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
-    assert(T.NAV_MAX_STEPS === 7, '局部导航上限应为 7 格');
+    // 点击目标格数：从 tuning.env 读 navMaxSteps（默认 7），构建期注入 NAV_MAX_STEPS
+    let expectNav = 7;
+    const navEnvFile = GAME_JS.replace(/game\.js$/, 'tuning.env'); // 不用 path.join：本用例后面有同名局部 const path
+    if (fs.existsSync(navEnvFile)) {
+        const mm = fs.readFileSync(navEnvFile, 'utf8').match(/^\s*navMaxSteps\s*=\s*(\d+)\s*$/m);
+        if (mm) expectNav = parseInt(mm[1], 10);
+    }
+    assert(T.NAV_MAX_STEPS === expectNav, '局部导航上限应为 tuning.env navMaxSteps=' + expectNav + '，实为 ' + T.NAV_MAX_STEPS);
+    assert(src.includes('const NAV_MAX_STEPS = ' + expectNav + ';'), 'NAV_MAX_STEPS 应由 env 注入');
     assert(typeof T.navFindPath === 'function' && typeof T.drawNavGuide === 'function', '应导出寻路与光圈绘制探针');
     assert(src.includes("if (app.navGuide && app.screen === 'playing')"), '主循环应逐格推进引导');
     assert(src.includes('app.navGuide = null;'), '手动/换关/暂停等应能取消引导');
@@ -1613,7 +1623,7 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
             if (maze.isWall(x, y)) continue;
             const p = T.navFindPath(maze, from, { x, y });
             if (!p) continue;
-            assert(p.length - 1 <= 7, 'BFS 路径不得超过 7 格');
+            assert(p.length - 1 <= expectNav, 'BFS 路径不得超过 ' + expectNav + ' 格');
             assert(p[0].x === from.x && p[0].y === from.y, '路径应从玩家头格出发');
             assert(p[p.length - 1].x === x && p[p.length - 1].y === y, '路径终点应为目标格');
             for (let i = 1; i < p.length; i++) {
@@ -1640,10 +1650,16 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
                     if (!maze.isWall(nx, ny) && !seen.has(k)) { seen.add(k); q.push([nx, ny, cd + 1]); }
                 }
             }
-            if (d > 7) { beyond = { x, y }; break; }
+            if (d > expectNav) { beyond = { x, y }; break; }
         }
     }
-    assert(beyond && T.navFindPath(maze, from, beyond) === null, '超过 7 格的目标应不响应');
+    // 限距硬规则：用一条无限长的假走廊验证——恰好在 expectNav 步内可达，超过 1 步就拒绝（不依赖 13×17 地图够不够大）
+    const corridor = { cols: expectNav + 3, rows: 1, isWall: (x, y) => y !== 0 || x < 0 || x > expectNav + 1 };
+    const cFrom = { x: 0, y: 0 };
+    const cOk = T.navFindPath(corridor, cFrom, { x: expectNav, y: 0 });
+    assert(cOk && cOk.length - 1 === expectNav, '恰好 ' + expectNav + ' 格的目标应可达，实为 ' + (cOk ? cOk.length - 1 : null));
+    assert(T.navFindPath(corridor, cFrom, { x: expectNav + 1, y: 0 }) === null, '超过 ' + expectNav + ' 格的目标应不响应');
+    if (beyond) assert(T.navFindPath(maze, from, beyond) === null, '超过 ' + expectNav + ' 格的目标应不响应');
 
     // 动态②：真实从主界面点「开始游戏」进局，再点道路格 → 设引导 + 首步方向；期间开火子弹数照增
     app.restartGame();
@@ -1702,6 +1718,25 @@ ok('局部 7 格点击引导：BFS 限距、点格自动转向、开火不受影
            c.a[1] === 64 + (endCell.y + 0.5) * 24), '轨迹线终点应落在点击目标格心');
     assert(!calls.some(c => c.k === 'setLineDash'), '轨迹线不应有虚线动画');
     app.navGuide = null;
+
+    // 动态⑤：navMaxSteps 调大（如 170）后，点远处格（BFS 步数 > 7）也应能建立引导
+    if (expectNav > 7) {
+        const cam2 = T.cameraOf(app.game);
+        let far = null;
+        for (let y = 0; y < app.game.maze.rows && !far; y++) {
+            for (let x = 0; x < app.game.maze.cols; x++) {
+                const fx = (x + 0.5) * 24 - cam2.x, fy = 64 + (y + 0.5) * 24 - cam2.y;
+                if (fx < 0 || fx >= 312 || fy < 64 || fy >= 64 + 408) continue; // 只挑屏幕内可点的格
+                const p = T.navFindPath(app.game.maze, head, { x, y });
+                if (p && p.length - 1 > 7 && p.length - 1 <= expectNav) { far = { x, y, fx, fy, len: p.length - 1 }; break; }
+            }
+        }
+        assert(far, '屏幕内应能找到一条 >7 格的远路径（navMaxSteps=' + expectNav + '）');
+        tapAt(far.fx, far.fy);
+        assert(app.navGuide && app.navGuide.path.length - 1 === far.len,
+            'navMaxSteps=' + expectNav + ' 时应能点选 ' + far.len + ' 格远的目标');
+        app.navGuide = null;
+    }
 });
 
 ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开', () => {
@@ -1712,8 +1747,12 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '结算页不应再有「点任意处直接下一关/重开」兜底');
     assert(T.I18N.zh.tapRestart === '点击上方按钮继续' && !T.I18N.zh.tapRestart.includes('任意处'),
         '结算页文案不应再提示点任意处重开');
-    assert(src.includes("if (nearHome(HOME_START, x, y)) {\r\n                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进\r\n                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();\r\n                app.setScreen('playing'); bgm.play(app.level); return true;\r\n            }"),
+    assert(src.includes("if (nearHome(HOME_START, x, y)) {") &&
+           src.includes("if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();") &&
+           src.includes("app.setScreen('playing'); bgm.play(app.level);"),
         '首页仍须点「开始游戏」按钮进入（联机模式点开始才建连）');
+    assert(src.includes("if (!wasRunActive && app.netMode !== 'net' && typeof MAP_SIZE !== 'undefined' && MAP_SIZE !== 'small') startLevelAsync(app.level);"),
+        '中/大地图点「开始游戏」应走异步生成（先画地图生成中）');
 });
 
 ok('NPC 出生朝向：闪烁龙头 spawnDir 与落地后首个真实步向逐只一致（多种子动态）', () => {
@@ -1796,6 +1835,218 @@ ok('网络版架构：players/beacons 集合 + 实体级追尾 + 多目标自适
     g.update(0.05);
     assert(e2.aiState === '追踪中' && e2.chaseTimer > 0,
         'NPC 死亡后其余 NPC 的 AI 状态不应错位');
+});
+
+ok('tuning.env：navMaxSteps 与地图三档预设（小13×17 中26×34 大40×40）注入生效', () => {
+    const T = sandbox.__mazeTest;
+    const envText = fs.readFileSync(path.join(__dirname, '..', 'tuning.env'), 'utf8');
+    const envNum = (k) => {
+        const m = envText.match(new RegExp('^\\s*' + k + '\\s*=\\s*(\\d+)\\s*$', 'm'));
+        return m ? parseInt(m[1], 10) : null;
+    };
+    assert(Number.isFinite(envNum('navMaxSteps')) && envNum('navMaxSteps') > 0, 'tuning.env 应含 navMaxSteps = <正整数>');
+    assert(T.NAV_MAX_STEPS === envNum('navMaxSteps'), 'NAV_MAX_STEPS 应取 env navMaxSteps');
+    const P = T.MAP_PRESETS;
+    const check = (name, cols, rows, foes, kills, range) => {
+        const p = P[name];
+        assert(p && p.cols === cols && p.rows === rows && p.enemiesOnField === foes && p.killsToWin === kills && p.targetSearchRange === range,
+            name + ' 预设应为 ' + [cols, rows, foes, kills, range].join('/') + '，实为 ' + JSON.stringify(p));
+        const cap = name[0].toUpperCase() + name.slice(1);
+        assert(envNum('map' + cap + 'Cols') === cols && envNum('map' + cap + 'Rows') === rows &&
+            envNum('map' + cap + 'EnemiesOnField') === foes && envNum('map' + cap + 'KillsToWin') === kills &&
+            envNum('map' + cap + 'TargetSearchRange') === range, name + ' 预设应与 tuning.env 的 map' + cap + '* 一致');
+    };
+    check('small', 13, 17, 3, 10, 1000);
+    check('medium', 26, 34, 6, 20, 14);
+    check('large', 40, 40, 10, 30, 16);
+    assert(envText.match(/^\s*mapDefaultSize\s*=\s*small\s*$/m), 'env 默认地图档位应为 small');
+    // 中图实际生成：26×34 尺寸正确
+    const tplM = T.generateMaze(20261227, { cols: P.medium.cols, rows: P.medium.rows });
+    assert(tplM.rows.length === 34 && tplM.rows[0].length === 26, '中图模板应为 26×34');
+    // 大图实际生成：40×40 尺寸正确（优化后单次约 1~4 秒）
+    const tplL = T.generateMaze(7, { cols: P.large.cols, rows: P.large.rows });
+    assert(tplL.rows.length === 40 && tplL.rows[0].length === 40, '大图模板应为 40×40');
+});
+
+ok('局内顶栏：返回首页按钮已删除（只在暂停卡/结算页保留）', () => {
+    const T = sandbox.__mazeTest;
+    assert(!src.includes('HOME_BUTTON'), '不应再存在 HOME_BUTTON 常量/热区');
+    assert(!src.includes('nearHomeButton'), '不应再存在 nearHomeButton 命中');
+    assert(src.includes('const PAUSE_HOME') && src.includes('const OVERLAY_HOME'), '暂停卡/结算页的返回首页按钮应保留');
+    const texts = [];
+    const rctx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { if (k === 'fillText') texts.push(String(args[0])); };
+        },
+        set() { return true; },
+    });
+    const app = sandbox.__mazeHunter;
+    app.restartGame();
+    T.drawHud(rctx, app);
+    const banned = [T.I18N.zh.home, T.I18N.en.home, T.I18N.zh.backHome, T.I18N.en.backHome];
+    assert(!texts.some((s) => banned.includes(s)), '局内 HUD 不应绘制返回首页按钮文字，实绘：' + texts.join('|'));
+    assert(texts.includes(T.t('foes')), '顶栏应绘制敌龙计数徽章（含「敌龙」标签）');
+});
+
+ok('设置页「地图大小」三档：单机显示、点击切换并持久化、套用预设、中/大图点开始走异步生成', () => {
+    const T = sandbox.__mazeTest;
+    const app = sandbox.__mazeHunter;
+    const L = sandbox.__wxLayout;
+    const tapAt = (lx, ly) => touchHandlers.start[0]({
+        touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }],
+    });
+    app.restartGame();
+    tapAt(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    assert(app.settingsOpen === true, '应能打开设置页');
+    // 设置页绘制：地图大小行 + 三个按钮文字
+    const texts = [];
+    const rctx = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...args) => { if (k === 'fillText') texts.push(String(args[0])); };
+        },
+        set() { return true; },
+    });
+    T.drawSettingsPanel(rctx, app);
+    assert(texts.includes(T.t('mapSizeLabel')), '设置页应绘制「地图大小」行');
+    assert(texts.includes(T.t('mapSizeSmall')) && texts.includes(T.t('mapSizeMedium')) && texts.includes(T.t('mapSizeLarge')), '设置页应绘制 小/中/大 三档按钮');
+    // 按钮热区应在面板内（不超出 312 宽画布、不压面板右缘 292）
+    for (const b of [T.SET_MAP_SMALL, T.SET_MAP_MEDIUM, T.SET_MAP_LARGE]) {
+        assert(b.x - b.w / 2 >= 38 && b.x + b.w / 2 <= 274, '地图按钮应在设置行内，实为 ' + JSON.stringify(b));
+    }
+    // 小→中
+    tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    assert(T.getMapSize() === 'medium' && wxStub._store['maze-hunter-map-size'] === 'medium', '点「中」应切到中图并持久化');
+    assert(T.TUNING.enemiesOnField === 6 && T.TUNING.killsToWin === 20 && T.TUNING.targetSearchRange === 14, '中图应套用预设 6/20/14');
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 26, rows: 34 }), '中图 getSingleMapOpts 应为 26×34');
+    // 中→大
+    tapAt(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);
+    assert(T.getMapSize() === 'large' && wxStub._store['maze-hunter-map-size'] === 'large', '点「大」应切到大图并持久化');
+    assert(T.TUNING.enemiesOnField === 10 && T.TUNING.killsToWin === 30 && T.TUNING.targetSearchRange === 16, '大图应套用预设 10/30/16');
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 40, rows: 40 }), '大图 getSingleMapOpts 应为 40×40');
+    // 大→小
+    tapAt(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
+    assert(T.getMapSize() === 'small' && wxStub._store['maze-hunter-map-size'] === 'small', '点「小」应切回小图并持久化');
+    assert(T.TUNING.enemiesOnField === 3 && T.TUNING.killsToWin === 10 && T.TUNING.targetSearchRange === 1000, '小图应套用预设 3/10/1000');
+    assert(T.getSingleMapOpts() === null, '小图 getSingleMapOpts 应返回 null（13×17 原样）');
+    // 切回中图 → 关设置 → 点开始：走 startLevelAsync 先画「地图生成中…」（异步生成，不卡点击）
+    tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    tapAt(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    assert(app.settingsOpen === false, '点返回应关闭设置页');
+    tapAt(T.HOME_START.x, T.HOME_START.y);
+    assert(app.started === true && app.screen === 'playing' && app.generating === true, '中/大图点开始应先进入生成中状态（异步生成）');
+    assert(src.includes('if (!wasRunActive && app.netMode !== \'net\' && typeof MAP_SIZE !== \'undefined\' && MAP_SIZE !== \'small\') startLevelAsync(app.level);'),
+        'HOME_START 分支应对中/大图调用 startLevelAsync');
+    // 还原：切回小图并重开首页（清 generating 状态）
+    T.mapSizeCycle('small');
+    app.restartGame();
+    assert(app.generating === false && app.screen === 'home', '还原小图/首页状态');
+});
+
+ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
+    const T = sandbox.__mazeTest;
+    assert(src.includes('this.updateLastNpcSelfDestruct(dt);'), 'update() 应每帧调用最后一条敌龙倒计时');
+    assert(src.includes('updateLastNpcSelfDestruct(dt) {') && src.includes('findNearestDeadEnd(') && src.includes('navFindPathUnlimited('),
+        '倒计时/寻最近死端/无上限寻路方法应存在');
+    assert(src.includes("this.retireEnemy(e, 'deadend')"), '死端站桩自爆应走 retireEnemy(deadend) 计击杀');
+    assert(T.TUNING.lastNpcTimeoutMin === 60 && T.TUNING.lastNpcTimeoutMax === 120, '倒计时阈值默认 60~120 秒');
+
+    T.applyLevel(1, 1);
+    const tpl = T.generateMaze(20261227);
+    const g = T.createGame(tpl, 20261227);
+    g.enemies.forEach((e, i) => { if (i > 0) e.alive = false; });
+    g.enemiesRemaining = 1; // 最后一条：不再补位，保证存活只有 1 条
+    const e = g.enemies[0];
+    e.warning = 0; e.rageTimer = 0; e.rageWarnTimer = 0;
+
+    // ① 只剩一条已落地敌龙 → 启动倒计时，阈值落在 [min,max]
+    g.lastNpcTimer = 0; g.lastNpcTimeout = 0;
+    g.updateLastNpcSelfDestruct(0.01);
+    assert(g.lastNpcTimeout >= T.TUNING.lastNpcTimeoutMin && g.lastNpcTimeout <= T.TUNING.lastNpcTimeoutMax,
+        '倒计时阈值应在 [60,120] 秒，实为 ' + g.lastNpcTimeout);
+    assert(g.lastNpcTimer > 0 && g.lastNpcTimer <= g.lastNpcTimeout, '倒计时应已启动');
+    // 多一条存活 → 倒计时清零（只在最后一条时生效）
+    g.enemiesRemaining = 2;
+    const e2 = g.enemies[1];
+    e2.alive = true; e2.warning = 0; e2.rageTimer = 0; e2.rageWarnTimer = 0;
+    g.updateLastNpcSelfDestruct(0.01);
+    assert(g.lastNpcTimer === 0 && g.lastNpcTimeout === 0, '不止一条敌龙时倒计时不应启动');
+    e2.alive = false; g.enemiesRemaining = 1;
+
+    // ② 倒计时归零 → 锁定最近死端并生成完整路径
+    g.lastNpcTimer = 0.001;
+    g.updateLastNpcSelfDestruct(1);
+    assert(e.selfDestructTarget, '超时后应锁定最近死端');
+    const tgt = e.selfDestructTarget;
+    const DIRS4 = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+    let exits = 0;
+    for (const d of DIRS4) if (g.maze.canStep(tgt.x, tgt.y, d.x, d.y)) exits++;
+    assert(exits <= 1, '目标必须是死端（可走出口<=1），实为 ' + exits);
+    const path0 = e.selfDestructPath;
+    assert(Array.isArray(path0) && path0.length >= 2, '应生成到死端的路径');
+    assert(path0[0].x === e.cells[0].x && path0[0].y === e.cells[0].y, '路径应从敌龙头格出发');
+    assert(path0[path0.length - 1].x === tgt.x && path0[path0.length - 1].y === tgt.y, '路径终点应为死端格');
+    for (let i = 1; i < path0.length; i++) {
+        assert(Math.abs(path0[i].x - path0[i - 1].x) + Math.abs(path0[i].y - path0[i - 1].y) === 1, '路径应逐格相邻');
+        assert(!g.maze.isWall(path0[i].x, path0[i].y), '路径不得穿墙');
+    }
+    const dd0 = e.desiredDir;
+    assert(dd0 && g.maze.canStep(e.cells[0].x, e.cells[0].y, dd0.x, dd0.y), '应立即朝路径下一步转向（可行方向）');
+    // 回归：倒计时归零锁定死端后 timer 已是 0，下一帧不能重起倒计时把目标清掉（否则敌龙原地回去乱逛）
+    g.updateLastNpcSelfDestruct(0.05);
+    assert(e.selfDestructTarget && e.selfDestructTarget.x === tgt.x && e.selfDestructTarget.y === tgt.y, '锁定死端后应保持目标不被清掉');
+    assert(g.lastNpcTimer === 0, '锁定死端后不应重起倒计时');
+
+    // ③ 用真实 updateAi 驱动：沿路走到死端 → 站桩 10 秒自爆 → 计入击杀、剩余敌龙减 1
+    const kills0 = g.kills, remain0 = g.enemiesRemaining;
+    let steps = 0, reachedDeadEnd = false;
+    while (e.alive && steps < 9000) {
+        g.updateAi(e, 0, 0.05);
+        if (e.alive) g.updateLastNpcSelfDestruct(0.05);
+        steps++;
+        if (e.alive) {
+            const h = e.cells[0];
+            if (h.x === tgt.x && h.y === tgt.y) reachedDeadEnd = true;
+        }
+    }
+    assert(reachedDeadEnd, '敌龙应沿路径走到死端格（步数 ' + steps + '）');
+    assert(!e.alive, '到达死端站桩 10 秒后应自爆消失（步数 ' + steps + '）');
+    assert(g.kills === kills0 + 1, '死端自爆应计入击杀 +1，实为 ' + g.kills);
+    assert(g.enemiesRemaining === remain0 - 1, '剩余敌龙计数应减 1，实为 ' + g.enemiesRemaining);
+});
+
+ok('多语言：zh/en 词条一一对齐无空值，胜利/帮助/提示文案动态化（{0} 击杀数、左右手、navMaxSteps）', () => {
+    const T = sandbox.__mazeTest;
+    const zh = T.I18N.zh, en = T.I18N.en;
+    const zk = Object.keys(zh).sort(), ek = Object.keys(en).sort();
+    assert(JSON.stringify(zk) === JSON.stringify(ek), 'zh/en 词条键应完全一致（zh ' + zk.length + ' / en ' + ek.length + '）');
+    for (const k of zk) {
+        assert(typeof zh[k] === 'string' && zh[k].trim().length > 0, 'zh.' + k + ' 不应为空');
+        assert(typeof en[k] === 'string' && en[k].trim().length > 0, 'en.' + k + ' 不应为空');
+    }
+    assert(zh.victoryDesc.includes('{0}') && en.victoryDesc.includes('{0}'), 'victoryDesc 应带动态击杀数占位 {0}');
+    assert(zh.victoryBanner.includes('{0}') && en.victoryBanner.includes('{0}'), 'victoryBanner 应带动态击杀数占位 {0}');
+    assert(zh.helpTap2.includes('{0}') && en.helpTap2.includes('{0}'), 'helpTap2 应带动态格数占位 {0}');
+    for (let i = 0; i < 6; i++) assert(zh['helpPage' + i] && en['helpPage' + i], '帮助页标题 helpPage' + i + ' 应中英齐全');
+    for (const k of ['mapSizeLabel', 'mapSizeSmall', 'mapSizeMedium', 'mapSizeLarge', 'helpClose', 'helpNext', 'helpHeader', 'helpTip',
+        'helpTap1', 'helpStick1', 'helpStick2', 'helpFire1', 'helpFire2', 'helpTipLeft', 'helpTipRight', 'tipRight', 'tipLeft']) {
+        assert(zh[k] && en[k], '新增词条 ' + k + ' 应中英齐全');
+    }
+    assert(zh.tip === (T.getLeftHand() ? zh.tipLeft : zh.tipRight), 'zh.tip 应随左右手布局动态取');
+    assert(en.tip === (T.getLeftHand() ? en.tipLeft : en.tipRight), 'en.tip 应随左右手布局动态取');
+    const lang0 = sandbox.__mazeTest.I18N && (T.getLang ? T.getLang() : null);
+    T.setLang('zh');
+    assert(T.t('victoryBanner', 30) === '清场完成！30 条敌龙全部消灭！', '中文胜利横幅应带入本关击杀数');
+    assert(T.t('victoryDesc', 20) === '消灭全部 20 条敌龙，星巢归于宁静', '中文结算说明应带入本关击杀数');
+    assert(T.t('helpTap2', T.NAV_MAX_STEPS) === '仅 ' + T.NAV_MAX_STEPS + ' 格内生效，细线标出实走轨迹', '中文帮助页应带入 navMaxSteps');
+    T.setLang('en');
+    assert(T.t('victoryBanner', 30) === 'All clear! 30 foes defeated!', '英文胜利横幅应带入本关击杀数');
+    assert(T.t('victoryDesc', 20) === 'All {0} foes cleared. The nest is quiet.'.replace('{0}', '20'), '英文结算说明应带入本关击杀数');
+    assert(T.t('helpTap2', T.NAV_MAX_STEPS) === 'Within ' + T.NAV_MAX_STEPS + ' tiles; thin line shows route', '英文帮助页应带入 navMaxSteps');
+    T.setLang('zh');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

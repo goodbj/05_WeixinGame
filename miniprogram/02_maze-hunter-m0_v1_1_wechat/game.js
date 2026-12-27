@@ -9,7 +9,7 @@ if (typeof globalThis !== 'undefined') {
         netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
-        // 单机地图尺寸不在这配：走 tuning.env 的 mapCols/mapRows（不写 = 标准 13×17 = 相机静止）。
+        // 单机地图大小走 tuning.env 的 map{Small,Medium,Large}* 预设，设置页运行时切换。
     };
 }
 
@@ -3100,14 +3100,27 @@ if (typeof globalThis !== 'undefined') {
     const DEV_NET = (typeof globalThis !== 'undefined' && globalThis.__MAZE_DEV_NET) || null;
     const NET_ENABLED = !!(DEV_NET && DEV_NET.netEnabled);
     const NET_DEV = !!(NET_ENABLED && DEV_NET && DEV_NET.host);
-    // 单机大地图：尺寸走 tuning.env 的 mapCols/mapRows（不写=13×17=标准图=相机静止）。
-    //   超过 13×17 才是大地图，摄像机自动跟随；敌龙搜索半径 targetSearchRange 同样在
-    //   tuning.env 调（大地图别留 1000 全图，按需调小避免 10 条龙围攻）。
-    const MAP_W = 26;
-    const MAP_H = 34;
-    const SINGLE_MAP_OPTS = (MAP_W !== 13 || MAP_H !== 17)
-        ? { cols: MAP_W, rows: MAP_H }
-        : null;
+    // 单机三档地图大小（设置页可切，小/中/大默认值全在 tuning.env）：
+    //   MAP_SIZE 决定 generateMaze 的尺寸，applySingleMapPreset 同步覆盖 killsToWin/enemiesOnField/targetSearchRange。
+    //   联网模式地图由服务端下发，客户端预设不插手。
+    let MAP_SIZE = (typeof loadString === 'function'
+        && ['small', 'medium', 'large'].indexOf(loadString('maze-hunter-map-size')) >= 0)
+        ? loadString('maze-hunter-map-size') : "small";
+    const getSingleMapOpts = () => (MAP_SIZE === 'small')
+        ? null : { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
+    const applySingleMapPreset = (isNet) => {
+        if (isNet) return; // 联网地图与配额由服务端快照权威决定
+        const p = MAP_PRESETS[MAP_SIZE] || MAP_PRESETS.small;
+        TUNING.killsToWin = p.killsToWin;
+        TUNING.enemiesOnField = p.enemiesOnField;
+        TUNING.targetSearchRange = p.targetSearchRange;
+    };
+    const mapSizeCycle = (next) => {
+        if (['small', 'medium', 'large'].indexOf(next) < 0) return;
+        MAP_SIZE = next;
+        try { saveString('maze-hunter-map-size', next); } catch (e) {}
+        applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === 'net'));
+    };
     // 本地联调适配器：只发输入意图（turn/shoot），只收服务端权威快照，不信任客户端坐标。
     // 2026-12-26 完善：断线自动重连（1/2/4/8 秒退避，最多 8 次）+ token 回带接管原龙 +
     // 连接状态上屏（connecting/open/reconnecting/closed）+ 5 秒无快照标记 stale（只提示，不擅自切单机）。
@@ -3252,7 +3265,7 @@ const I18N = {
         netReconnect: '掉线了，正在重连…', netResumed: '已重连，继续开战',
         netDisconnected: '连接已断开', netFull: '房间已满，换个房间试试',
         paused: '已暂停',
-        victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '10 个 NPC 全部消灭，星巢归于宁静',
+        victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '消灭全部 {0} 条敌龙，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）',
@@ -3264,7 +3277,7 @@ const I18N = {
         tailChase: '{0} 锁定玩家尾巴，追尾射击 {1} 秒！',
         rageOn: '⚠ {0} 狂暴暴走！',
         deathFire: '生命耗尽，被敌方炮火吞没。', deathEaten: '生命耗尽，被 {0} 吞没。',
-        victoryBanner: '清场完成！10 个 NPC 全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', generatingFail: '地图生成失败',
+        victoryBanner: '清场完成！{0} 条敌龙全部消灭！', newMaze: '新迷巢：{0}', generating: '地图生成中…', generatingFail: '地图生成失败',
         lifeBonus: '★ 得分奖励：+1 命！',
         enemyChase: '赤鳞游蛇', enemyWander: '金鳞游蛇', enemyAmbush: '幽影游蛇', enemyPlayer: '白蛟',
         mazeName: '随机迷巢 {0}',
@@ -3274,8 +3287,18 @@ const I18N = {
         recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏', help: '玩法帮助',
         backHome: '返回首页', resume: '继续游戏', home: '首页',
         settings: '设置', settingsLabel: '游戏设置', musicLabel: '背景音乐', sfxLabel: '游戏音效',
-        languageLabel: '界面语言', on: '开', off: '关', panelClose: '✕  返回',
+        languageLabel: '界面语言', mapSizeLabel: '地图大小', mapSizeSmall: '小', mapSizeMedium: '中', mapSizeLarge: '大', rightHandLabel: '右手+横屏', leftHandLabel: '左手+竖屏', on: '开', off: '关', panelClose: '✕  返回',
         recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',
+        helpClose: '✕  关闭', helpNext: '下一提示 →', helpHeader: '怎么玩 · ', helpTip: '帮助提示',
+        helpTap1: '点迷宫道路格，龙头自动寻路', helpTap2: '仅 {0} 格内生效，细线标出实走轨迹',
+        helpStick1: '用{0}摇杆控制方向', helpStick2: '不能立刻掉头，只能上下左右拐弯',
+        helpFire1: '点{0}开火键吐弹', helpFire2: '子弹打掉 NPC 尾巴，一节一节削',
+        helpTipLeft: '左下', helpTipRight: '右下',
+        helpPage0: '点击操作', helpPage1: '摇杆移动', helpPage2: '吃果', helpPage3: '开火', helpPage4: '撞红龙', helpPage5: '撞黄龙',
+        helpGrow1: '吃黄色星星，身体长一节', helpGrow2: '节数越少，出星越快，越容易翻盘',
+        helpRed1: '两条龙头迎面撞：长的赢', helpRed2: '撞红龙：对方比你长，玩家出局',
+        helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',
+        tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',
     },
     en: {
         title: 'Dragon Duel V1.1', shortTitle: 'Dragon Duel', time: 'Time', score: 'Score', foes: 'Foes', lives: 'L', headLives: 'H', kills: 'Kills', goal: 'Goal', best: 'Best', headshots: 'Heads',
@@ -3286,7 +3309,7 @@ const I18N = {
         netReconnect: 'Dropped — reconnecting…', netResumed: 'Reconnected, back in the fight',
         netDisconnected: 'Disconnected', netFull: 'Room is full — try another room',
         paused: 'Paused',
-        victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
+        victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All {0} foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)',
@@ -3298,7 +3321,7 @@ const I18N = {
         tailChase: '{0} targets your tail — firing for {1}s!',
         rageOn: '⚠ {0} ENRAGED!',
         deathFire: 'Out of lives — consumed by enemy fire.', deathEaten: 'Out of lives — eaten by {0}.',
-        victoryBanner: 'All clear! 10 foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', generatingFail: 'Maze generation failed',
+        victoryBanner: 'All clear! {0} foes defeated!', newMaze: 'New maze: {0}', generating: 'Generating maze…', generatingFail: 'Maze generation failed',
         lifeBonus: '★ Score bonus: +1 Life!',
         enemyChase: 'Crimson Serpent', enemyWander: 'Golden Glider', enemyAmbush: 'Shadow Stalker', enemyPlayer: 'White Dragon',
         mazeName: 'Random Maze {0}',
@@ -3308,12 +3331,24 @@ const I18N = {
         recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game', help: 'How to Play',
         backHome: 'Back to Home', resume: 'Resume', home: 'Home',
         settings: 'Settings', settingsLabel: 'Game Settings', musicLabel: 'Background Music', sfxLabel: 'Sound Effects',
-        languageLabel: 'Language', on: 'ON', off: 'OFF', panelClose: '✕  BACK',
+        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'Small', mapSizeMedium: 'Medium', mapSizeLarge: 'Large', rightHandLabel: 'Right-Hand + Landscape', leftHandLabel: 'Left-Hand + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',
         recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',
+        helpClose: '✕  CLOSE', helpNext: 'NEXT TIP →', helpHeader: 'How to Play · ', helpTip: 'HELP TIP',
+        helpTap1: 'Tap a maze tile to auto-steer', helpTap2: 'Within {0} tiles; thin line shows route',
+        helpStick1: 'Use the {0} stick to turn', helpStick2: 'No instant reverse. Turn in 4 directions',
+        helpFire1: 'Tap FIRE ({0}) to shoot', helpFire2: 'Shots chip off NPC tails, one by one',
+        helpTipLeft: 'bottom-left', helpTipRight: 'bottom-right',
+        helpPage0: 'TAP TO STEER', helpPage1: 'STICK MOVE', helpPage2: 'GROW', helpPage3: 'FIRE', helpPage4: 'RED CRASH', helpPage5: 'GOLD CRASH',
+        helpGrow1: 'Eat yellow stars to grow longer', helpGrow2: 'Shorter snake = faster stars = comeback',
+        helpRed1: 'Head-on crash: the longer snake wins', helpRed2: 'Red dragon is longer — you lose',
+        helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',
+        tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',
     },
 };
 let LANG = 'zh';
 let SFX_ON = loadString('maze-hunter-sfx') !== 'off'; // 音效开关，默认开；localStorage/wx.storage 持久化
+let LEFT_HAND = loadString('maze-hunter-left-hand') === 'on';
+refreshTip(); // 启动即按已保存的左右手布局刷新提示文案 // 左手玩家：摇杆与开火左右互换，默认关
 let MUSIC_ON = false; // 音乐开关，默认关；localStorage 持久化（只有玩家主动存 'on' 才开）
 /** 取当前语言字典（自动跟随系统语言，localStorage 手动覆盖）。 */
 function initLang() {
@@ -3331,6 +3366,8 @@ function setLang(lang) {
     refreshTip();
 }
 function refreshTip() {
+    I18N.zh.tip = I18N.zh[LEFT_HAND ? 'tipLeft' : 'tipRight'];
+    I18N.en.tip = I18N.en[LEFT_HAND ? 'tipLeft' : 'tipRight'];
     try {
         const el = document.getElementById('tip');
         if (el) el.innerHTML = '<b>' + t('startTitle') + '</b> · ' + t('tip');
@@ -3358,6 +3395,8 @@ const TUNING = {
     // 第1条：暴走前红圈预警秒数（不要字幕，只闪红圈给反应时间）
     rageWarnSeconds: 3,
     rageSpeedMul: 1.95,      // 狂暴行走倍率（1节/2节超子弹，3节及以上慢于子弹；tuning.env 可调）
+    lastNpcTimeoutMin: 60,
+    lastNpcTimeoutMax: 120,
     // 第3条：定位点机制（beacon）。滚动判定间隔（秒），随机变量上限 0~beaconMax（默认10），掷0则在玩家当前位置立beacon。
     beaconRollInterval: 1,   // 老泡儿实测：6 秒一掷太慢，改 1 秒一掷
     beaconMax: 10,
@@ -3398,12 +3437,16 @@ const TUNING = {
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
+    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":6,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":10,"killsToWin":30,"targetSearchRange":16}};
+    const MAP_PRESET_ORDER = ["small","medium","large"];
+    const MAP_DEFAULT_SIZE = "small";
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
     const ENV_OVERRIDES = {
-        enemiesOnField: 10,
-        killsToWin: 30,
-        mapCols: 26,
-        mapRows: 34,
+        navMaxSteps: 170,
+        lastNpcTimeoutMin: 60,
+        lastNpcTimeoutMax: 120,
+        enemiesOnField: 3,
+        killsToWin: 10,
         beaconRollInterval: 1,
         beaconMax: 10,
         beaconRedBoost: 1,
@@ -3415,7 +3458,7 @@ const TUNING = {
         ringEscapeAfter: 0.6,
         ringReentryWeight: 0.02,
         ringMaxCells: 30,
-        targetSearchRange: 14,
+        targetSearchRange: 1000,
         tailChaseChance: 0.5,
         maxLives: 3,
         respawnInvincible: 1.6,
@@ -3457,6 +3500,7 @@ function applyLevel(level, round) {
     TUNING.bulletSpeed *= TUNING.speedScale;       // NPC 弹速随关卡+轮数同步提速
     // 集中难度配置（tuning.env）最后覆盖，关卡/轮次算完再压一遍用户设定
     Object.assign(TUNING, ENV_OVERRIDES);
+    if (typeof applySingleMapPreset === 'function') applySingleMapPreset(!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === 'net'));
     return cfg;
 }
 const CELL = 24; // 逻辑格边长（像素）
@@ -3950,22 +3994,25 @@ function mazeMeetsSpec(g, targets) {
     if (COLS === 13 && ROWS === 17 && ((seed >>> 0) % 100) < 3) return buildOpenMaze();
     // V31 原型：禁 3xN 及以上空场（任意 3x3 全空块都不允许），边路禁放砖、纳入全图判定
     const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
+    // 性能：大图（26×34 / 40×40）生成时各校验函数每秒被调几千次，用扁平数组复用缓冲替代 Set 字符串 key
+    const _N=COLS*ROWS, _vis=new Int32Array(_N), _vis2=new Int32Array(_N), _q=new Int32Array(_N);
+    let _visGen=0, _vis2Gen=0;
     const at=(g,x,y)=>(x<0||y<0||x>=COLS||y>=ROWS)?'#':g[y][x];
-    function openConnected(g){const seen=new Set(['0,0']),q=[[0,0]];for(let h=0;h<q.length;h++){const[x,y]=q[h];for(const[dx,dy]of DIRS){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(seen.has(k)||g[ny][nx]==='#')continue;seen.add(k);q.push([nx,ny]);}}let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.')o++;return seen.size===o;}
+    function openConnected(g){let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.')o++;_visGen++;let head=0,tail=0;_q[tail++]=0;_vis[0]=_visGen;let seen=1;while(head<tail){const ci=_q[head++];const cx=ci%COLS,cy=(ci-cx)/COLS;for(let d=0;d<4;d++){const nx=cx+DIRS[d][0],ny=cy+DIRS[d][1];if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const ni=ny*COLS+nx;if(_vis[ni]===_visGen||g[ny][nx]==='#')continue;_vis[ni]=_visGen;_q[tail++]=ni;seen++;}}return seen===o;}
     function deadEnds(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.')continue;let e=0;for(const[dx,dy]of DIRS){const nx=x+dx,ny=y+dy;if(nx>=0&&ny>=0&&nx<COLS&&ny<ROWS&&g[ny][nx]==='.')e++;}if(e<=1)n++;}return n;}
-    function maxNarrowRun(g){let best=0;const isN=(x,y)=>(at(g,x-1,y)==='#'&&at(g,x+1,y)==='#')||(at(g,x,y-1)==='#'&&at(g,x,y+1)==='#');const seen=new Set();for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.'||!isN(x,y)||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);for(let h=0;h<q.length;h++){const[cx,cy]=q[h];for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='.'||!isN(nx,ny))continue;s.add(k);seen.add(k);q.push([nx,ny]);}}best=Math.max(best,s.size);}return best;}
+    function maxNarrowRun(g){let best=0;const isN=(x,y)=>((at(g,x-1,y)==='#'&&at(g,x+1,y)==='#')||(at(g,x,y-1)==='#'&&at(g,x,y+1)==='#'));_visGen++;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){const si=y*COLS+x;if(g[y][x]!=='.'||_vis[si]===_visGen||!isN(x,y))continue;let head=0,tail=0;_q[tail++]=si;_vis[si]=_visGen;let size=1;while(head<tail){const ci=_q[head++];const cx=ci%COLS,cy=(ci-cx)/COLS;for(let d=0;d<4;d++){const nx=cx+DIRS[d][0],ny=cy+DIRS[d][1];if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const ni=ny*COLS+nx;if(_vis[ni]===_visGen||g[ny][nx]!=='.'||!isN(nx,ny))continue;_vis[ni]=_visGen;_q[tail++]=ni;size++;}}if(size>best)best=size;}return best;}
     function hasMiddleShape(g){for(let y=0;y<ROWS;y++){let r=0;for(let x=0;x<COLS;x++){if(g[y][x]==='.'&&at(g,x,y-1)==='#'&&at(g,x,y+1)==='#'){r++;if(r>=5)return true;}else r=0;}}for(let x=0;x<COLS;x++){let r=0;for(let y=0;y<ROWS;y++){if(g[y][x]==='.'&&at(g,x-1,y)==='#'&&at(g,x+1,y)==='#'){r++;if(r>=6)return true;}else r=0;}}for(let y=2;y<ROWS-2;y++){let f=true;for(let x=0;x<COLS;x++)if(g[y][x]!=='.'){f=false;break;}if(!f)continue;let u=0,d=0;for(let x=1;x<COLS-1;x++){if(g[y-1][x]==='#')u++;if(g[y+1][x]==='#')d++;}if(u>=6&&d>=6)return true;}for(let x=2;x<COLS-2;x++){let f=true;for(let y=0;y<ROWS;y++)if(g[y][x]!=='.'){f=false;break;}if(!f)continue;let l=0,r=0;for(let y=1;y<ROWS-1;y++){if(g[y][x-1]==='#')l++;if(g[y][x+1]==='#')r++;}if(l>=9&&r>=9)return true;}return false;}
     function fourWay(g){let n=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'&&at(g,x-1,y)==='.'&&at(g,x+1,y)==='.'&&at(g,x,y-1)==='.'&&at(g,x,y+1)==='.')n++;return n;}
     function maxCorridorRun(g){let best=0;for(let w=1;w<=2;w++){for(let y=0;y+w<=ROWS;y++){let r=0;for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w;dy++)if(g[y+dy][x]!=='.'){ok=false;break;}if(ok&&(at(g,x,y-1)!=='#'||at(g,x,y+w)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}for(let x=0;x+w<=COLS;x++){let r=0;for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w;dx++)if(g[y][x+dx]!=='.'){ok=false;break;}if(ok&&(at(g,x-1,y)!=='#'||at(g,x+w,y)!=='#'))ok=false;if(ok){r++;best=Math.max(best,r);}else r=0;}}}return best;}
     function open2x2(g){let n=0;for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++)if(g[y][x]==='.'&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.')n++;return n;}
     // 3x3 全空块个数 = 3xN / 4xN / 更大空场的充要指标
     function big3(g){let n=0,spots=[];for(let y=0;y<ROWS-2;y++)for(let x=0;x<COLS-2;x++){let ok=true;for(let dy=0;dy<3&&ok;dy++)for(let dx=0;dx<3;dx++)if(g[y+dy][x+dx]!=='.'){ok=false;break;}if(ok){n++;spots.push([x,y]);}}return {n,spots};}
-    function blobOk(g){const seen=new Set();for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){if(g[y][x]!=='#'||seen.has(x+','+y))continue;const q=[[x,y]],s=new Set([x+','+y]);seen.add(x+','+y);let mnx=x,mxx=x,mny=y,mxy=y;for(let h=0;h<q.length;h++){const[cx,cy]=q[h];mnx=Math.min(mnx,cx);mxx=Math.max(mxx,cx);mny=Math.min(mny,cy);mxy=Math.max(mxy,cy);for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy;if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2)continue;const k=nx+','+ny;if(s.has(k)||g[ny][nx]!=='#')continue;s.add(k);seen.add(k);q.push([nx,ny]);}}if(s.size>8||(mxx-mnx+1)>5||(mxy-mny+1)>5)return false;}return true;}
+    function blobOk(g){_visGen++;for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){const si=y*COLS+x;if(g[y][x]!=='#'||_vis[si]===_visGen)continue;let head=0,tail=0;_q[tail++]=si;_vis[si]=_visGen;let size=1,mnx=x,mxx=x,mny=y,mxy=y;while(head<tail){const ci=_q[head++];const cx=ci%COLS,cy=(ci-cx)/COLS;if(cx<mnx)mnx=cx;if(cx>mxx)mxx=cx;if(cy<mny)mny=cy;if(cy>mxy)mxy=cy;for(let d=0;d<4;d++){const nx=cx+DIRS[d][0],ny=cy+DIRS[d][1];if(nx<1||ny<1||nx>COLS-2||ny>ROWS-2)continue;const ni=ny*COLS+nx;if(_vis[ni]===_visGen||g[ny][nx]!=='#')continue;_vis[ni]=_visGen;_q[tail++]=ni;size++;}}if(size>8||(mxx-mnx+1)>5||(mxy-mny+1)>5)return false;}return true;}
     // 主走廊位置按地图中心算（13×17 时 = 原写死的 7 / 5），大地图同样落在正中
     function makeCorridor(rng){const c=new Set(),len=5+rng.int(4),width=2;if(rng.int(2)===0){const cy=Math.floor(ROWS/2)-1+rng.int(2),sx=2+rng.int(COLS-2-len);for(let x=sx;x<sx+len;x++)for(let w=0;w<width;w++)c.add(x+','+(cy+w));}else{const cx=Math.floor(COLS/2)-1+rng.int(2),sy=3+rng.int(ROWS-4-len);for(let y=sy;y<sy+len;y++)for(let w=0;w<width;w++)c.add((cx+w)+','+y);}return c;}
     // 连续 w 行/列全空的带数（4xN / 3xN / 2xN 空场）
     function wideSpots(g,w){const out=[];for(let y=0;y+w<=ROWS;y++)for(let x=0;x<COLS;x++){let ok=true;for(let dy=0;dy<w&&ok;dy++)if(g[y+dy][x]!=='.')ok=false;if(ok)out.push([x,y,0]);}for(let x=0;x+w<=COLS;x++)for(let y=0;y<ROWS;y++){let ok=true;for(let dx=0;dx<w&&ok;dx++)if(g[y][x+dx]!=='.')ok=false;if(ok)out.push([x,y,1]);}return out;}
-    function doubleRatio(g){const d=new Set();let o=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'){o++;if(x+1<COLS&&y+1<ROWS&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.'){d.add(x+','+y);d.add((x+1)+','+y);d.add(x+','+(y+1));d.add((x+1)+','+(y+1));}}return o?d.size/o:0;}
+    function doubleRatio(g){_visGen++;let o=0,d=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(g[y][x]==='.'){o++;if(x+1<COLS&&y+1<ROWS&&g[y][x+1]==='.'&&g[y+1][x]==='.'&&g[y+1][x+1]==='.'){const a=y*COLS+x,b=a+1,c=a+COLS,e=c+1;if(_vis[a]!==_visGen){_vis[a]=_visGen;d++;}if(_vis[b]!==_visGen){_vis[b]=_visGen;d++;}if(_vis[c]!==_visGen){_vis[c]=_visGen;d++;}if(_vis[e]!==_visGen){_vis[e]=_visGen;d++;}}}return o?d/o:0;}
 
     // 错位墙：任意 2x2 内恰好 2 块墙且对角分布（#./.# 或 .#/#.）
     function diagWall(g){let n=0;for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++){
@@ -3983,17 +4030,14 @@ function mazeMeetsSpec(g, targets) {
       if(e>=3)n++;
     }return n;}
     // 相邻拐角连成串 ≤2
-    function maxCornerChain(g){const c=new Set();for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
-      if(g[y][x]!=='.')continue;const nb=DIRS.filter(([dx,dy])=>at(g,x+dx,y+dy)==='.');
-      if(nb.length===2&&nb[0][0]!==nb[1][0]&&nb[0][1]!==nb[1][1])c.add(x+','+y);
-    }let best=0,seen=new Set();for(const k of c){if(seen.has(k))continue;const[sx,sy]=k.split(',').map(Number);const q=[[sx,sy]],s=new Set([k]);seen.add(k);for(let h=0;h<q.length;h++){const[cx,cy]=q[h];for(const[dx,dy]of DIRS){const nx=cx+dx,ny=cy+dy,nk=nx+','+ny;if(c.has(nk)&&!s.has(nk)){s.add(nk);seen.add(nk);q.push([nx,ny]);}}}best=Math.max(best,s.size);}return best;}
+    function maxCornerChain(g){_visGen++;const cg=_visGen;_vis2Gen++;let best=0;for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){if(g[y][x]!=='.')continue;const u=at(g,x,y-1)==='.',dn=at(g,x,y+1)==='.',l=at(g,x-1,y)==='.',r=at(g,x+1,y)==='.';const n=(u?1:0)+(dn?1:0)+(l?1:0)+(r?1:0);if(n===2&&((l||r)&&(u||dn)))_vis[y*COLS+x]=cg;}for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){const si=y*COLS+x;if(_vis[si]!==cg||_vis2[si]===_vis2Gen)continue;let head=0,tail=0;_q[tail++]=si;_vis2[si]=_vis2Gen;let size=1;while(head<tail){const ci=_q[head++];const cx=ci%COLS,cy=(ci-cx)/COLS;for(let d=0;d<4;d++){const nx=cx+DIRS[d][0],ny=cy+DIRS[d][1];if(nx<0||ny<0||nx>=COLS||ny>=ROWS)continue;const ni=ny*COLS+nx;if(_vis[ni]!==cg||_vis2[ni]===_vis2Gen)continue;_vis2[ni]=_vis2Gen;_q[tail++]=ni;size++;}}if(size>best)best=size;}return best;}
     // 图12 病灶：孤空死端 S 挂在岔路口 A（A 出口≥3）上 → S 是孤零零 1 格，难拐进去打头
     // 图13 好死路：A 只有 2 出口（S + 通道），那是标准 2 格死端，不动
     function loneOpenCells(g){const out=new Set();for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++){
       let cnt=0,ox=-1,oy=-1;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)if(g[y+dy][x+dx]==='.'){cnt++;ox=x+dx;oy=y+dy;}
       if(cnt===1)out.add(ox+','+oy);
     }return out;}
-    function hasLoneDead(g){for(const k of loneOpenCells(g)){const[x,y]=k.split(',').map(Number);let e=0;for(const[dx,dy]of DIRS)if(at(g,x+dx,y+dy)==='.')e++;if(e<=1)return true;}return false;}
+    function hasLoneDead(g){for(let y=0;y<ROWS-1;y++)for(let x=0;x<COLS-1;x++){let cnt=0,ox=-1,oy=-1;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)if(g[y+dy][x+dx]==='.'){cnt++;ox=x+dx;oy=y+dy;}if(cnt===1){let e=0;if(at(g,ox+1,oy)==='.')e++;if(at(g,ox-1,oy)==='.')e++;if(at(g,ox,oy+1)==='.')e++;if(at(g,ox,oy-1)==='.')e++;if(e<=1)return true;}}return false;}
     // 死端入口岔口化：死端尽头 S 的唯一空邻 A 若有 >=3 出口，S 就是孤零零挂在岔口上，玩家拐不进去打不了头
     // 老泡儿定策（2026-12-22）：只有「孤零零一格」挂岔口才是病灶；2格通道挂岔口是完美死端，不消灭
     // 一次遍历统计：死端尽头 S（出口1）沿唯一路走，[1,2,2]=标准2格死端，[1,3]/[1,4]=孤零零挂岔口
@@ -4116,9 +4160,9 @@ function mazeMeetsSpec(g, targets) {
 
       function genOnce(seed,relax,targetDead) {
       const rng=new MazeRng(((seed>>>0)||1)^0x5bf03635);
-      // 大地图（网络版配置放大后）单候选时间闸：13×17 单机不设闸，行为/随机序列与原来逐字节一致
-      // （generateMaze 作用域变量，fixLoneOpen/fixDeadJunction 也读它）
-      bigMapDeadline=(COLS===13&&ROWS===17)?0:Date.now()+2000;
+      // 大地图（网络版/中图/大图）单候选时间闸：13×17 单机不设闸，行为/随机序列与原来逐字节一致
+      // 大图优化后单候选约 1~3 秒，单候选给 5 秒、整张图总预算 9 秒（_genEnd），避免旧版 8 候选×2 秒全超时空转十几秒
+      bigMapDeadline=(COLS===13&&ROWS===17)?0:Math.min(Date.now()+5000,_genEnd);
       // —— 老泡儿定策：2格死端是主力，候选池优先挑 deadLen2 多的图 ——
       // ① 只建 2 格通道死端 / 3 砖块死端，不建 1 格孤零零死端
       // ② 候选池按「完美2格死端数」排序（dj=0 是孤空挂岔，必须清）
@@ -4214,17 +4258,30 @@ function mazeMeetsSpec(g, targets) {
         }
       }
       // ② 按老泡儿顺序补空场：4xN → 3xN → 2xN，剩余即保留的双通道
+      // 性能：大图每次放砖要试上千次，基线值（放砖前）缓存到 _base，放砖成功后失效；先判便宜的否决项再跑 BFS
+      let _base=null;
       const fitAndScore=(cells,mode)=>{
         for(const[x,y]of cells){if(x<1||x>COLS-2||y<1||y>ROWS-2||g[y][x]!=='.')return null;}
-        const b0=big3(g).n, w0=wideSpots(g,4).length, o20=open2x2(g), fw0=fourWay(g), dr0=doubleRatio(g), dg0=diagWall(g), tj0=tinyJunction(g);
+        if(!_base)_base={b0:big3(g).n,w0:wideSpots(g,4).length,o20:open2x2(g),fw0:fourWay(g),dr0:doubleRatio(g),dg0:diagWall(g)};
+        const B=_base;
         for(const[x,y]of cells)g[y][x]='#';
-        const b1=big3(g).n, w1=wideSpots(g,4).length, o21=open2x2(g), dr1=doubleRatio(g), dg1=diagWall(g), tj1=tinyJunction(g);
-        const ok=openConnected(g)&&deadEnds(g)>=1&&deadEnds(g)<=targetDead&&!hasMiddleShape(g)&&maxNarrowRun(g)<=3
-               &&maxCorridorRun(g)<=(relax?5:4)&&(relax||blobOk(g))
-               &&fourWay(g)<=(relax?fw0+2:fw0)&&o21<=o20&&dg1<=dg0&&maxCornerChain(g)<=2
-               &&!hasLoneDead(g)
-               &&(mode===4?w1<w0:(mode===3?b1<b0:dr1<dr0&&b1<=b0));
-        if(!ok){for(const[x,y]of cells)g[y][x]='.';return null;}
+        const revert=()=>{for(const[x,y]of cells)g[y][x]='.';return null;};
+        if(mode===4){if(!(wideSpots(g,4).length<B.w0))return revert();}
+        else if(mode===3){if(!(big3(g).n<B.b0))return revert();}
+        else{if(big3(g).n>B.b0)return revert();if(!(doubleRatio(g)<B.dr0))return revert();}
+        const de=deadEnds(g);
+        if(de<1||de>targetDead)return revert();
+        if(hasLoneDead(g))return revert();
+        if(hasMiddleShape(g))return revert();
+        if(!openConnected(g))return revert();
+        if(fourWay(g)>(relax?B.fw0+2:B.fw0))return revert();
+        if(open2x2(g)>B.o20)return revert();
+        if(diagWall(g)>B.dg0)return revert();
+        if(maxNarrowRun(g)>3)return revert();
+        if(maxCorridorRun(g)>(relax?5:4))return revert();
+        if(!relax&&!blobOk(g))return revert();
+        if(maxCornerChain(g)>2)return revert();
+        _base=null;
         return true;
       };
       const pool4=[[1,2],[2,2],[2,3],[2,4],[4,2]];     // 4xN：1x2 / 2x2 / 2xN
@@ -4301,10 +4358,10 @@ function mazeMeetsSpec(g, targets) {
               // 墙回退：先撤掉邻近 1 块墙腾出空间，再试放 2 块砖（净增 1 墙）
               const near=DIRS.map(([dx,dy])=>[x+dx,y+dy]).filter(([nx,ny])=>nx>=1&&nx<=COLS-2&&ny>=1&&ny<=ROWS-2&&g[ny][nx]==='#');
               for(const[nx,ny]of near){
-                g[ny][nx]='.';
+                _base=null; g[ny][nx]='.';
                 const res=fitAndScore([[x,y],[nx,ny]],2);
                 if(res!==null){walls++;doneF=true;break;}
-                g[ny][nx]='#';
+                g[ny][nx]='#'; _base=null;
               }
               if(doneF)break;
             }
@@ -4325,8 +4382,12 @@ function mazeMeetsSpec(g, targets) {
       const targetDead = 1 + ((seed >>> 0) % 2);
       const dblTarget = 0.10 + ((seed >>> 0) % 21) / 100;
       var best_r = null, fallback_r = null, bigMapDeadline = 0;
+      // 大图：整张图总预算 9 秒、最多 4 个候选（13×17 维持 8 候选、无闸，逐字节不变）
+      const _isBig = !(COLS===13&&ROWS===17), _genEnd = Date.now()+9000;
       // 16 候选：死端岔口化残留靠候选池挑 dj=0 的图；24 候选残留数不降（那几个 seed 的候选池里就没 dj=0 图），回退省时间
-      for (var a = 0; a < 8; a++) {
+      const _maxA = _isBig ? 4 : 8;
+      for (var a = 0; a < _maxA; a++) {
+        if (_isBig && a > 0 && Date.now() >= _genEnd) break;
         var r = genOnce(((seed + a * 1013904223) >>> 0), a < 4 ? 0 : 1, targetDead);
         // 老泡儿硬杠杠：dj=0（有开炮进深）是铁律；双排比不在候选阶段卡（交给 post 补砖循环压），
         // 让第一个 dj=0 的候选立刻收工，把生成速度从 8 秒压回毫秒级。
@@ -4666,6 +4727,9 @@ class Game {
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
         this.rageWarnTimer = 0; // 第1条：暴走预警红圈闪烁剩余秒数（>0 时红圈闪，不计入 rageTimer）
+        this.lastNpcTimer = 0; // 最后一条敌龙倒计时导航死端剩余秒数
+        this.lastNpcTimeout = 0; // 本次随机超时阈值（lastNpcTimeoutMin~Max）
+        this.killsToWin = TUNING.killsToWin; // 本局过关击杀数（按当前地图档位快照，结算文案用）
         // 第3条：定位点统一走 this.beacons[]（带 ownerId），多玩家各自产出
         this.beaconRollTimer = 0; // 第3条：定位点滚动判定计时器（秒）
         this.elapsed = 0;
@@ -5035,6 +5099,7 @@ class Game {
             this.updateAi(e, i, dt); });
         this.updateRage(dt);
         this.updateBeacon(dt);
+        this.updateLastNpcSelfDestruct(dt);
         this.updateEnemyFire(dt);
         this.updateBullets(dt);
         this.updateFruits(dt);
@@ -5170,6 +5235,45 @@ class Game {
             } else {
                 this.rageCheckTimer = 10; // 未中标：每 10 秒再掷一次 30%
             }
+        }
+    }
+    /** 最后一条敌龙倒计时导航死端：场上只剩 1 条已落地敌龙时随机 60~120 秒倒计时，
+     *  超时后寻路到最近死端并沿路前进；到达后站桩等爆头，若死端 10 秒自爆则正常计入击杀。
+     *  不设任何绕开计数器的判负旁路。 */
+    updateLastNpcSelfDestruct(dt) {
+        const alive = this.enemies.filter((e) => e.alive && e.warning === 0 && e.rageTimer === 0 && e.rageWarnTimer === 0);
+        if (alive.length !== 1) {
+            this.lastNpcTimer = 0;
+            this.lastNpcTimeout = 0;
+            if (alive[0]) { alive[0].selfDestructTarget = null; alive[0].selfDestructPath = null; }
+            return;
+        }
+        const e = alive[0];
+        // 关键：倒计时归零并锁定死端后 lastNpcTimer 已是 0，不能凭「timer==0」重新起一轮倒计时，
+        // 否则下一帧就把 selfDestructTarget 清掉、敌龙原地回去乱逛（「像没生效」的根因）。
+        if (!this.lastNpcTimer && !e.selfDestructTarget) {
+            const lo = TUNING.lastNpcTimeoutMin || 60, hi = TUNING.lastNpcTimeoutMax || 120;
+            this.lastNpcTimeout = lo + this.rng.next() * Math.max(0, hi - lo);
+            this.lastNpcTimer = this.lastNpcTimeout;
+            e.selfDestructPath = null;
+        }
+        if (this.lastNpcTimer > 0) {
+            this.lastNpcTimer = Math.max(0, this.lastNpcTimer - dt);
+            if (this.lastNpcTimer > 0) return;
+        }
+        if (!e.selfDestructTarget) {
+            const deadEnd = this.findNearestDeadEnd(e.cells[0]);
+            if (deadEnd) {
+                e.selfDestructTarget = deadEnd;
+                e.selfDestructPath = this.navFindPathUnlimited(e.cells[0], deadEnd);
+            }
+        }
+        if (e.selfDestructPath && e.selfDestructPath.length > 0) {
+            const head = e.cells[0];
+            if (e.selfDestructPath[0].x !== head.x || e.selfDestructPath[0].y !== head.y) {
+                e.selfDestructPath = this.navFindPathUnlimited(head, e.selfDestructTarget);
+            }
+            this.stepAlongPath(e, e.selfDestructPath);
         }
     }
     /** 无步数上限的 BFS 最短路，返回从 from 到 goal 的格数组（含终点）。 */
@@ -6346,7 +6450,7 @@ function createBrowserSurface() {
 const HUD_TOP = 64;
 /** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
-    x: 133, // 顶栏下行：得分卡右缘 112 → 8px 缝，与返回首页键等高等距
+    x: 133, // 顶栏下行：得分卡右缘 112 → 8px 缝，与敌龙计数卡等高等距
     y: 46,
     r: 13,
 };
@@ -7101,7 +7205,7 @@ function helpDemoCreate(page) {
     TUNING.enemyFireMin = 999; TUNING.enemyFireMax = 999;
     TUNING.chaseChance = 0; TUNING.tailChaseInterval = 999;
     const demoSeed = demoIdx === 2 ? 203 : HELP_DEMO_SEED; // 打尾巴用自带 y=10 真死端通道（x=11 尽头、x=12 实墙）的 1-1 真地图
-    const template = generateMaze(demoSeed, SINGLE_MAP_OPTS || undefined);
+    const template = generateMaze(demoSeed);
     const game = createGame(template, demoSeed);
     applyLevel(1, 1);
     for (const k of Object.keys(saved)) TUNING[k] = saved[k];
@@ -7379,7 +7483,7 @@ function drawHelpHeader(ctx, p, title) {
     ctx.save();
     ctx.fillStyle = 'rgba(4,12,24,0.98)'; ctx.fillRect(0, 0, W, 32);
     ctx.fillStyle = 'rgba(94,200,255,0.45)'; ctx.fillRect(0, 31, W, 1);
-    text(ctx, (LANG === 'zh' ? '怎么玩 · ' : 'How to Play · ') + title, 12, 16, 13, '#ffe27a', 'left', '800');
+    text(ctx, t('helpHeader') + title, 12, 16, 13, '#ffe27a', 'left', '800');
     text(ctx, (p + 1) + ' / ' + HELP_COUNT, W - 42, 16, 11, '#7fe8dc', 'center', '700');
     ctx.restore();
 }
@@ -7390,25 +7494,27 @@ function drawHelpButtons(ctx) {
     roundedRect(ctx, hc.x - hc.w / 2, hc.y - hc.h / 2, hc.w, hc.h, 12); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
     roundedRect(ctx, hc.x - hc.w / 2 + 0.5, hc.y - hc.h / 2 + 0.5, hc.w - 1, hc.h - 1, 12); ctx.stroke();
-    text(ctx, LANG === 'zh' ? '✕  关闭' : '✕  CLOSE', hc.x, hc.y, 14, '#fff', 'center', '800');
+    text(ctx, t('helpClose'), hc.x, hc.y, 14, '#fff', 'center', '800');
     ctx.fillStyle = 'rgba(49,226,200,0.92)';
     roundedRect(ctx, hn.x - hn.w / 2, hn.y - hn.h / 2, hn.w, hn.h, 12); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
     roundedRect(ctx, hn.x - hn.w / 2 + 0.5, hn.y - hn.h / 2 + 0.5, hn.w - 1, hn.h - 1, 12); ctx.stroke();
-    text(ctx, LANG === 'zh' ? '下一提示 →' : 'NEXT TIP →', hn.x, hn.y, 14, '#07202c', 'center', '800');
+    text(ctx, t('helpNext'), hn.x, hn.y, 14, '#07202c', 'center', '800');
     ctx.restore();
 }
 /** 第 1 页「点击操作」专用演示局初始状态：真 1-1 迷宫 + 真龙 + 7 格导航路径 + 时间线。 */
 function tapHelpCreate() {
-    const tpl = generateMaze(HELP_DEMO_SEED, SINGLE_MAP_OPTS || undefined);
+    const tpl = generateMaze(HELP_DEMO_SEED);
     const maze = new Maze(tpl);
     const from = { x: tpl.playerSpawn[0], y: tpl.playerSpawn[1] };
     // 挑一条 7 格（上限）且多拐弯的路径：点击位置与整条轨迹都在龙头上方，远离底部提示卡，不被挡住
+    // 演示动画按 7 格节奏设计（1.2s 出线、6.2s 走到位），navMaxSteps 调大后仍按 7 格挑，不能跟着变长
+    const DEMO_STEPS = Math.min(NAV_MAX_STEPS, 7);
     const candidates = [];
     for (let y = 0; y < maze.rows; y++) {
         for (let x = 0; x < maze.cols; x++) {
             const p = navFindPath(maze, from, { x, y });
-            if (!p || p.length - 1 !== NAV_MAX_STEPS) continue;
+            if (!p || p.length - 1 !== DEMO_STEPS) continue;
             if (y >= from.y) continue; // 点击位置必须在龙头上方，不往下
             if (p.some(c => c.y > from.y)) continue; // 整条轨迹不得下到龙头所在行以下
             let turns = 0;
@@ -7534,16 +7640,16 @@ function drawTapSteerHelp(ctx, app) {
     const W = VIEW_W;
     const d = tapHelpStep(app, 0); // drawHelpPage 在步进后调用，这里只保底不推进时间
     const g = d.game, p = g.player, H = p.cells[0];
-    drawHelpHeader(ctx, 0, LANG === 'zh' ? '点击操作' : 'TAP TO STEER');
-    drawMaze(ctx, g.maze, app.helpAnim || 0, 1);
-    // 点击范围内的淡青光晕（与真机口径一致，以当前龙头为中心）
+    drawHelpHeader(ctx, 0, LANG === 'zh' ? '点击操作' : 'TAP TO STEER');    drawMaze(ctx, g.maze, app.helpAnim || 0, 1);
+    // 点击范围内的淡青光晕（与真机口径一致，以当前龙头为中心；半径同样按视口半对角线封顶）
     const cx = (H.x + 0.5) * CELL, cy = HUD_TOP + (H.y + 0.5) * CELL;
-    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
+    const helpHaloR = CELL * Math.min(NAV_MAX_STEPS + 0.7, Math.hypot(MAP_COLS, MAP_ROWS) / 2);
+    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, helpHaloR);
     halo.addColorStop(0, 'rgba(49,226,200,0.075)');
     halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
     halo.addColorStop(1, 'rgba(49,226,200,0)');
     ctx.fillStyle = halo;
-    ctx.beginPath(); ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, helpHaloR, 0, Math.PI * 2); ctx.fill();
     const target = d.tapGoal;
     const tx = (target.x + 0.5) * CELL, ty = HUD_TOP + (target.y + 0.5) * CELL;
     // ① 手图标：从目标格右下方斜移到目标格，0.9s 点下（有短促下压），点完淡出退场
@@ -7588,9 +7694,9 @@ function drawTapSteerHelp(ctx, app) {
     ctx.save();
     uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
     ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 29, cardW - 28, 1);
-    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
-    text(ctx, LANG === 'zh' ? '点迷宫道路格，龙头自动寻路' : 'Tap a maze tile to auto-steer', W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
-    text(ctx, LANG === 'zh' ? '仅 7 格内生效，细线标出实走轨迹' : 'Within 7 tiles; thin line shows route', W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
+    text(ctx, t('helpTip'), W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, t('helpTap1'), W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
+    text(ctx, t('helpTap2', NAV_MAX_STEPS), W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
     ctx.restore();
     drawHelpButtons(ctx);
 }
@@ -7609,23 +7715,17 @@ function drawHelpPage(ctx, app) {
     // 整屏就是游戏自己的场景：真迷宫、真 HUD、真摇杆、真龙、真果、真子弹、真特效。
     drawDemoScene(ctx, app.helpDemo);
     // 顶部轻提示条：标题 + 页码 + 操作说明（不遮 HUD 与地图主体）
-    drawHelpHeader(ctx, p, (LANG === 'zh' ? ['点击操作', '摇杆移动', '吃果', '开火', '撞红龙', '撞黄龙']
-                                          : ['TAP TO STEER','STICK MOVE','GROW','FIRE','RED CRASH','GOLD CRASH'])[p]);
+    drawHelpHeader(ctx, p, t('helpPage' + p));
     // 底部规则说明（压在操作栏上沿，不挡地图）
-    const lines = LANG === 'zh' ? [
-        ['点迷宫道路格，龙头自动寻路', '仅 7 格内生效，细线标出实走轨迹'],
-        ['用左下摇杆控制方向', '不能立刻掉头，只能上下左右拐弯'],
-        ['吃黄色星星，身体长一节', '节数越少，出星越快，越容易翻盘'],
-        ['点右下开火键吐弹', '子弹打掉 NPC 尾巴，一节一节削'],
-        ['两条龙头迎面撞：长的赢', '撞红龙：对方比你长，玩家出局'],
-        ['两条龙头迎面撞：一样长也算你赢', '撞黄龙：同长，黄龙出局、玩家赢']
-    ] : [
-        ['Tap a maze tile to auto-steer', 'Within 7 tiles; thin line shows route'],
-        ['Use the left stick to turn', 'No instant reverse. Turn in 4 directions'],
-        ['Eat yellow stars to grow longer', 'Shorter snake = faster stars = comeback'],
-        ['Tap FIRE (bottom-right) to shoot', 'Shots chip off NPC tails, one by one'],
-        ['Head-on crash: the longer snake wins', 'Red dragon is longer — you lose'],
-        ['Head-on crash: tie goes to you', 'Gold dragon is your length — you win']
+    const stickSide = t(typeof LEFT_HAND !== 'undefined' && LEFT_HAND ? 'helpTipRight' : 'helpTipLeft');
+    const fireSide = t(typeof LEFT_HAND !== 'undefined' && LEFT_HAND ? 'helpTipLeft' : 'helpTipRight');
+    const lines = [
+        [t('helpTap1'), t('helpTap2', NAV_MAX_STEPS)],
+        [t('helpStick1', stickSide), t('helpStick2')],
+        [t('helpGrow1'), t('helpGrow2')],
+        [t('helpFire1', fireSide), t('helpFire2')],
+        [t('helpRed1'), t('helpRed2')],
+        [t('helpGold1'), t('helpGold2')],
     ];
     // 帮助提示卡片：挪到地图中间偏下，带「帮助提示」主题标题 + 放大的字号 + 底部大关闭按钮，
     // 让玩家一眼分清「正在看帮助页」而不是真局，同时不挡顶栏与底部摇杆/开火键。
@@ -7635,7 +7735,7 @@ function drawHelpPage(ctx, app) {
     ctx.save();
     uiGlass(ctx, cardX, cardY, cardW, cardH, 14, 0.94);
     ctx.fillStyle = 'rgba(94,200,255,0.55)'; ctx.fillRect(cardX + 14, cardY + 29, cardW - 28, 1);
-    text(ctx, LANG === 'zh' ? '帮助提示' : 'HELP TIP', W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
+    text(ctx, t('helpTip'), W / 2, cardY + 16, 14, '#ffe27a', 'center', '800');
     text(ctx, ls[0], W / 2, cardY + 46, big, '#dff2ff', 'center', '700');
     text(ctx, ls[1], W / 2, cardY + 67, sm, '#a8e8ff', 'center', '600');
     ctx.restore();
@@ -7708,13 +7808,33 @@ function drawSettingsRow(ctx, x, y, label, value, on) {
     // 值文字放开关胶囊左侧，不压胶囊
     if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
 }
+function drawSettingsMapRow(ctx, x, y) {
+    uiGlass(ctx, x, y, 236, 44, 12, 0.62);
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.45)'; ctx.lineWidth = 1;
+    roundedRect(ctx, x + 0.5, y + 0.5, 235, 43, 12); ctx.stroke(); ctx.restore();
+    text(ctx, t('mapSizeLabel'), x + 14, y + 22, 14, '#d6ebf7', 'left', '700');
+    const names = [t('mapSizeSmall'), t('mapSizeMedium'), t('mapSizeLarge')];
+    const centers = [SET_MAP_SMALL, SET_MAP_MEDIUM, SET_MAP_LARGE];
+    for (let i = 0; i < 3; i++) {
+        const b = centers[i], active = MAP_SIZE === MAP_PRESET_ORDER[i];
+        uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 10, active ? 0.95 : 0.5);
+        ctx.save(); ctx.strokeStyle = active ? 'rgba(49,226,200,0.95)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = active ? 1.5 : 1;
+        roundedRect(ctx, b.x - b.w / 2 + 0.5, b.y - b.h / 2 + 0.5, b.w - 1, b.h - 1, 10); ctx.stroke(); ctx.restore();
+        text(ctx, names[i], b.x, b.y, 13, active ? '#9dffe4' : '#9fc3d1', 'center', active ? '800' : '600');
+    }
+}
 function drawSettingsPanel(ctx, app) {
     const cx = VIEW_W / 2, cy = VIEW_H / 2;
     drawPanelBase(ctx, t('settings'), uiFlag);
-    const x = cx - 118, y0 = cy - 102;
+    const x = cx - 118, y0 = cy - 114;
     drawSettingsRow(ctx, x, y0, t('musicLabel'), MUSIC_ON ? t('on') : t('off'), MUSIC_ON);
-    drawSettingsRow(ctx, x, y0 + 52, t('sfxLabel'), SFX_ON ? t('on') : t('off'), SFX_ON);
-    drawSettingsRow(ctx, x, y0 + 104, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', true);
+    drawSettingsRow(ctx, x, y0 + 46, t('sfxLabel'), SFX_ON ? t('on') : t('off'), SFX_ON);
+    drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', true);
+    drawSettingsRow(ctx, x, y0 + 138, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
+    // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
+    if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
+        drawSettingsMapRow(ctx, x, y0 + 184);
+    }
     const rc = PANEL_CLOSE;
     uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
     ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
@@ -7745,8 +7865,8 @@ function drawHud(ctx, app) {
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(122, 27); ctx.lineTo(190, 27); ctx.stroke(); ctx.restore();
     // 下行 y33..59：一排全 26px 高、全 8px 圆角的等距卡槽，间距统一 6px
-    // [得分 8..112][▶ 120..146][⌂ 154..180][命 246..272][头 278..304]
-    // 设置项（音乐/音效/语言/帮助）只在首页设置栏，局内不留重复入口。
+    // [得分 8..112][▶ 120..146][敌龙 152..240][命 246..272][头 278..304]
+    // 设置项（音乐/音效/语言/帮助）与返回首页键均只在首页，局内不留重复入口。
     const helpDim = !!app.helpOpen || !!app.helpDim;
     const cardY = 33, cardH = 26, cardR = 8, gap = 6;
     const drawRow = () => {
@@ -7765,16 +7885,21 @@ function drawHud(ctx, app) {
     ctx.save(); ctx.strokeStyle = playState ? 'rgba(49,226,200,0.85)' : 'rgba(120,200,255,0.4)';
     ctx.lineWidth = 1.2; roundedRect(ctx, pb.x - pb.r + 0.5, pb.y - pb.r + 0.5, pb.r * 2 - 1, pb.r * 2 - 1, cardR); ctx.stroke(); ctx.restore();
     uiTransport(ctx, pb.x, pb.y, playState ? 'play' : 'pause', playState ? '#a3fff0' : '#bfe3ff');
-    // 返回首页（导航键，非设置项）
-    const hb = HOME_BUTTON;
-    uiGlass(ctx, hb.x - hb.w / 2, hb.y - hb.h / 2, hb.w, hb.h, cardR, 0.72);
-    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.8)'; ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(hb.x - 6, hb.y + 1); ctx.lineTo(hb.x, hb.y - 5); ctx.lineTo(hb.x + 6, hb.y + 1);
-    ctx.moveTo(hb.x - 4, hb.y); ctx.lineTo(hb.x - 4, hb.y + 6);
-    ctx.lineTo(hb.x + 4, hb.y + 6); ctx.lineTo(hb.x + 4, hb.y);
-    ctx.stroke(); ctx.restore();
-    // 命 / 头：与暂停/返回同高同圆角，贴最右止步 x304（下行在胶囊下方）
+    // 剩余敌龙计数徽章（老泡儿 2026-12-27：从底栏挪到顶栏空位，龙头徽记 + 敌龙标签 + 大号数字）
+    {
+        const remainFoes = Math.max(0, game.enemiesRemaining);
+        const fx = 152, fy = cardY, fw = 88;
+        uiGlass(ctx, fx, fy, fw, cardH, cardR, 0.72);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
+        roundedRect(ctx, fx + 0.5, fy + 0.5, fw - 1, cardH - 1, cardR); ctx.stroke(); ctx.restore();
+        // 小龙头徽记（矢量，真机 JSCore 无 emoji 字形）
+        ctx.save(); ctx.fillStyle = UIK.coral;
+        ctx.beginPath(); ctx.moveTo(fx + 9, fy + 8); ctx.lineTo(fx + 15, fy + 13); ctx.lineTo(fx + 9, fy + 18); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        text(ctx, t('foes'), fx + 24, fy + 7, 8, '#ffb7c4', 'left', '700');
+        uiGlow(ctx, String(remainFoes), fx + fw - 10, fy + 18, 15, '#ffe27a', 'rgba(255,213,77,0.45)', 'right', '800');
+    }
+    // 命 / 头：与暂停/敌龙同高同圆角，贴最右止步 x304（下行在胶囊下方）
     const lifeX = 246, headX = 278;
     uiGlass(ctx, lifeX, cardY, 26, cardH, cardR, 0.62);
     uiHeart(ctx, lifeX + 13, cardY + 8, 4, UIK.coral);
@@ -7790,7 +7915,7 @@ function drawHud(ctx, app) {
     drawRow();
 }
 // ===== 局部点击引导：可点范围光晕 + 目标格光圈 + BFS 最短路 =====
-const NAV_MAX_STEPS = 7;
+const NAV_MAX_STEPS = 170;
 /** 从玩家头格出发 BFS 最短路，返回路径数组；超过 NAV_MAX_STEPS 或不可达返回 null。 */
 function navFindPath(maze, from, goal) {
     if (!maze || maze.isWall(goal.x, goal.y)) return null;
@@ -7835,13 +7960,16 @@ function drawNavGuide(ctx, app) {
     const cy = HUD_TOP + (head.y + 0.5) * CELL;
     const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 260);
     ctx.save();
-    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, CELL * (NAV_MAX_STEPS + 0.7));
+    // 可点范围光晕半径按视口半对角线封顶：navMaxSteps 调到很大（如 170）时，
+    // 不封顶的话半径几千像素，整屏被抹成一片均匀青雾；可点范围本身仍按 NAV_MAX_STEPS 生效。
+    const haloR = CELL * Math.min(NAV_MAX_STEPS + 0.7, Math.hypot(MAP_COLS, MAP_ROWS) / 2);
+    const halo = ctx.createRadialGradient(cx, cy, CELL * 0.4, cx, cy, haloR);
     halo.addColorStop(0, 'rgba(49,226,200,0.075)');
     halo.addColorStop(0.72, 'rgba(49,226,200,0.03)');
     halo.addColorStop(1, 'rgba(49,226,200,0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, CELL * (NAV_MAX_STEPS + 0.7), 0, Math.PI * 2);
+    ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
     ctx.fill();
     const target = nav.path[nav.path.length - 1];
     if (target) {
@@ -7894,24 +8022,7 @@ function drawTouchControls(ctx, app) {
         ctx.fillRect(sx, sy, 2, 2);
     }
     ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
-    // 剩余敌龙计数徽章（老泡儿 2026-12-23：放底栏摇杆与开火之间，水晶玻璃卡 + 龙头徽记 + 大号数字）
-    {
-        const remainFoes = Math.max(0, app.game.enemiesRemaining);
-        const bx = 166, by = y + 64;
-        uiGlass(ctx, bx - 48, by - 25, 96, 50, 14, 0.74);
-        ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
-        roundedRect(ctx, bx - 47.5, by - 24.5, 95, 49, 14); ctx.stroke(); ctx.restore();
-        ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.12)';
-        roundedRect(ctx, bx - 36, by - 23, 72, 1.5, 1); ctx.fill(); ctx.restore();
-        // 小龙头徽记（矢量，真机 JSCore 无 emoji 字形）
-        ctx.save(); ctx.fillStyle = UIK.coral;
-        ctx.beginPath(); ctx.moveTo(bx - 34, by - 13); ctx.lineTo(bx - 28, by - 8); ctx.lineTo(bx - 34, by - 3); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(bx + 34, by - 13); ctx.lineTo(bx + 28, by - 8); ctx.lineTo(bx + 34, by - 3); ctx.closePath(); ctx.fill();
-        ctx.restore();
-        text(ctx, t('foes'), bx, by - 8, 10, '#ffb7c4', 'center', '700');
-        uiGlow(ctx, String(remainFoes), bx, by + 12, 22, '#ffe27a', 'rgba(255,213,77,0.45)', 'center', '800');
-    }
-    // 提示文字：挪到底栏上沿、摇杆上方（老泡儿 2026-12-22：把上面腾大、布局更合理）
+    // 提示文字：挪到底栏上沿、摇杆上方
     {
         const remainEnemies = Math.max(0, app.game.enemiesRemaining);
         let tip;
@@ -7931,7 +8042,9 @@ function drawTouchControls(ctx, app) {
         ctx.fillText(tip, VIEW_W / 2, y + 9); ctx.restore();
     }
     // 摇杆
-    const { x: jx, y: jy, r: jr, knob: jk } = JOYSTICK;
+    const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;
+    const jx = lh ? (VIEW_W - JOYSTICK.x) : JOYSTICK.x;
+    const jy = JOYSTICK.y, jr = JOYSTICK.r, jk = JOYSTICK.knob;
     const joyActive = app.control.joyId >= 0;
     const jg = ctx.createRadialGradient(jx - jr * 0.35, jy - jr * 0.35, 3, jx, jy, jr);
     jg.addColorStop(0, 'rgba(64,150,230,0.34)'); jg.addColorStop(1, 'rgba(8,24,52,0.82)');
@@ -7958,7 +8071,7 @@ function drawTouchControls(ctx, app) {
     ctx.beginPath(); ctx.arc(kx, ky, jk - 3, 0, Math.PI * 2); ctx.stroke();
     // 开始/暂停按钮已挪顶栏（老泡儿 2026-12-22 重排），底栏只留摇杆 + 开火
     // 开火大钮：呼吸光晕 + 径向渐变 + 双层描边 + 冷却环（热区 x>212,y>472 不变）
-    const fx = VIEW_W - 56, fy = y + 64;
+    const fx = lh ? 56 : (VIEW_W - 56), fy = y + 64;
     const cooling = app.game.playerBulletLoad;
     const breath = 0.5 + 0.5 * Math.sin(Date.now() / 340);
     const fg = ctx.createRadialGradient(fx - 9, fy - 10, 3, fx, fy, 30);
@@ -7984,9 +8097,13 @@ const HELP_BUTTON = { x: 227, y: 46, w: 26, h: 26 }; // 首页设置项，局内
 const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制
     const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };
     const PANEL_CLOSE = { x: 156, y: 470, w: 116, h: 30 };
-    const SET_MUSIC = { x: 156, y: 220, w: 236, h: 44 };
-    const SET_SFX = { x: 156, y: 272, w: 236, h: 44 };
-    const SET_LANG = { x: 156, y: 324, w: 236, h: 44 };
+    const SET_MUSIC = { x: 156, y: 211, w: 236, h: 44 };
+    const SET_SFX = { x: 156, y: 257, w: 236, h: 44 };
+    const SET_LANG = { x: 156, y: 303, w: 236, h: 44 };
+    const SET_LEFT = { x: 156, y: 349, w: 236, h: 44 };
+    const SET_MAP_SMALL = { x: 152, y: 392, w: 40, h: 28 };
+    const SET_MAP_MEDIUM = { x: 196, y: 392, w: 40, h: 28 };
+    const SET_MAP_LARGE = { x: 240, y: 392, w: 40, h: 28 };
     const OVERLAY_MAIN = { x: 156, y: 307, w: 168, h: 38 };
     const OVERLAY_HOME = { x: 156, y: 347, w: 168, h: 30 };
     const OVERLAY_AD = { x: 156, y: 381, w: 168, h: 32 };
@@ -7996,7 +8113,7 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const nearRect = (b, x, y, pad) => Math.abs(x - b.x) <= b.w / 2 + (pad || 4) && Math.abs(y - b.y) <= b.h / 2 + (pad || 4);
     const HELP_NEXT = { x: 214, y: 441, w: 108, h: 30 };
     const HELP_COUNT = 6;
-    const HOME_BUTTON = { x: 167, y: 46, w: 26, h: 26 };
+
 function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
@@ -8040,7 +8157,7 @@ function drawOverlay(ctx, app) {
     ctx.fillStyle = keySoft + '0.7)';
     for (const c of corners) { ctx.beginPath(); ctx.arc(c[0], c[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
     // 描述
-    const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc') : game.cause;
+    const desc = win && app.level >= 5 ? t('allClear') : win ? t('victoryDesc', game.killsToWin || TUNING.killsToWin) : game.cause;
     text(ctx, desc, cx, cy - 42, 12, '#c5deea', 'center');
     // 得分 / 击败：玻璃小卡
     uiGlass(ctx, cx - 120, cy - 28, 240, 28, 12, 0.55);
@@ -8549,7 +8666,7 @@ function boot() {
         onDeath: (cause) => { sfx.play('death'); shake = 14; setBanner(cause); },
         onPlayerDeath: () => { sfx.play('death'); shake = 10; },
         onLose: (cause) => { sfx.play('lose'); setBanner(cause); },
-        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
+        onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
         onRage: (e) => { sfx.play('warn'); setBanner(t('rageOn', e.label)); },
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
@@ -8564,7 +8681,7 @@ function boot() {
                         round: nextRound,
                         template: nextLevel === LEVELS.length
                             ? buildLevel5Maze()
-                            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined),
+                            : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts()),
                     };
                 } catch (e) {
                     nextTemplateCache = null; // 预生成失败不打断自由活动，点下一关再走异步兜底
@@ -8594,7 +8711,7 @@ function boot() {
             nextTemplateCache = null;
             currentTemplate = app.level === LEVELS.length
                 ? buildLevel5Maze()
-                : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined);
+                : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());
         }
         app.game = makeGame();
         app.navGuide = null;
@@ -8691,7 +8808,7 @@ function boot() {
     app.nextMap = () => { startLevelAsync(app.level); }; // N 键：再随机一张同关新图
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
-    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), SINGLE_MAP_OPTS || undefined);
+    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动先用小图秒开首页，中/大图点开始再异步生成
     hud.mapName = currentTemplate.name;
     app.game = makeGame();
     const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;
@@ -8732,7 +8849,6 @@ function boot() {
     /** 统一点击分发：语言按钮 → 结算页按钮 → 中央按钮 → 开火。 */
     const nearLangButton = (x, y) => Math.abs(x - LANG_BUTTON.x) <= LANG_BUTTON.w / 2 + 3 && Math.abs(y - LANG_BUTTON.y) <= LANG_BUTTON.h / 2 + 3;
     const nearHelpButton = (x, y) => Math.abs(x - HELP_BUTTON.x) <= HELP_BUTTON.w / 2 + 3 && Math.abs(y - HELP_BUTTON.y) <= HELP_BUTTON.h / 2 + 3;
-    const nearHomeButton = (x, y) => Math.abs(x - HOME_BUTTON.x) <= HOME_BUTTON.w / 2 + 3 && Math.abs(y - HOME_BUTTON.y) <= HOME_BUTTON.h / 2 + 3;
     const nearHelpClose = (x, y) => Math.abs(x - HELP_CLOSE.x) <= HELP_CLOSE.w / 2 + 4 && Math.abs(y - HELP_CLOSE.y) <= HELP_CLOSE.h / 2 + 4;
     const nearHelpNext = (x, y) => Math.abs(x - HELP_NEXT.x) <= HELP_NEXT.w / 2 + 4 && Math.abs(y - HELP_NEXT.y) <= HELP_NEXT.h / 2 + 4;
     app.tapHelpDemo = null;
@@ -8755,7 +8871,7 @@ function boot() {
         applyLevel(1);
         resetRunCounters();
         nextTemplateCache = null;
-        currentTemplate = generateMaze(Date.now() & 0x7fffffff, SINGLE_MAP_OPTS || undefined);
+        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 重玩回首页先用小图秒开，中/大图点开始再异步生成
         currentTemplate.level = 1; currentTemplate.round = 1;
         app.game = makeGame();
         hud.score = 0; hud.kills = 0; hud.time = 0;
@@ -8803,6 +8919,21 @@ function boot() {
                 return true;
             }
             if (nearRect(SET_LANG, x, y)) { app.setLang(LANG === 'zh' ? 'en' : 'zh'); return true; }
+            if (nearRect(SET_LEFT, x, y)) {
+                LEFT_HAND = !LEFT_HAND;
+                saveString('maze-hunter-left-hand', LEFT_HAND ? 'on' : 'off');
+                if (typeof refreshTip === 'function') refreshTip();
+                return true;
+            }
+            if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
+                const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
+                for (const [b, size] of mapBtns) {
+                    if (nearRect(b, x, y, 2)) {
+                        mapSizeCycle(size);
+                        return true;
+                    }
+                }
+            }
             return true;
         }
         // ② 首页：开始 / 最高分(战绩) / 帮助(问号) / 设置(齿轮)
@@ -8817,15 +8948,18 @@ function boot() {
             if (nearHome(HOME_START, x, y)) {
                 // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
                 if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
-                app.setScreen('playing'); bgm.play(app.level); return true;
+                const wasRunActive = app.runActive; // 暂停后回首页再点「继续游戏」不清局
+                app.setScreen('playing'); bgm.play(app.level);
+                // 单机中/大地图：boot 只生成小图秒开首页，这里再走异步生成所选档位地图（先画“地图生成中…”）
+                if (!wasRunActive && app.netMode !== 'net' && typeof MAP_SIZE !== 'undefined' && MAP_SIZE !== 'small') startLevelAsync(app.level);
+                return true;
             }
             if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, x, y)) { openHomePanel('settings'); return true; }
             return true;
         }
-        // ③ 局内顶栏：返回首页 / 暂停·继续
-        if (nearHomeButton(x, y)) { app.setScreen('home'); return true; }
+        // ③ 局内顶栏：暂停·继续（返回首页只在暂停卡/结算页，局内误触风险大）
         if (nearPauseButton(x, y)) {
             if (app.game.phase === 'victory_delay' || app.game.phase === 'victory' || app.game.phase === 'dead') return true;
             app.setScreen(paused ? 'playing' : 'paused');
@@ -8852,8 +8986,8 @@ function boot() {
             if (nearRect(RESTART_GAME, x, y)) { app.restartGame(); return true; }
             return true;
         }
-        // ⑥ 战斗中：开火 / 点击引导
-        if (y > VIEW_H - 128 && x > VIEW_W - 100) {
+        // ⑥ 战斗中：开火 / 点击引导（左手玩家：开火炮台搬到左下角）
+        if (y > VIEW_H - 128 && (LEFT_HAND ? x < 100 : x > VIEW_W - 100)) {
             app.game.shoot(); control.fire = true;
             if (devNet) devNet.sendIntent({ shoot: true });
             setTimeout(() => { control.fire = false; }, 100);
@@ -8882,8 +9016,8 @@ function boot() {
     // 触屏：左下虚拟摇杆 / 左半屏滑动转向；右下开火；暂停键切换暂停；结算页点击重开
     let touchId = -1;
     let touchOrigin = { x: 0, y: 0 };
-    const inJoystick = (x, y) => Math.hypot(x - JOYSTICK.x, y - JOYSTICK.y) <= JOYSTICK.r + 12;
-    const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 128;
+    const inJoystick = (x, y) => Math.hypot(x - (LEFT_HAND ? VIEW_W - JOYSTICK.x : JOYSTICK.x), y - JOYSTICK.y) <= JOYSTICK.r + 12;
+    const inFire = (x, y) => LEFT_HAND ? (x < 100 && y > VIEW_H - 128) : (x > VIEW_W - 100 && y > VIEW_H - 128);
     surface.onTouchStart((id, x, y) => {
         sfx.unlock();
         if (handleTap(x, y))
@@ -8894,7 +9028,7 @@ function boot() {
             control.joyY = 0;
             return;
         }
-        if (x < VIEW_W * 0.6 && touchId < 0) {
+        if ((LEFT_HAND ? x > VIEW_W * 0.4 : x < VIEW_W * 0.6) && touchId < 0) {
             touchId = id;
             touchOrigin = { x, y };
         }
@@ -8902,7 +9036,7 @@ function boot() {
     surface.onTouchMove((id, x, y) => {
         // 摇杆优先：按在摇杆上的触点，偏移驱动四向 + 旋钮绘制
         if (id === control.joyId) {
-            const dx = x - JOYSTICK.x;
+            const dx = x - (LEFT_HAND ? VIEW_W - JOYSTICK.x : JOYSTICK.x);
             const dy = y - JOYSTICK.y;
             const len = Math.hypot(dx, dy) || 1;
             const nx = Math.max(-1, Math.min(1, dx / JOYSTICK.r));
@@ -9153,11 +9287,19 @@ globalThis.__mazeTest.navFindPath = navFindPath;
 globalThis.__mazeTest.drawNavGuide = drawNavGuide;
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
-globalThis.__mazeTest.HOME_BUTTON = HOME_BUTTON;
 globalThis.__mazeTest.PAUSE_BUTTON = PAUSE_BUTTON;
 globalThis.__mazeTest.SET_MUSIC = SET_MUSIC;
 globalThis.__mazeTest.SET_SFX = SET_SFX;
 globalThis.__mazeTest.SET_LANG = SET_LANG;
+globalThis.__mazeTest.SET_LEFT = SET_LEFT;
+globalThis.__mazeTest.SET_MAP_SMALL = SET_MAP_SMALL;
+globalThis.__mazeTest.SET_MAP_MEDIUM = SET_MAP_MEDIUM;
+globalThis.__mazeTest.SET_MAP_LARGE = SET_MAP_LARGE;
+globalThis.__mazeTest.getMapSize = () => MAP_SIZE;
+globalThis.__mazeTest.mapSizeCycle = mapSizeCycle;
+globalThis.__mazeTest.getLeftHand = () => LEFT_HAND;
+globalThis.__mazeTest.drawHud = drawHud;
+globalThis.__mazeTest.drawSettingsPanel = drawSettingsPanel;
 globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;
 globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;
 globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;
@@ -9171,7 +9313,8 @@ globalThis.__mazeTest.getRunActive = () => !!(globalThis.__mazeHunter && globalT
 
 globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;
 globalThis.__mazeTest.NET_DEV = NET_DEV;
-globalThis.__mazeTest.SINGLE_MAP_OPTS = SINGLE_MAP_OPTS;
+globalThis.__mazeTest.getSingleMapOpts = getSingleMapOpts;
+globalThis.__mazeTest.MAP_PRESETS = MAP_PRESETS;
 globalThis.__mazeTest.LocalNetClient = LocalNetClient;
 
 // 服务端权威内核导出（仅 Node require 时生效；微信/浏览器不进此分支）

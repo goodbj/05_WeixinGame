@@ -17,6 +17,6 @@ if (typeof globalThis !== 'undefined') {
         netEnabled: false,
         host: 'ws://192.168.1.5:8787/ws',
         roomId: '7788',
-        // 单机地图尺寸不在这配：走 tuning.env 的 mapCols/mapRows（不写 = 标准 13×17 = 相机静止）。
+        // 单机地图大小走 tuning.env 的 map{Small,Medium,Large}* 预设，设置页运行时切换。
     };
 }
