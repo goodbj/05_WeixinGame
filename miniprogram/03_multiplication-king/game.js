@@ -15,8 +15,20 @@
     canvas.width = winW; canvas.height = winH;
     view.sx = winW / SW;
     view.sy = winH / SH;
+    positionGameClub(); // 游戏圈原生按钮跟着窗口缩放走
   }
   layout();
+
+  // ---- 运营配置（Issue #3：订阅消息 / 游戏圈 / 隐私）----
+  // 订阅消息模板 ID：微信公众平台 → 功能 → 订阅消息 → 公共模板库（小游戏类目）申请后回填。
+  // 留空 = 该场景不请求订阅，按钮点击只提示「暂未开放」，不影响玩法。
+  var SUBSCRIBE_TMPL = {
+    newLevel: '', // 新关卡/新内容上线提醒（菜单「订阅上新」+ 胜利页「下关提醒」）
+    event: '',    // 限时活动提醒（菜单「订阅上新」）
+    stamina: ''   // 体力恢复提醒（菜单「订阅上新」）
+  };
+  // 可选：订阅成功后上报到自有后端（POST JSON { code, scene, launchScene, tmplIds, accepts }），空 = 不上报
+  var SUBSCRIBE_REPORT_URL = '';
 
   // 触摸
   var touches = [];
@@ -136,7 +148,11 @@
     playerShoot: 0, npcShoot: 0, playerDown: false, npcDown: false,
     playerRecoil: 0, npcRecoil: 0,
     score: 0, kills: 0,
-    renderErr: '', renderErrTime: 0, renderErrLogged: false
+    renderErr: '', renderErrTime: 0, renderErrLogged: false,
+    // Issue #3：轻提示 / 进入来源 / 订阅回执记录
+    toast: '', toastTime: 0,
+    launchScene: 0, fromSubscribe: false, subscribeEntryQuery: null,
+    subscribeLog: {}
   };
   var stars = [];
   for (var si = 0; si < 160; si++) stars.push({ x: Math.random() * SW, y: Math.random() * 440, r: Math.random() * 1.6 + 0.7, ph: Math.random() * Math.PI * 2, sp: 0.9 + Math.random() * 2.2 });
@@ -152,6 +168,149 @@
   function hexA(hex, a) {
     var n = parseInt(hex.slice(1), 16);
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  // ================= Issue #3：订阅消息 / 游戏圈 / 隐私授权 =================
+  // ---- 轻提示（纯 Canvas，无 DOM）----
+  function showToast(msg, dur) { state.toast = String(msg); state.toastTime = dur || 2.4; }
+  function getWinCss() {
+    try {
+      var info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
+      if (info && info.windowWidth && info.windowHeight) return info;
+    } catch (e) {}
+    return { windowWidth: view.sx * SW, windowHeight: view.sy * SH };
+  }
+
+  // ---- ① 订阅消息：只在用户主动点击按钮时调 wx.requestSubscribeMessage（微信强制要求手势触发）----
+  // 场景值 1014 = 从订阅消息卡片进入：记下进入来源，和自然流量区分开（菜单轻提示 + 调试句柄可查）
+  function readLaunchOptions(opts) {
+    if (!opts) return;
+    var sc = (typeof opts.scene === 'number') ? opts.scene : 0;
+    state.launchScene = sc;
+    state.fromSubscribe = sc === 1014;
+    if (state.fromSubscribe) {
+      state.subscribeEntryQuery = opts.query || null;
+      showToast('欢迎回来！从订阅消息进入', 3.2);
+      try { console.error('[乘法格斗王] 订阅消息召回进入 scene=1014', opts.query || {}); } catch (e) {}
+    }
+  }
+  function subscribeIds() {
+    var ids = [];
+    for (var k in SUBSCRIBE_TMPL) if (SUBSCRIBE_TMPL[k]) ids.push(SUBSCRIBE_TMPL[k]);
+    return ids;
+  }
+  function reportSubscribe(sceneKey, ids, res) {
+    if (!SUBSCRIBE_REPORT_URL || typeof wx.login !== 'function' || typeof wx.request !== 'function') return;
+    var accepts = {};
+    for (var i = 0; i < ids.length; i++) accepts[ids[i]] = res && res[ids[i]];
+    try {
+      wx.login({
+        success: function (lr) {
+          if (!lr || !lr.code) return;
+          wx.request({
+            url: SUBSCRIBE_REPORT_URL, method: 'POST',
+            data: { code: lr.code, scene: sceneKey, launchScene: state.launchScene, tmplIds: ids, accepts: accepts },
+            fail: function (err) { try { console.error('订阅上报失败', err && err.errMsg); } catch (e) {} }
+          });
+        }
+      });
+    } catch (e) {}
+  }
+  function tapSubscribe(sceneKey) {
+    var ids = subscribeIds();
+    if (!ids.length) { showToast('订阅提醒暂未开放，敬请期待', 2.2); return; }
+    if (typeof wx.requestSubscribeMessage !== 'function') { showToast('当前微信版本不支持订阅提醒', 2.2); return; }
+    try {
+      wx.requestSubscribeMessage({
+        tmplIds: ids,
+        success: function (res) {
+          var accepted = 0;
+          for (var i = 0; i < ids.length; i++) if (res && res[ids[i]] === 'accept') accepted++;
+          state.subscribeLog[sceneKey] = { accepted: accepted, total: ids.length, ts: Date.now() };
+          showToast(accepted > 0 ? '订阅成功，上新/活动会第一时间提醒你' : '已取消订阅', 2.6);
+          reportSubscribe(sceneKey, ids, res);
+        },
+        fail: function (err) {
+          try { console.error('requestSubscribeMessage 失败', err && (err.errMsg || err.errCode)); } catch (e) {}
+          showToast('订阅失败，请稍后再试', 2.4);
+        }
+      });
+    } catch (e) {
+      showToast('订阅失败，请稍后再试', 2.4);
+    }
+  }
+
+  // ---- ② 游戏圈入口：原生悬浮按钮（基础库 2.0.3+，小游戏开放游戏圈后可用），点一下直接进游戏圈 ----
+  var gameClubBtn = null, gameClubState = 'none'; // none | shown | failed
+  function gameClubStyle() {
+    var css = getWinCss(), sx = css.windowWidth / SW, sy = css.windowHeight / SH;
+    return {
+      left: Math.round(24 * sx), top: Math.round(632 * sy),
+      width: Math.max(32, Math.round(56 * sx)), height: Math.max(32, Math.round(56 * sy))
+    };
+  }
+  function positionGameClub() {
+    if (!gameClubBtn) return;
+    try { gameClubBtn.style = gameClubStyle(); } catch (e) {}
+  }
+  function initGameClub() {
+    if (gameClubBtn || typeof wx.createGameClubButton !== 'function') return;
+    try {
+      gameClubBtn = wx.createGameClubButton({ icon: 'green', style: gameClubStyle() });
+      if (gameClubBtn && typeof gameClubBtn.onError === 'function') {
+        gameClubBtn.onError(function (err) { gameClubState = 'failed'; try { console.error('游戏圈按钮错误', err && err.errMsg); } catch (e) {} });
+      }
+      if (gameClubBtn && typeof gameClubBtn.show === 'function') gameClubBtn.show();
+      gameClubState = gameClubBtn ? 'shown' : 'none';
+    } catch (e) {
+      gameClubBtn = null; gameClubState = 'failed';
+      try { console.error('创建游戏圈按钮失败', e && e.message); } catch (e2) {}
+    }
+  }
+
+  // ---- ③ 隐私授权：wx.getPrivacySetting 查状态 + wx.requirePrivacyAuthorize 手势触发官方弹窗 ----
+  // 铁律：同意/拒绝/接口不支持都放行，绝不拦截正常 gameplay；拒绝后点左下角「隐私保护指引」可再次授权或查看指引
+  var privacy = { supported: false, needAuthorization: false, contractName: '', authorized: false, asked: false, lastResult: '' };
+  function initPrivacy() {
+    if (typeof wx.getPrivacySetting !== 'function') return;
+    try {
+      wx.getPrivacySetting({
+        success: function (res) {
+          privacy.supported = true;
+          privacy.needAuthorization = !!(res && res.needAuthorization);
+          privacy.contractName = (res && res.privacyContractName) || '';
+          privacy.authorized = !privacy.needAuthorization;
+        },
+        fail: function (err) { privacy.lastResult = (err && err.errMsg) || 'getPrivacySetting:fail'; }
+      });
+    } catch (e) { privacy.lastResult = (e && e.message) || 'getPrivacySetting:error'; }
+  }
+  function requestPrivacyOnGesture() {
+    if (privacy.asked || !privacy.needAuthorization) return;
+    privacy.asked = true;
+    if (typeof wx.requirePrivacyAuthorize !== 'function') return;
+    try {
+      wx.requirePrivacyAuthorize({
+        success: function () { privacy.needAuthorization = false; privacy.authorized = true; privacy.lastResult = 'agree'; },
+        fail: function (err) { privacy.lastResult = (err && err.errMsg) || 'disagree'; } // 拒绝也放行
+      });
+    } catch (e) { privacy.lastResult = (e && e.message) || 'requirePrivacyAuthorize:error'; }
+  }
+  function onPrivacyLinkTap() {
+    if (privacy.needAuthorization && typeof wx.requirePrivacyAuthorize === 'function') {
+      try {
+        wx.requirePrivacyAuthorize({
+          success: function () { privacy.needAuthorization = false; privacy.authorized = true; privacy.lastResult = 'agree'; showToast('已同意隐私保护指引', 2.2); },
+          fail: function (err) { privacy.lastResult = (err && err.errMsg) || 'disagree'; }
+        });
+      } catch (e) {}
+      return;
+    }
+    if (typeof wx.openPrivacyContract === 'function') {
+      try { wx.openPrivacyContract({ fail: function (err) { try { console.error('打开隐私保护指引失败', err && err.errMsg); } catch (e) {} } }); } catch (e) {}
+    } else {
+      showToast('请在微信「设置-隐私」中查看隐私保护指引', 2.4);
+    }
   }
 
   function buildQuestion() {
@@ -208,8 +367,17 @@
     var ly = py * SH / cssH;
     // 右下角音乐按钮（逻辑坐标 1222,660 半径 28）
     if (Math.abs(lx - 1222) < 34 && Math.abs(ly - 660) < 34) { musicOn = !musicOn; return; }
-    if (state.phase === 'menu') { startLevel(0); return; }
+    // 左下角「隐私保护指引」入口（Issue #3 ③）：需要授权时先弹官方授权，否则打开隐私指引
+    if (lx >= 98 && lx <= 250 && ly >= 688 && ly <= 720) { onPrivacyLinkTap(); return; }
+    if (state.phase === 'menu') {
+      // 通缉令左下「订阅上新」按钮（Issue #3 ①）：用户点击才调 wx.requestSubscribeMessage
+      if (lx >= 352 && lx <= 472 && ly >= 586 && ly <= 650) { tapSubscribe('menu'); return; }
+      requestPrivacyOnGesture(); // 首次点击顺带触发官方隐私弹窗；同意/拒绝都照样开局，不拦截玩法
+      startLevel(0); return;
+    }
     if (state.phase === 'over') {
+      // 胜利页左下「下关提醒」（Issue #3 ①）
+      if (state.playerHP > 0 && state.level < LEVELS.length - 1 && lx >= 352 && lx <= 472 && ly >= 586 && ly <= 650) { tapSubscribe('nextLevel'); return; }
       // 决斗失败：双按钮——回主页 / 原地复活续打；胜利：点哪儿都进下一关
       if (state.playerHP <= 0) {
         if (lx >= 400 && lx <= 624 && ly >= 582 && ly <= 654) { goToMenu(); return; }
@@ -779,6 +947,34 @@
     R(17, -127, 5, 3, 'rgba(90,50,20,.35)');
     ctx.restore();
   }
+  // 订阅按钮（通缉令左下）：Issue #3 ①
+  function drawSubscribeBtn(label) {
+    ctx.fillStyle = 'rgba(74,48,22,.92)'; ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 2;
+    roundRect(358, 590, 112, 56, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 21px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(label, 414, 625);
+    ctx.textAlign = 'left';
+  }
+  // 左下角隐私保护指引入口（常驻，Issue #3 ③）
+  function drawPrivacyLink() {
+    ctx.save();
+    ctx.font = '18px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,240,210,.6)';
+    ctx.fillText('隐私保护指引', 104, 708);
+    ctx.restore();
+  }
+  // 轻提示条（底部居中，Issue #3 订阅/隐私反馈）
+  function drawToast() {
+    if (state.toastTime <= 0 || !state.toast) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(state.toastTime / 0.35, 0, 1);
+    var tw = 600, tx = 640 - tw / 2, ty = 684;
+    ctx.fillStyle = 'rgba(20,10,4,.88)'; ctx.strokeStyle = 'rgba(255,215,110,.65)'; ctx.lineWidth = 2;
+    roundRect(tx, ty, tw, 32, 16); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(state.toast, 640, ty + 22);
+    ctx.restore();
+  }
   function render(t, dt) {
     ctx.save();
     // 清整屏（屏幕物理像素），再套逻辑坐标缩放
@@ -924,8 +1120,13 @@
         ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 30px sans-serif';
         ctx.fillText(state.phase === 'menu' ? '开始决斗' : (state.level < LEVELS.length - 1 ? '继续' : '重新开始'), 640, 628);
       }
+      // 订阅按钮（Issue #3 ①）：菜单「订阅上新」；胜利且未通关「下关提醒」（失败页已有双按钮不挤）
+      if (state.phase === 'menu') drawSubscribeBtn('订阅上新');
+      else if (state.playerHP > 0 && state.level < LEVELS.length - 1) drawSubscribeBtn('下关提醒');
       ctx.textAlign = 'left';
     }
+    drawPrivacyLink();
+    drawToast();
     if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
     // 渲染异常提示条：把静默故障变成看得见的红条，真机截图一眼能发现
     if (state.renderErrTime > 0) {
@@ -954,6 +1155,7 @@
       if (state.renderErrTime > 0) state.renderErrTime -= dt;
       if (state.comboTime > 0) state.comboTime -= dt;
       if (state.msgTime > 0) state.msgTime -= dt;
+      if (state.toastTime > 0) state.toastTime -= dt;
       if (state.playerShoot > 0) state.playerShoot -= dt;
       if (state.npcShoot > 0) state.npcShoot -= dt;
       if (state.playerRecoil > 0) { state.playerRecoil *= Math.pow(0.002, dt); if (state.playerRecoil < 0.5) state.playerRecoil = 0; }
@@ -1007,6 +1209,19 @@
     });
   }
 
+  // ---- Issue #3：隐私授权 / 游戏圈入口 / 订阅消息进入来源 ----
+  initPrivacy();
+  initGameClub();
+  try { if (typeof wx.getLaunchOptionsSync === 'function') readLaunchOptions(wx.getLaunchOptionsSync()); } catch (e) {}
+  if (typeof wx.onShow === 'function') {
+    try { wx.onShow(function (res) { readLaunchOptions(res); }); } catch (e) {}
+  }
+
   // 调试句柄
-  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = { state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, /* showRewardAd: showRewardAd, */ canvas: canvas, SW: SW, SH: SH };
+  if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = {
+    state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, /* showRewardAd: showRewardAd, */
+    canvas: canvas, SW: SW, SH: SH,
+    subscribeTmpl: SUBSCRIBE_TMPL, tapSubscribe: tapSubscribe, privacy: privacy,
+    gameClubState: function () { return gameClubState; }, readLaunchOptions: readLaunchOptions
+  };
 })();

@@ -49,6 +49,12 @@ const makeAudio = () => {
   });
   return o;
 };
+global.GameGlobal = {};
+// ---- Issue #3 仿真桩：订阅消息 / 游戏圈 / 隐私授权 / 启动参数 ----
+const SUBSCRIBE_CALLS = [];
+const PRIVACY = { getCalls: 0, requireCalls: 0, openCalls: 0, mode: 'fail' };
+const GAMECLUB = { calls: [], shown: false, hidden: false };
+let onShowCb = null;
 global.wx = {
   createCanvas: () => canvas,
   onTouchStart: (cb) => { global.__touchStart = cb; },
@@ -57,24 +63,91 @@ global.wx = {
   createInnerAudioContext: makeAudio,
   showShareMenu: noop,
   onShareAppMessage: (cb) => { global.__shareAppMessage = cb; },
-  onShareTimeline: (cb) => { global.__shareTimeline = cb; }
+  onShareTimeline: (cb) => { global.__shareTimeline = cb; },
+  // ① 订阅消息：记录调用并回 accept（第一条模板同意，其余拒绝）
+  requestSubscribeMessage: (opts) => {
+    SUBSCRIBE_CALLS.push(opts);
+    const res = { errMsg: 'requestSubscribeMessage:ok' };
+    (opts.tmplIds || []).forEach((id, i) => { res[id] = i === 0 ? 'accept' : 'reject'; });
+    if (opts.success) opts.success(res);
+  },
+  // ③ 隐私：默认需要授权；requirePrivacyAuthorize 默认按「拒绝」走，验证不拦截玩法
+  getPrivacySetting: (opts) => {
+    PRIVACY.getCalls++;
+    if (opts.success) opts.success({ needAuthorization: true, privacyContractName: '《乘法格斗王隐私保护指引》' });
+  },
+  requirePrivacyAuthorize: (opts) => {
+    PRIVACY.requireCalls++;
+    if (PRIVACY.mode === 'agree') { if (opts.success) opts.success({}); }
+    else if (opts.fail) opts.fail({ errMsg: 'requirePrivacyAuthorize:fail privacy permission is not authorized' });
+  },
+  openPrivacyContract: (opts) => { PRIVACY.openCalls++; if (opts.success) opts.success({}); },
+  // ② 游戏圈：原生悬浮按钮
+  createGameClubButton: (opts) => {
+    GAMECLUB.calls.push(opts);
+    return { show() { GAMECLUB.shown = true; }, hide() { GAMECLUB.hidden = true; }, destroy() {},
+      onError(cb) { GAMECLUB.onError = cb; }, onTap(cb) { GAMECLUB.onTap = cb; }, offTap() {} };
+  },
+  // 启动参数：初始从订阅消息（scene 1014）进入
+  getLaunchOptionsSync: () => ({ scene: 1014, query: { from: 'subscribe' } }),
+  onShow: (cb) => { onShowCb = cb; }
 };
-global.GameGlobal = {};
 global.requestAnimationFrame = (cb) => { raf = cb; return 1; };
 global.setTimeout = (fn) => { fn(); return 0; };
 try {
   eval(fs.readFileSync(file, 'utf8'));
   let t = 0;
+  const dbg = global.GameGlobal.__multiplicationKing;
+  // ---- Issue #3 启动断言：scene 1014 进入来源 / 隐私设置 / 游戏圈按钮（都在 eval 时同步完成）----
+  const launchFromSub = dbg.state.launchScene === 1014 && dbg.state.fromSubscribe === true && /订阅消息/.test(dbg.state.toast || '');
+  const privacyInitOK = PRIVACY.getCalls === 1 && dbg.privacy.supported === true && dbg.privacy.needAuthorization === true &&
+    /隐私保护指引/.test(dbg.privacy.contractName);
+  const gc0 = GAMECLUB.calls[0];
+  const gcSx = global.windowWidth / 1280, gcSy = global.windowHeight / 720;
+  const gcExp = { left: Math.round(24 * gcSx), top: Math.round(632 * gcSy),
+    width: Math.max(32, Math.round(56 * gcSx)), height: Math.max(32, Math.round(56 * gcSy)) };
+  const gameClubOK = GAMECLUB.calls.length === 1 && !!gc0 && gc0.icon === 'green' && GAMECLUB.shown === true &&
+    !!gc0.style && gc0.style.left === gcExp.left && gc0.style.top === gcExp.top &&
+    gc0.style.width === gcExp.width && gc0.style.height === gcExp.height;
   for (let i = 0; i < 300; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st = global.GameGlobal.__multiplicationKing.state;
   var vw = global.windowWidth, vh = global.windowHeight;
   // 全屏拉伸：逻辑坐标 = 设备坐标 / (vw/SW, vh/SH)，无黑边
   var scx = vw / 1280, scy = vh / 720;
+  function tapAt(lx, ly) { global.__touchStart({ touches: [{ clientX: lx * scx, clientY: ly * scy }] }); }
+  // 场景值 1014 只在订阅消息进入时为真：普通回前台清掉，再次从订阅消息进入又亮起
+  onShowCb({ scene: 1001, query: {} });
+  const sceneNormal = st.fromSubscribe === false && st.launchScene === 1001;
+  onShowCb({ scene: 1014, query: { from: 'subscribe' } });
+  const sceneBack = st.fromSubscribe === true && st.launchScene === 1014 && !!st.subscribeEntryQuery;
+  // ① 订阅消息：模板没配 → 只提示不调接口；配好 → 点击触发 requestSubscribeMessage 并记回执
+  tapAt(414, 618); // 菜单「订阅上新」按钮
+  const subEmptyToast = /暂未开放/.test(st.toast || '') && SUBSCRIBE_CALLS.length === 0;
+  dbg.subscribeTmpl.newLevel = 'tmpl_new_level_demo';
+  dbg.subscribeTmpl.event = 'tmpl_event_demo';
+  dbg.subscribeTmpl.stamina = 'tmpl_stamina_demo';
+  tapAt(414, 618);
+  const subCall = SUBSCRIBE_CALLS[0];
+  const subOK = SUBSCRIBE_CALLS.length === 1 && !!subCall && subCall.tmplIds.length === 3 &&
+    subCall.tmplIds.indexOf('tmpl_new_level_demo') >= 0 && !!st.subscribeLog.menu && st.subscribeLog.menu.accepted === 1 &&
+    /订阅成功/.test(st.toast || '');
   var menuX = 640 * scx, menuY = 450 * scy;
   // 微信小游戏触摸对象用 clientX/clientY（不是 DOM 的 x/y），这里模拟真机行为
   global.__touchStart({ touches: [{ clientX: menuX, clientY: menuY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st2 = global.GameGlobal.__multiplicationKing.state;
+  // ③ 隐私：开局点击触发官方授权弹窗；上面桩按「拒绝」返回，玩法必须照常开始（不拦截）
+  const privacyNonBlock = PRIVACY.requireCalls === 1 && st2.phase === 'playing' &&
+    /requirePrivacyAuthorize:fail/.test(dbg.privacy.lastResult || '');
+  // 拒绝后点左下角「隐私保护指引」可再授权；同意后再点 → 打开隐私指引
+  tapAt(150, 706);
+  const privacyReask = PRIVACY.requireCalls === 2 && dbg.privacy.needAuthorization === true;
+  PRIVACY.mode = 'agree';
+  tapAt(150, 706);
+  const privacyAgree = PRIVACY.requireCalls === 3 && dbg.privacy.needAuthorization === false && dbg.privacy.authorized === true && /已同意/.test(st2.toast || '');
+  tapAt(150, 706);
+  const privacyOpen = PRIVACY.openCalls === 1;
+  const privacyOK = privacyInitOK && privacyNonBlock && privacyReask && privacyAgree && privacyOpen;
   const b = st2.blocks.find(b => b.isCorrect);
   // 设备坐标 = 逻辑坐标 * scx/scy（全屏拉伸映射）
   const hitX = b ? (b.x + b.size/2) * scx : 0, hitY = b ? (b.y + b.size/2) * scy : 0;
@@ -96,7 +169,6 @@ try {
 
   // ---- 决斗失败 → 看广告复活（无广告位兜底直通）→ 再败 → 回主页 ----
   // 微信触摸是 clientX/clientY 的 CSS 像素，全屏拉伸下 设备坐标 = 逻辑坐标 * scx/scy
-  function tapAt(lx, ly) { global.__touchStart({ touches: [{ clientX: lx * scx, clientY: ly * scy }] }); }
   function failUntilOver() {
     for (let i = 0; i < 5 && st2.phase !== 'over'; i++) {
       const wb2 = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
@@ -153,7 +225,8 @@ try {
   const appMsgOK = !!am && /share_600x480\.jpg$/.test(am.imageUrl || '') && !!am.title;
 
   const renderErr = st.renderErr || '';
-  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK;
+  const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
+    launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -178,6 +251,13 @@ try {
     },
     share: {
       timeline: tl, appMessage: am, timelineOK, appMsgOK
+    },
+    issue3: {
+      launchFromSub, sceneNormal, sceneBack,
+      subscribe: { subEmptyToast, subOK, calls: SUBSCRIBE_CALLS.length, tmplIds: subCall ? subCall.tmplIds : null, log: st.subscribeLog },
+      gameClub: { gameClubOK, calls: GAMECLUB.calls.length, shown: GAMECLUB.shown, opts: gc0 || null },
+      privacy: { privacyInitOK, privacyNonBlock, privacyReask, privacyAgree, privacyOpen, privacyOK,
+        state: dbg.privacy, getCalls: PRIVACY.getCalls, requireCalls: PRIVACY.requireCalls, openCalls: PRIVACY.openCalls }
     }
   }));
   if (!ok) process.exit(1);
