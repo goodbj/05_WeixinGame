@@ -3443,6 +3443,59 @@ ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscr
     T.drawHome(ctxStub, env2.app);
 });
 
+// ===== 老泡儿 2026-12-28：PC 端按钮热键名外显（顶栏暂停 P / 摇杆 WASD / 开火 空格 / 暂停卡继续 P / Esc）=====
+ok('PC 热键名外显：仅 PC 端（微信 platform windows/mac）画键帽，手机端不画；暂停 P、摇杆 WASD、开火 空格/SPACE、继续 P / Esc', () => {
+    const T0 = sandbox.__mazeTest;
+    assert(T0.I18N.zh.keyMove === 'WASD' && T0.I18N.zh.keyFire === '空格' && T0.I18N.zh.keyPause === 'P / Esc', '中文热键词条应齐全');
+    assert(T0.I18N.en.keyMove === 'WASD' && T0.I18N.en.keyFire === 'SPACE' && T0.I18N.en.keyPause === 'P / Esc', '英文热键词条应齐全');
+    // 主沙箱（getSystemInfoSync 无 platform → 非 PC）默认不画
+    assert(T0.getShowKeyHints() === false, '非 PC 端 SHOW_KEY_HINTS 应为 false');
+    const rec = (texts) => new Proxy({}, {
+        get(tg, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return (s) => ({ width: String(s).length * 5 });
+            if (k === 'fillText') return (s) => { texts.push(String(s)); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    const app0 = sandbox.__mazeHunter;
+    const t0 = [];
+    T0.drawHud(rec(t0), app0); T0.drawTouchControls(rec(t0), app0); T0.drawPauseOverlay(rec(t0), true, app0);
+    assert(!t0.includes('P') && !t0.includes('WASD') && !t0.includes('空格') && !t0.includes('P / Esc'),
+        '手机端不应画热键键帽，实为 ' + JSON.stringify(t0.filter((s) => s === 'P' || s === 'WASD' || s === '空格' || s === 'P / Esc')));
+    // PC 端（windows）
+    const env = makeWxEnv({ getDeviceInfo: () => ({ platform: 'windows' }) });
+    const T = env.T;
+    assert(T.getShowKeyHints() === true, 'PC 端 SHOW_KEY_HINTS 应为 true');
+    const texts = [];
+    T.drawHud(rec(texts), env.app);
+    assert(texts.includes('P'), 'PC 端顶栏暂停键应标 P，实为 ' + JSON.stringify(texts));
+    const t2 = [];
+    T.drawTouchControls(rec(t2), env.app);
+    assert(t2.includes('WASD') && t2.includes('空格'), 'PC 端摇杆应标 WASD、开火应标 空格，实为 ' + JSON.stringify(t2));
+    const t3 = [];
+    T.drawPauseOverlay(rec(t3), true, env.app);
+    assert(t3.includes('P / Esc'), 'PC 端暂停卡继续按钮应标 P / Esc，实为 ' + JSON.stringify(t3));
+    // 英文界面：SPACE
+    T.setLang('en');
+    const t4 = [];
+    T.drawTouchControls(rec(t4), env.app);
+    assert(t4.includes('SPACE'), '英文界面开火键帽应为 SPACE，实为 ' + JSON.stringify(t4));
+    T.setLang('zh');
+    // mac 也认（getDeviceInfo 缺省时回落 getSystemInfoSync.platform）
+    const envMac = makeWxEnv({ getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, language: 'zh_CN', platform: 'mac' }) });
+    assert(envMac.T.getShowKeyHints() === true, 'mac 端也应显示热键名');
+    // 安卓/开发者工具不显示
+    const envDev = makeWxEnv({ getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812, language: 'zh_CN', platform: 'devtools' }) });
+    assert(envDev.T.getShowKeyHints() === false, '开发者工具（platform=devtools）不显示热键名');
+    // 源码里三处绘制点都在
+    assert(src.includes("drawKeyHint(ctx, 'P', pb.x + pb.r - 2, pb.y + pb.r - 2)"), '顶栏暂停键热键徽记锚点');
+    assert(src.includes("drawKeyHint(ctx, t('keyMove'), jx, jy + jr + 9)"), '摇杆热键徽记锚点');
+    assert(src.includes("drawKeyHint(ctx, t('keyFire'), fx, fy + 42)"), '开火热键徽记锚点');
+    assert(src.includes("drawKeyHint(ctx, t('keyPause'), cx + 66, cy - 5)"), '暂停卡继续按钮热键徽记锚点');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
 process.exit(fail > 0 ? 1 : 0);
 

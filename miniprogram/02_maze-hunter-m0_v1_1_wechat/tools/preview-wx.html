@@ -30,6 +30,10 @@
     getSystemInfoSync: function () {
       return { windowWidth: WIN_W, windowHeight: WIN_H, screenWidth: WIN_W, screenHeight: WIN_H, language: 'zh_CN' };
     },
+    // 预览壳跑在桌面浏览器里；带 ?pc=1 时模拟 PC 微信（platform=windows），用来核对 PC 热键名外显等 PC 专属 UI
+    getDeviceInfo: function () {
+      return { platform: /[?&]pc=1/.test(location.search) ? 'windows' : 'devtools' };
+    },
     getStorageSync: function (k) { return storage[k] || ''; },
     setStorageSync: function (k, v) { storage[k] = v; },
     createWebAudioContext: function () {

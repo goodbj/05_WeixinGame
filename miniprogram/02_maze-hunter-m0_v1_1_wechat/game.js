@@ -3298,6 +3298,7 @@ const I18N = {
         helpRed1: '两条龙头迎面撞：长的赢', helpRed2: '撞红龙：对方比你长，玩家出局',
         helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',
         tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',
+        keyMove: 'WASD', keyFire: '空格', keyPause: 'P / Esc',
         friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',
         subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',
     },
@@ -3344,6 +3345,7 @@ const I18N = {
         helpRed1: 'Head-on crash: the longer snake wins', helpRed2: 'Red dragon is longer — you lose',
         helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',
         tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',
+        keyMove: 'WASD', keyFire: 'SPACE', keyPause: 'P / Esc',
         friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',
         subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',
     },
@@ -7602,6 +7604,36 @@ function uiSkull(ctx, cx, cy, s, color) {
     ctx.fillRect(cx + s * 0.2, cy + s * 0.33, s * 0.1, s * 0.1);
     ctx.restore();
 }
+/** PC 端热键名外显开关（老泡儿 2026-12-28）：微信 PC 端（windows/mac）或桌面浏览器才标键帽，手机端不显示。 */
+const SHOW_KEY_HINTS = (() => {
+    try {
+        const wx = globalThis.wx;
+        if (wx && (typeof wx.getDeviceInfo === 'function' || typeof wx.getSystemInfoSync === 'function')) {
+            const info = typeof wx.getDeviceInfo === 'function' ? wx.getDeviceInfo() : wx.getSystemInfoSync();
+            const p = String((info && info.platform) || '').toLowerCase();
+            return p === 'windows' || p === 'mac';
+        }
+        if (typeof navigator !== 'undefined')
+            return !/Mobi|Android|iPhone|iPad|iPod/i.test(String(navigator.userAgent || ''));
+    } catch (e) {}
+    return false;
+})();
+/** 画一个小键帽热键徽记（label 如 'P' / '空格' / 'WASD'），中心 (cx, cy)；非 PC 端直接跳过。 */
+function drawKeyHint(ctx, label, cx, cy) {
+    if (!SHOW_KEY_HINTS || !label) return;
+    ctx.save();
+    ctx.font = '700 7px "Microsoft YaHei", "PingFang SC", sans-serif';
+    const tw = (ctx.measureText && ctx.measureText(label).width) || 0;
+    const w = Math.max(12, Math.ceil(tw) + 8), h = 11;
+    const x = Math.round(cx - w / 2), y = Math.round(cy - h / 2);
+    ctx.fillStyle = 'rgba(4,14,30,0.92)';
+    roundedRect(ctx, x, y, w, h, 3.5); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,225,255,0.85)'; ctx.lineWidth = 1;
+    roundedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 3); ctx.stroke();
+    ctx.fillStyle = '#dff4ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+    ctx.restore();
+}
 const HOME_START = { x: 156, y: 357, w: 212, h: 50 };
 const HOME_BEST = { x: 156, y: 437, w: 212, h: 54 };
 const HOME_HELP = { x: 28, y: 26, w: 32, h: 32 };
@@ -8351,6 +8383,7 @@ function drawHud(ctx, app) {
     ctx.save(); ctx.strokeStyle = playState ? 'rgba(49,226,200,0.85)' : 'rgba(120,200,255,0.4)';
     ctx.lineWidth = 1.2; roundedRect(ctx, pb.x - pb.r + 0.5, pb.y - pb.r + 0.5, pb.r * 2 - 1, pb.r * 2 - 1, cardR); ctx.stroke(); ctx.restore();
     uiTransport(ctx, pb.x, pb.y, playState ? 'play' : 'pause', playState ? '#a3fff0' : '#bfe3ff');
+    drawKeyHint(ctx, 'P', pb.x + pb.r - 2, pb.y + pb.r - 2); // PC 热键名：顶栏开始/暂停键 = P（暂停卡里写明 P / Esc）
     // 剩余敌龙计数徽章（老泡儿 2026-12-27：从底栏挪到顶栏空位，龙头徽记 + 敌龙标签 + 大号数字）
     {
         const remainFoes = Math.max(0, game.enemiesRemaining);
@@ -8621,6 +8654,7 @@ function drawTouchControls(ctx, app) {
     ctx.beginPath(); ctx.arc(kx, ky, jk, 0, Math.PI * 2); ctx.fill(); clearShadow(ctx);
     ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(kx, ky, jk - 3, 0, Math.PI * 2); ctx.stroke();
+    drawKeyHint(ctx, t('keyMove'), jx, jy + jr + 9); // PC 热键名：摇杆 = WASD / 方向键
     // 开始/暂停按钮已挪顶栏（老泡儿 2026-12-22 重排），底栏只留摇杆 + 开火
     // 开火大钮：呼吸光晕 + 径向渐变 + 双层描边 + 冷却环（热区 x>212,y>472 不变）
     const fx = lh ? 56 : (VIEW_W - 56), fy = y + 64;
@@ -8643,6 +8677,7 @@ function drawTouchControls(ctx, app) {
     text(ctx, t('fire'), fx, fy - 2, 12, '#fff', 'center', '800');
     ctx.save(); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText('FIRE', fx, fy + 10); ctx.restore();
+    drawKeyHint(ctx, t('keyFire'), fx, fy + 42); // PC 热键名：开火 = 空格 / J
     drawMiniMap(ctx, app, y);
 }
 const LANG_BUTTON = { x: 195, y: 46, w: 26, h: 26 }; // 首页设置项，局内不绘制（保留常量兼容构建锚点）
@@ -9022,6 +9057,7 @@ function drawPauseOverlay(ctx, started, app) {
         ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.75)'; ctx.lineWidth = 1;
         roundedRect(ctx, cx - 91.5, cy - 21.5, 183, 33, 13); ctx.stroke(); ctx.restore();
         text(ctx, t('resume'), cx, cy - 5, 14, '#9dffe4', 'center', '800');
+        drawKeyHint(ctx, t('keyPause'), cx + 66, cy - 5); // PC 热键名：继续 = P / Esc
         // 返回首页：保留当前对局进度与本机战绩
         uiGlass(ctx, cx - 92, cy + 24, 184, 30, 12, 0.62);
         ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.55)'; ctx.lineWidth = 1;
@@ -10385,6 +10421,9 @@ globalThis.__mazeTest.getLeftHand = () => LEFT_HAND;
 globalThis.__mazeTest.drawHud = drawHud;
 globalThis.__mazeTest.drawSettingsPanel = drawSettingsPanel;
 globalThis.__mazeTest.drawOverlay = drawOverlay;
+globalThis.__mazeTest.drawPauseOverlay = drawPauseOverlay;
+globalThis.__mazeTest.drawKeyHint = drawKeyHint;
+globalThis.__mazeTest.getShowKeyHints = () => SHOW_KEY_HINTS;
 globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;
 globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;
 globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;
