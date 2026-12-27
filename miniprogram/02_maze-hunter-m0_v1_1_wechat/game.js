@@ -4678,9 +4678,11 @@ function mazeMeetsSpec(g, targets) {
 
 /** 第5关固定棋盘格地图（老泡儿设计）：
  * 全图 1x1 墙块按间隔平铺成棋盘格（奇行奇列放墙，四周边框留通路），
- * 中间四块墙砖夹一格填一块砖，把周围四条支路全堵成死路。 */
-function buildLevel5Maze() {
-    const COLS = 13, ROWS = 17;
+ * 中间四块墙砖夹一格填一块砖，把周围四条支路全堵成死路。
+ * 老泡儿 2026-12-27：尺寸跟随设置「地图大小」档位（opts.cols/rows，不传默认 13×17 小图）——
+ * 棋盘格墙块、死路砖、玩家出生点、四角出生区全部按实际尺寸铺开，不再写死 13×17。 */
+function buildLevel5Maze(opts) {
+    const COLS = ((opts && opts.cols) | 0) || 13, ROWS = ((opts && opts.rows) | 0) || 17;
     const g = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => '.'));
     for (let y = 1; y <= ROWS - 2; y++) {
         if (y % 2 === 0) continue; // 只放奇数行
@@ -4688,20 +4690,43 @@ function buildLevel5Maze() {
             if (x % 2 === 1) g[y][x] = '#'; // 1x1 墙块间隔平铺
         }
     }
-    // 死路：四块墙砖 (5,5)(7,5)(5,7)(7,7) 中间的 (6,6) 填一块砖，
-    // 四邻 (5,6)(7,6)(6,5)(6,7) 各自只剩一个出口 → 死路
-    g[6][6] = '#';
+    // 玩家出生：屏幕中央（中心正好落在墙块上就挪到相邻开放格；13×17 时仍是原 (6,8)）
+    let player = [Math.floor(COLS / 2), Math.floor(ROWS / 2)];
+    if (g[player[1]][player[0]] === '#') {
+        const cand = [[player[0] - 1, player[1]], [player[0] + 1, player[1]], [player[0], player[1] - 1], [player[0], player[1] + 1]];
+        for (const [px, py] of cand) {
+            if (px >= 1 && py >= 1 && px <= COLS - 2 && py <= ROWS - 2 && g[py][px] === '.') { player = [px, py]; break; }
+        }
+    }
+    // 死路：四块墙砖夹一格填一块砖，把周围四条支路全堵成死路（四邻都是偶行偶列开放格）。
+    // 位置取玩家正上方隔一格（对齐偶偶格）；13×17 时就是原 (6,6)。不合法再按离中心最近兜底。
+    let brick = null;
+    let bx = player[0] - (player[0] % 2);
+    let by = player[1] - 2;
+    by -= by % 2;
+    const brickOk = (x, y) => x >= 2 && y >= 2 && x <= COLS - 3 && y <= ROWS - 3 && (Math.abs(x - player[0]) + Math.abs(y - player[1])) > 1;
+    if (brickOk(bx, by)) brick = [bx, by];
+    else {
+        let bestD = Infinity;
+        for (let y = 2; y <= ROWS - 3; y += 2) {
+            for (let x = 2; x <= COLS - 3; x += 2) {
+                if (!brickOk(x, y)) continue;
+                const d = (x - COLS / 2) * (x - COLS / 2) + (y - ROWS / 2) * (y - ROWS / 2);
+                if (d < bestD) { bestD = d; brick = [x, y]; }
+            }
+        }
+    }
+    if (brick) g[brick[1]][brick[0]] = '#';
     const rows = g.map((r) => r.join(''));
     const isOpenAt = (x, y) => y >= 0 && y < ROWS && x >= 0 && x < COLS && rows[y][x] === '.';
-    // 玩家出生：屏幕中央 (6,8)
-    const player = [6, 8];
-    // 四角边框出生点（边框全通，每角沿两条边各取 5 格）
+    // 四角边框出生点（边框全通，每角沿两条边各取一段；大图按比例放大，小图仍是 5 格）
     const enemySpawns = [];
+    const bandR = Math.max(5, Math.round(Math.min(COLS, ROWS) / 4));
     const corners = [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1]];
     const onBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
     for (const [cx, cy] of corners) {
         const band = [];
-        for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+        for (let dy = -bandR; dy <= bandR; dy++) for (let dx = -bandR; dx <= bandR; dx++) {
             const x = cx + dx, y = cy + dy;
             if (x < 0 || y < 0 || x >= COLS || y >= ROWS) continue;
             if (onBorder(x, y) && isOpenAt(x, y)) band.push([x, y]);
@@ -8977,7 +9002,7 @@ function boot() {
                         level: nextLevel,
                         round: nextRound,
                         template: nextLevel === LEVELS.length
-                            ? buildLevel5Maze()
+                            ? buildLevel5Maze(getSingleMapOpts())
                             : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts()),
                     };
                 } catch (e) {
@@ -9007,7 +9032,7 @@ function boot() {
         else {
             nextTemplateCache = null;
             currentTemplate = app.level === LEVELS.length
-                ? buildLevel5Maze()
+                ? buildLevel5Maze(getSingleMapOpts())
                 : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());
         }
         app.game = makeGame();

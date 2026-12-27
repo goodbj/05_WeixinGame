@@ -5020,6 +5020,10 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
         const gcWithOpts = gc.slice(0, idx + 1) + gc.slice(idx + 1, -1) + ', getSingleMapOpts())';
         js = js.split(gc).join(gcWithOpts);
     }
+    // 第5关固定棋盘格地图同样跟随「地图大小」档位（老泡儿 2026-12-27：之前写死 13×17）
+    const l5Call = 'buildLevel5Maze()';
+    if (!js.includes(l5Call)) die('单机大地图试玩：第5关地图调用锚点未找到');
+    js = js.split(l5Call).join('buildLevel5Maze(getSingleMapOpts())');
     // 启动/回首页提速：boot 初始模板和「重玩游戏」回首页都只生成小图（13×17）秒开；
     // 选了中/大图时，点首页「开始游戏」由 HOME_START 分支走 startLevelAsync 异步生成（先画“地图生成中…”）
     const bootGenCall = 'currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());';

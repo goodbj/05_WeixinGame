@@ -2105,6 +2105,62 @@ ok('地图大小游戏中锁定：进行中的局（含暂停回首页）禁止�
     app.restartGame();
 });
 
+ok('第5关棋盘格地图跟随地图大小档位（小13×17 / 中26×34 / 大40×40）', () => {
+    // 老泡儿 2026-12-27：第5关之前写死 13×17，中/大图档位下仍生成小图
+    const T = sandbox.__mazeTest;
+    assert(src.indexOf('buildLevel5Maze(getSingleMapOpts())') >= 0, '第5关调用应传 getSingleMapOpts() 跟随地图档位');
+    assert((src.match(/buildLevel5Maze\(getSingleMapOpts\(\)\)/g) || []).length >= 2,
+        '第5关两处调用（预生成 + 兜底生成）都应传地图档位，实为 ' + (src.match(/buildLevel5Maze\(getSingleMapOpts\(\)\)/g) || []).length);
+    // 不传参默认仍 13×17 原版（网页版/兼容）
+    const small = T.buildLevel5Maze();
+    assert(small.rows.length === 17 && small.rows[0].length === 13, '不传参时第5关仍为 13×17 原版');
+    assert(small.rows[6][6] === '#' && small.playerSpawn[0] === 6 && small.playerSpawn[1] === 8,
+        '小图第5关应保持原样：死路砖 (6,6)、出生 (6,8)，实为 ' + JSON.stringify(small.playerSpawn) + ' brick=' + small.rows[6][6]);
+    const checkLv5 = (name, cols, rows) => {
+        const tpl = T.buildLevel5Maze({ cols, rows });
+        const R = tpl.rows;
+        assert(R.length === rows && R.every((r) => r.length === cols), name + ' 第5关应为 ' + cols + '×' + rows + '，实为 ' + R.length + '×' + (R[0] || '').length);
+        // 四周边框全通（边框不可放墙）
+        for (let x = 0; x < cols; x++) assert(R[0][x] === '.' && R[rows - 1][x] === '.', name + ' 第5关上下边框应全通');
+        for (let y = 0; y < rows; y++) assert(R[y][0] === '.' && R[y][cols - 1] === '.', name + ' 第5关左右边框应全通');
+        // 棋盘格：奇行奇列内圈是墙，其余是通道
+        assert(R[1][1] === '#' && R[3][3] === '#' && R[2][2] === '.', name + ' 第5关应保持奇奇墙块棋盘格');
+        const openAt = (x, y) => y >= 0 && y < rows && x >= 0 && x < cols && R[y][x] === '.';
+        const exits = (x, y) => (openAt(x + 1, y) ? 1 : 0) + (openAt(x - 1, y) ? 1 : 0) + (openAt(x, y + 1) ? 1 : 0) + (openAt(x, y - 1) ? 1 : 0);
+        // 玩家出生：开放格、不在边框、至少 2 个出口
+        const [px, py] = tpl.playerSpawn;
+        assert(openAt(px, py) && px >= 1 && py >= 1 && px <= cols - 2 && py <= rows - 2, name + ' 第5关玩家出生应在内圈通道格，实为 ' + JSON.stringify(tpl.playerSpawn));
+        assert(exits(px, py) >= 2, name + ' 第5关玩家出生不应是死端');
+        // 死路砖仍在：至少 4 个出口<=1 的死端
+        let dead = 0;
+        for (let y = 1; y < rows - 1; y++) for (let x = 1; x < cols - 1; x++) if (openAt(x, y) && exits(x, y) <= 1) dead++;
+        assert(dead >= 4, name + ' 第5关应保留死路设计（>=4 个死端），实为 ' + dead);
+        // 四角出生区非空且都在边框开放格
+        assert(tpl.enemySpawns.length === 4, name + ' 第5关应有四角出生区');
+        for (const band of tpl.enemySpawns) {
+            assert(band.length > 0, name + ' 第5关出生区不应为空');
+            for (const [x, y] of band) {
+                assert(openAt(x, y) && (x === 0 || y === 0 || x === cols - 1 || y === rows - 1), name + ' 第5关出生点应在边框开放格，实为 ' + x + ',' + y);
+            }
+        }
+        // 全图连通
+        const seen = new Set([tpl.playerSpawn[0] + ',' + tpl.playerSpawn[1]]);
+        const queue = [tpl.playerSpawn];
+        while (queue.length) {
+            const [x, y] = queue.pop();
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+                if (openAt(nx, ny) && !seen.has(k)) { seen.add(k); queue.push([nx, ny]); }
+            }
+        }
+        let totalOpen = 0;
+        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (R[y][x] === '.') totalOpen++;
+        assert(seen.size === totalOpen, name + ' 第5关棋盘格应全图连通，可达 ' + seen.size + '/' + totalOpen);
+    };
+    checkLv5('中图', 26, 34);
+    checkLv5('大图', 40, 40);
+});
+
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
     const T = sandbox.__mazeTest;
     assert(src.includes('this.updateLastNpcSelfDestruct(dt);'), 'update() 应每帧调用最后一条敌龙倒计时');
