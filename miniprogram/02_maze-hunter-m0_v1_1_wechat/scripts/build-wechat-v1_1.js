@@ -5912,7 +5912,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     //    模板字段：版本号 character_string1 / 更新内容 thing7 / 更新日期 date3 / 更新时间 time4 / 温馨提示 thing5
     //    客户端只在玩家点首页「新版本提醒」时申请订阅；真正下发消息需服务端或云开发拿 openid 调 subscribeMessage.send
     const SUBSCRIBE_TMPL_ID = 'U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE';
-    const subscribeState = { tmplId: SUBSCRIBE_TMPL_ID, supported: typeof wx.requestSubscribeMessage === 'function', accepted: false, asked: false, count: 0, result: '', lastAt: 0 };
+    // 云端登记地址（老泡儿 2026-12-29）：CloudBase 云函数 subscribe 的 HTTP 网关路由，换 openid 入库 maze_subscriptions
+    const SUBSCRIBE_API = 'https://central-tarsier-d0f203jsb0a65553-1315625949.ap-shanghai.app.tcloudbase.com/subscribe';
+    const subscribeState = { tmplId: SUBSCRIBE_TMPL_ID, supported: typeof wx.requestSubscribeMessage === 'function', accepted: false, asked: false, count: 0, result: '', lastAt: 0, registered: '' };
     try { if (typeof loadString === 'function' && loadString('maze-hunter-subscribed') === 'on') subscribeState.accepted = true; } catch (e) {}
     globalThis.__mazeSubscribeAvailable = () => !!(subscribeState.supported && SUBSCRIBE_TMPL_ID);
     globalThis.__mazeSubscribeAccepted = () => subscribeState.accepted;
@@ -5931,6 +5933,29 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                         subscribeState.count++;
                         subscribeState.lastAt = Date.now();
                         try { if (typeof saveString === 'function') saveString('maze-hunter-subscribed', 'on'); } catch (e) {}
+                        // 老泡儿 2026-12-29：订阅成功后 wx.login 拿 code 报给云函数，换 openid 入库，供新版本 subscribeMessage.send 下发
+                        if (SUBSCRIBE_API && typeof wx.login === 'function' && typeof wx.request === 'function') {
+                            subscribeState.registered = 'pending';
+                            try {
+                                wx.login({
+                                    success: (lr) => {
+                                        const code = lr && lr.code;
+                                        if (!code) { subscribeState.registered = 'no-code'; return; }
+                                        try {
+                                            wx.request({
+                                                url: SUBSCRIBE_API,
+                                                method: 'POST',
+                                                header: { 'content-type': 'application/json' },
+                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.1', page: '' },
+                                                success: (res) => { subscribeState.registered = (res && res.statusCode === 200 && res.data && res.data.ok) ? 'ok' : ('fail:' + (res && res.statusCode)); },
+                                                fail: (err) => { subscribeState.registered = 'fail:' + ((err && err.errMsg) || ''); }
+                                            });
+                                        } catch (e) { subscribeState.registered = 'error'; }
+                                    },
+                                    fail: () => { subscribeState.registered = 'login-fail'; }
+                                });
+                            } catch (e) { subscribeState.registered = 'error'; }
+                        } else { subscribeState.registered = 'skip'; }
                         done(true, 'accept');
                     } else {
                         done(false, r === 'reject' ? 'reject' : (r || 'fail'));

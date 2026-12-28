@@ -1,0 +1,7 @@
+{
+  "name": "maze-subscribe",
+  "version": "1.0.0",
+  "description": "蛟龙大战订阅消息登记云函数（code 换 openid 入库 maze_subscriptions）",
+  "main": "index.js",
+  "private": true
+}

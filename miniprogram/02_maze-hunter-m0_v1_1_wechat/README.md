@@ -94,10 +94,13 @@ server/
     - 客户端：首页最高分卡片下方「新版本提醒」铃铛胶囊（仅微信且模板 ID 非空时显示；已订阅后变青色「已订阅更新」），
       点击在用户手势内调 `wx.requestSubscribeMessage({ tmplIds: [模板ID] })`，同意后本地记 `maze-hunter-subscribed=on`，
       并 `wx.showToast` 提示成功/取消/失败；`__mazeWechat.subscribe` 为冒烟探针，改模板改 wxCommon ⑪ 段后重跑构建。
-    - **发送端还没接**：`subscribeMessage.send` 需要服务端或微信云开发拿用户 `openid` + access_token 调接口，
-      当前纯单机版没有服务端/云开发，玩家订阅后暂时收不到消息；等接云函数/后端时按模板字段下发
-      （例：版本号 `V1.2`、更新内容 `新增2张迷巢地图与左手模式`、更新日期 `2026年12月30日`、更新时间 `20:00`、
-      温馨提示 `点击卡片回到游戏挑战新关卡`，thing 类字段 ≤20 字）。
+    - **发送端已接（老泡儿 2026-12-29）**：同意后客户端 `wx.login` 拿 code → POST 到 CloudBase 云函数网关
+      `https://central-tarsier-d0f203jsb0a65553-1315625949.ap-shanghai.app.tcloudbase.com/subscribe`（`{action:'register', code, tmplId, ver}`）
+      → 云函数 `cloud/mazeSubscribe` 用 code 换 openid 写库 `public.maze_subscriptions`（anon 只有 INSERT，SELECT 已收回）；
+      发新版本时跑 `node tools/subscribe-send-jiaolong.cjs --version <版本> --content <≤20字>` 批量下发并标记已消费
+      （例：版本号 `1.0.2`、更新内容 `修好友榜授权`、更新日期 `2026年12月29日`、更新时间 `20:00`、
+      温馨提示 `点开卡片即可更新游玩`，thing 类字段 ≤20 字）。
+      部署/建表/发域名等步骤见 `docs/蛟龙大战-订阅消息发送端说明.md`。
 
 ## 四、真源与重建
 

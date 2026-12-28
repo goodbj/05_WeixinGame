@@ -3955,10 +3955,12 @@ ok('PC 键盘：wx.onKeyDown/onKeyUp 接入（WASD/方向键、空格/J 开火�
 // ===== 老泡儿 2026-12-28：订阅消息（版本更新提醒，一次性订阅）=====
 ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscribeMessage（模板 ID 正确）→ 同意/拒绝/失败/无 API 降级', () => {
     const TMPL = 'U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE';
-    const reqs = [], toasts = [];
+    const reqs = [], toasts = [], logins = [], posts = [];
     const env = makeWxEnv({
         requestSubscribeMessage: (o) => { reqs.push(o); },
         showToast: (o) => { toasts.push(o); },
+        login: (o) => { logins.push(o); if (o.success) o.success({ code: 'test-code-123' }); },
+        request: (o) => { posts.push(o); if (o.success) o.success({ statusCode: 200, data: { ok: true } }); },
     });
     const T = env.T, W = env.W;
     assert(T.HOME_SUBSCRIBE, '__mazeTest 应暴露 HOME_SUBSCRIBE');
@@ -3977,10 +3979,16 @@ ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscr
     assert(env.store['maze-hunter-subscribed'] === 'on', '同意后应落本地存储，实为 ' + env.store['maze-hunter-subscribed']);
     assert(env.sb.__mazeSubscribeAccepted() === true, '同意后首页应切到「已订阅更新」态');
     assert(toasts.length === 1 && toasts[0].title === T.I18N.zh.subscribeOk, '同意后应弹订阅成功 toast，实为 ' + JSON.stringify(toasts));
+    // 老泡儿 2026-12-29：同意后 wx.login 拿 code → POST 云函数 /subscribe 登记 openid（发送端靠这条记录下发）
+    assert(logins.length === 1, '同意后应调一次 wx.login 拿 code，实为 ' + logins.length);
+    assert(posts.length === 1 && String(posts[0].url).indexOf('/subscribe') >= 0 && posts[0].method === 'POST', '同意后应 POST 云函数 /subscribe，实为 ' + JSON.stringify(posts.map((p) => p.url)));
+    assert(posts[0].data && posts[0].data.action === 'register' && posts[0].data.code === 'test-code-123' && posts[0].data.tmplId === TMPL, '上报体应含 action=register/code/tmplId，实为 ' + JSON.stringify(posts[0].data));
+    assert(W.subscribe.registered === 'ok', '云端登记成功应记 registered=ok，实为 ' + W.subscribe.registered);
     // 再点 → 拒绝：不清已订阅状态，提示已取消
     env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
     assert(reqs.length === 2, '已订阅后再点仍应能补订阅，实为 ' + reqs.length);
     reqs[1].success({ [TMPL]: 'reject' });
+    assert(posts.length === 1 && logins.length === 1, '拒绝订阅不应再上报云端，实为 posts=' + posts.length + ' logins=' + logins.length);
     assert(W.subscribe.accepted === true && W.subscribe.count === 1 && W.subscribe.result === 'reject', '拒绝不应清掉已订阅状态，实为 ' + JSON.stringify(W.subscribe));
     assert(toasts.length === 2 && toasts[1].title === T.I18N.zh.subscribeDeclined, '拒绝应提示已取消，实为 ' + JSON.stringify(toasts[1]));
     // 失败回调
@@ -3988,6 +3996,16 @@ ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscr
     reqs[2].fail({ errMsg: 'requestSubscribeMessage:fail' });
     assert(W.subscribe.result === 'requestSubscribeMessage:fail', '失败应记录 errMsg，实为 ' + W.subscribe.result);
     assert(toasts.length === 3 && toasts[2].title === T.I18N.zh.subscribeFail, '失败应提示稍后再试，实为 ' + JSON.stringify(toasts[2]));
+    // 云端登记失败不影响订阅本身（本地已订阅、首页已订阅态照旧）
+    const reqsR = [];
+    const envR = makeWxEnv({
+        requestSubscribeMessage: (o) => { reqsR.push(o); },
+        login: (o) => { if (o.success) o.success({ code: 'c2' }); },
+        request: (o) => { if (o.fail) o.fail({ errMsg: 'request:fail timeout' }); },
+    });
+    envR.tap(envR.T.HOME_SUBSCRIBE.x, envR.T.HOME_SUBSCRIBE.y);
+    reqsR[0].success({ [TMPL]: 'accept' });
+    assert(envR.W.subscribe.accepted === true && String(envR.W.subscribe.registered).indexOf('fail:') === 0, '上报失败不应影响订阅态，应记 registered=fail:…，实为 ' + JSON.stringify(envR.W.subscribe));
     // 已订阅持久化：带本地存储重开沙箱仍显示已订阅
     const env2 = makeWxEnv({ requestSubscribeMessage: () => {} }, { 'maze-hunter-subscribed': 'on' });
     assert(env2.W.subscribe.accepted === true && env2.sb.__mazeSubscribeAccepted() === true, '本地存储有订阅标记应显示已订阅');
