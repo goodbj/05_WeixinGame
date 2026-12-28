@@ -35,6 +35,15 @@ desktop.ini
 *.pfx
 credentials.json
 *secret*.json
+# 游戏深度保护 CLI 私钥配置（放仓库外层根目录，绝不入库；备份在 00_AI_Memory 私有凭据库）
+/id_rsa.conf
+/id_rsa
+/id_rsa.pub
+/id_rsa_pub_pkcs8.pem
+
+# 游戏深度保护加固产物目录（由 code.fortify.config.json 生成，上传时再拷进工程目录）
+/dist_fortify/
+/node_modules/
 
 # 压缩包 / 安装包（大文件不进仓库）
 *.zip
