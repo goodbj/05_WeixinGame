@@ -2604,7 +2604,7 @@ ok('设置页语言开关有切换视觉效果：中文=开（右/青），Engli
     // 老泡儿 2026-12-27：切语言生效了，但开关胶囊一直画成「开」，看不出切换
     const T = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
-    assert(src.indexOf("drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');") >= 0,
+    assert(src.indexOf("drawSettingsRow(ctx, x, y0 + 84, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');") >= 0,
         '语言行开关状态应跟 LANG 联动（之前写死 true，切到英文开关不动）');
     const arcs = [], texts = [];
     const mk = () => new Proxy({}, {
@@ -2615,18 +2615,19 @@ ok('设置页语言开关有切换视觉效果：中文=开（右/青），Engli
         },
         set() { return true; },
     });
-    // 语言行开关圆心 y = VIEW_H/2 - 114 + 92 + 22 = 300（312×600 画布）
+    // 语言行开关圆心 y = VIEW_H/2 - 114 + 84 + 20 = 290（312×600 画布；2026-12-28 加屏幕方向行后压紧排版）
+    const LANG_KNOB_Y = 290;
     const knobAt = (lang) => {
         T.setLang(lang);
         arcs.length = 0; texts.length = 0;
         T.drawSettingsPanel(mk(), app);
-        const hit = arcs.find(([x, y]) => Math.abs(y - 300) < 0.01);
+        const hit = arcs.find(([x, y]) => Math.abs(y - LANG_KNOB_Y) < 0.01);
         return { x: hit ? hit[0] : null, texts: texts.slice() };
     };
     const zh = knobAt('zh');
     const en = knobAt('en');
     T.setLang('zh');
-    assert(zh.x !== null && en.x !== null, '设置页应画出语言开关圆钮（y=300），实为 zh=' + zh.x + ' en=' + en.x);
+    assert(zh.x !== null && en.x !== null, '设置页应画出语言开关圆钮（y=' + LANG_KNOB_Y + '），实为 zh=' + zh.x + ' en=' + en.x);
     assert(Math.abs((zh.x - en.x) - 22) < 0.01, '中英文开关圆钮应左右换位（开关行程 22px），实为 zh=' + zh.x + ' en=' + en.x);
     assert(zh.texts.includes('中文') && en.texts.includes('English'), '语言值文字应跟随显示 中文 / English');
     // 圆钮颜色同步：中文亮青 #9dffe4，英文灰 #9fb6c4
@@ -3797,6 +3798,104 @@ ok('PC 热键名外显：仅 PC 端（微信 platform windows/mac）画键帽，
     assert(src.includes("drawKeyHint(ctx, t('keyMove'), jx, jy + jr + 9)"), '摇杆热键徽记锚点');
     assert(src.includes("drawKeyHint(ctx, t('keyFire'), fx, fy + 42)"), '开火热键徽记锚点');
     assert(src.includes("drawKeyHint(ctx, t('keyPause'), cx + 66, cy - 5)"), '暂停卡继续按钮热键徽记锚点');
+});
+
+// ===== 老泡儿 2026-12-28：横竖屏切换（wx.setDeviceOrientation）+ 宽窗口控制键外移 =====
+ok('横竖屏切换：设置页「屏幕方向」调 wx.setDeviceOrientation 并持久化，旧基础库给提示', () => {
+    const calls = [];
+    const env = makeWxEnv({ setDeviceOrientation: (o) => { calls.push(o); } });
+    assert(env.T.getOrient() === 'portrait', '默认应为竖屏，实为 ' + env.T.getOrient());
+    env.app.openHomePanel('settings');
+    env.tap(env.T.SET_ORIENT.x, env.T.SET_ORIENT.y);
+    assert(calls.length === 1 && calls[0].value === 'landscape',
+        '点「屏幕方向」应调 setDeviceOrientation(landscape)，实为 ' + JSON.stringify(calls));
+    assert(env.T.getOrient() === 'landscape' && env.store['maze-hunter-orient'] === 'landscape',
+        '取向应切横屏并持久化，实为 ' + env.store['maze-hunter-orient']);
+    assert(env.app.homePanel === 'settings', '切方向后面板应保持打开');
+    env.tap(env.T.SET_ORIENT.x, env.T.SET_ORIENT.y);
+    assert(calls.length === 2 && calls[1].value === 'portrait' && env.store['maze-hunter-orient'] === 'portrait',
+        '再点应切回竖屏并持久化');
+    // 旧基础库无 API：不切、给一句提示
+    const env2 = makeWxEnv({});
+    env2.app.openHomePanel('settings');
+    env2.tap(env2.T.SET_ORIENT.x, env2.T.SET_ORIENT.y);
+    assert(env2.T.getOrient() === 'portrait' && env2.store['maze-hunter-orient'] === undefined, '无 API 时不得切取向');
+    assert(String(env2.app.hud.banner || '').indexOf('不支持') >= 0, '无 API 时应提示不支持，实为 ' + env2.app.hud.banner);
+});
+
+ok('启动补横屏：上次选过横屏则启动后调 setDeviceOrientation(landscape)（game.json 仍定竖屏初始）', () => {
+    const calls = [];
+    makeWxEnv({ setDeviceOrientation: (o) => { calls.push(o); } }, { 'maze-hunter-orient': 'landscape' });
+    assert(calls.length === 1 && calls[0].value === 'landscape', '启动应补调一次 landscape，实为 ' + JSON.stringify(calls));
+    const gjson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'game.json'), 'utf8'));
+    assert(gjson.deviceOrientation === 'portrait', 'game.json 初始应保持 portrait（运行期再切），实为 ' + gjson.deviceOrientation);
+});
+
+ok('宽窗口控制键外移：横屏留白放摇杆/开火、左手对调，窄窗/无布局层保持底栏', () => {
+    // 竖屏：主沙箱（375×812）保持底栏原位
+    const c0 = sandbox.__mazeTest.ctrlLayout();
+    assert(c0.wide === false && c0.stick.x === 62 && c0.stick.y === 536, '竖屏摇杆应在底栏 (62,536)，实为 ' + JSON.stringify(c0));
+    assert(c0.fire.x === 256 && c0.fire.y === 536, '竖屏开火应在底栏 (256,536)，实为 ' + JSON.stringify(c0.fire));
+    // 横屏 812×375：scale=1.25 → 左右各 617 物理像素留白（493.6 逻辑），摇杆进左留白、开火进右留白
+    const wins = () => ({ windowWidth: 812, windowHeight: 375, pixelRatio: 2 });
+    const envL = makeWxEnv({ getWindowInfo: wins });
+    const cL = envL.T.ctrlLayout();
+    assert(cL.wide === true, '横屏应进入宽窗口布局');
+    assert(cL.stick.x < 0 && cL.fire.x > 312, '横屏摇杆应在左留白、开火应在右留白，实为 ' + JSON.stringify(cL));
+    assert(Math.abs(cL.stick.y - 512) < 0.01 && Math.abs(cL.fire.y - 512) < 0.01, '横屏控制键应落在拇指高度 y=512');
+    // 左手模式：左右对调
+    const envLH = makeWxEnv({ getWindowInfo: wins }, { 'maze-hunter-left-hand': 'on' });
+    const cLH = envLH.T.ctrlLayout();
+    assert(cLH.wide && cLH.stick.x > 312 && cLH.fire.x < 0, '左手横屏摇杆应在右留白、开火在左留白，实为 ' + JSON.stringify(cLH));
+    // 窗口略宽但留白不足 104 逻辑像素：回落底栏（别把摇杆挤出画面）
+    const envN = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 500, windowHeight: 600, pixelRatio: 1 }) });
+    const cN = envN.T.ctrlLayout();
+    assert(cN.wide === false && cN.stick.x === 62, '留白不足时应保留底栏控制键，实为 ' + JSON.stringify(cN));
+    // 绘制也跟着走：横屏摇杆（r=46）/开火（r=30）圆心应落在留白里，而不是画面内
+    const arcs = [];
+    const rec = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return (...a) => { if (k === 'arc') arcs.push([a[0], a[1], a[2]]); };
+        },
+        set() { return true; },
+    });
+    envL.T.drawTouchControls(rec, envL.app);
+    const stickArc = arcs.find(([x, y, r]) => Math.abs(y - 512) < 0.01 && Math.abs(r - 46) < 0.01);
+    assert(stickArc && stickArc[0] < 0, '横屏摇杆应画在左留白（逻辑 x<0），实为 ' + JSON.stringify(stickArc));
+    const fireArc = arcs.find(([x, y, r]) => Math.abs(y - 512) < 0.01 && Math.abs(r - 30) < 0.01);
+    assert(fireArc && fireArc[0] > 312, '横屏开火应画在右留白（逻辑 x>312），实为 ' + JSON.stringify(fireArc));
+});
+
+ok('窗口尺寸变化重排：onWindowResize / onDeviceOrientationChange 重算 canvas 与 __wxLayout，触摸换算跟着换', () => {
+    const win = { windowWidth: 375, windowHeight: 812, pixelRatio: 2 };
+    let cv = null, resizeCb = null, orientCb = null;
+    const env = makeWxEnv({
+        getWindowInfo: () => win,
+        createCanvas: () => (cv = { width: 0, height: 0, getContext: () => ctxStub }),
+        onWindowResize: (cb) => { resizeCb = cb; },
+        onDeviceOrientationChange: (cb) => { orientCb = cb; },
+    });
+    assert(cv.width === 750 && cv.height === 1624, '启动应按竖窗铺满 750×1624，实为 ' + cv.width + '×' + cv.height);
+    assert(typeof resizeCb === 'function' && typeof orientCb === 'function', '应注册窗口尺寸 / 方向变化监听');
+    // 转横屏：canvas 重设物理尺寸，布局重算（scale=min(1624/312,750/600)=1.25，ox=(1624-390)/2=617）
+    win.windowWidth = 812; win.windowHeight = 375;
+    resizeCb();
+    assert(cv.width === 1624 && cv.height === 750, '转横屏后 canvas 应铺满 1624×750，实为 ' + cv.width + '×' + cv.height);
+    const L = env.sb.__wxLayout;
+    assert(Math.abs(L.ox - 617) < 0.001 && Math.abs(L.oy) < 0.001, '横屏布局应重算留白偏移 ox=617 oy=0，实为 ox=' + L.ox + ' oy=' + L.oy);
+    // 触摸逆变换跟着新布局：横屏下点首页设置齿轮仍应命中
+    env.app.setScreen('home');
+    env.tap(env.T.HOME_SETTINGS.x, env.T.HOME_SETTINGS.y);
+    assert(env.app.homePanel === 'settings', '横屏后触摸逆变换应仍能点中首页设置齿轮，实为 ' + env.app.homePanel);
+    const cL = env.T.ctrlLayout();
+    assert(cL.wide && cL.stick.x < 0 && cL.fire.x > 312, '横屏下控制键应外移到留白，实为 ' + JSON.stringify(cL));
+    // 转回竖屏（方向回调同样生效）
+    win.windowWidth = 375; win.windowHeight = 812;
+    orientCb();
+    assert(cv.width === 750 && cv.height === 1624, '转回竖屏 canvas 应恢复 750×1624，实为 ' + cv.width + '×' + cv.height);
+    assert(env.T.ctrlLayout().wide === false, '转回竖屏控制键应回底栏');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');

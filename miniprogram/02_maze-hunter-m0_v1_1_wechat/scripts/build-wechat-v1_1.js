@@ -113,26 +113,55 @@ function die(msg) { console.error(msg); process.exit(1); }
 const surfaceAnchor = /function createWechatSurface\(wx\) \{\r?\n\s*const canvas = wx\.createCanvas\(\);/;
 const surfaceInject = `function createWechatSurface(wx) {
     // === 微信布局层：主 canvas 铺满窗口，逻辑 312×600 等比居中 ===
-    let _winW = 0, _winH = 0, _dpr = 1;
-    try {
-        const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
-        _winW = wi.windowWidth || wi.screenWidth || 375;
-        _winH = wi.windowHeight || wi.screenHeight || 667;
-        _dpr = wi.pixelRatio || 1;
-    } catch (e) {}
     const canvas = wx.createCanvas();
-    // 物理像素铺满窗口（微信主 canvas 必须等于窗口物理尺寸才铺满）
-    canvas.width = Math.round(_winW * _dpr);
-    canvas.height = Math.round(_winH * _dpr);
-    // 逻辑比例 VIEW_W×VIEW_H 在物理画布里的缩放与居中偏移（VIEW_W/VIEW_H 在 boot 前已定义）
-    const _scale = Math.min(canvas.width / VIEW_W, canvas.height / VIEW_H);
-    const _ox = (canvas.width - VIEW_W * _scale) / 2;
-    const _oy = (canvas.height - VIEW_H * _scale) / 2;
-    // 暴露给 render：setTransform(_scale,0,0,_scale,_ox,_oy) 后按逻辑坐标绘制
-    globalThis.__wxLayout = { scale: _scale, ox: _ox, oy: _oy, physW: canvas.width, physH: canvas.height, dpr: _dpr };
+    // 布局可变对象：横竖屏切换 / PC 拖窗口（onWindowResize）后原地更新，
+    // render 每帧读 globalThis.__wxLayout 的字段、触摸逆变换读同一对象，所以只需重算不用重挂。
+    const layout = { scale: 1, ox: 0, oy: 0, physW: 0, physH: 0, dpr: 1, winW: 0, winH: 0 };
+    const readWindow = () => {
+        try {
+            const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
+            return {
+                w: wi.windowWidth || wi.screenWidth || 375,
+                h: wi.windowHeight || wi.screenHeight || 667,
+                dpr: wi.pixelRatio || 1,
+            };
+        } catch (e) {
+            return null;
+        }
+    };
+    const relayout = () => {
+        const wi = readWindow();
+        if (!wi) return;
+        layout.winW = wi.w;
+        layout.winH = wi.h;
+        layout.dpr = wi.dpr;
+        // 物理像素铺满窗口（微信主 canvas 必须等于窗口物理尺寸才铺满）
+        layout.physW = Math.round(wi.w * wi.dpr);
+        layout.physH = Math.round(wi.h * wi.dpr);
+        if (canvas.width !== layout.physW) canvas.width = layout.physW;
+        if (canvas.height !== layout.physH) canvas.height = layout.physH;
+        // 逻辑比例 VIEW_W×VIEW_H 在物理画布里的缩放与居中偏移（VIEW_W/VIEW_H 在 boot 前已定义）
+        layout.scale = Math.min(layout.physW / VIEW_W, layout.physH / VIEW_H);
+        layout.ox = (layout.physW - VIEW_W * layout.scale) / 2;
+        layout.oy = (layout.physH - VIEW_H * layout.scale) / 2;
+    };
+    relayout();
+    globalThis.__wxLayout = layout;
+    // 横竖屏切换（wx.setDeviceOrientation 成功后会回调 onDeviceOrientationChange）与 PC 拉窗口都走这里。
+    // 有的机型回调时 getWindowInfo 还没换新尺寸，补一次 80ms 后的重算兜底。
+    const onResize = () => {
+        relayout();
+        try { setTimeout(relayout, 80); } catch (e) {}
+    };
+    if (typeof wx.onWindowResize === 'function') { try { wx.onWindowResize(onResize); } catch (e) {} }
+    if (typeof wx.onDeviceOrientationChange === 'function') { try { wx.onDeviceOrientationChange(onResize); } catch (e) {} }
+    // 上次选了横屏：启动后补调一次接口（game.json 只能定初始竖屏，运行期切回来）
+    if (typeof ORIENT === 'string' && ORIENT === 'landscape' && typeof wx.setDeviceOrientation === 'function') {
+        try { wx.setDeviceOrientation({ value: 'landscape' }); } catch (e) {}
+    }
     // 触摸逆变换：clientX/clientY(CSS px) → 物理(*dpr) → 逻辑((phys-ox)/scale)
-    const toX = (clientX) => Math.round((clientX * _dpr - _ox) / _scale);
-    const toY = (clientY) => Math.round((clientY * _dpr - _oy) / _scale);`;
+    const toX = (clientX) => Math.round((clientX * layout.dpr - layout.ox) / layout.scale);
+    const toY = (clientY) => Math.round((clientY * layout.dpr - layout.oy) / layout.scale);`;
 if (!surfaceAnchor.test(js)) die('createWechatSurface 锚点未找到');
 js = js.replace(surfaceAnchor, surfaceInject);
 
@@ -197,6 +226,14 @@ const renderReplace = `    // 微信端：先按物理尺寸清全屏，再设�
     if (_wx) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, _wx.physW, _wx.physH);
+        // 宽窗口（横屏 / PC 拉宽）：两侧留白铺深色底 + 竖亮边，别露透明底
+        if (_wx.physW > _wx.physH * 1.02) {
+            ctx.fillStyle = '#050f24';
+            ctx.fillRect(0, 0, _wx.physW, _wx.physH);
+            ctx.fillStyle = 'rgba(94,200,255,0.16)';
+            ctx.fillRect(_wx.ox - 1, 0, 1, _wx.physH);
+            ctx.fillRect(_wx.ox + VIEW_W * _wx.scale, 0, 1, _wx.physH);
+        }
         ctx.setTransform(_wx.scale, 0, 0, _wx.scale, _wx.ox, _wx.oy);
     } else {
         ctx.clearRect(0, 0, VIEW_W, VIEW_H);
@@ -418,7 +455,9 @@ js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\
     "        recordsEmpty: '暂无战绩，开一局试试', recordsClose: '✕  关闭', restartGame: '重玩游戏', help: '玩法帮助',\r\n" +
     "        backHome: '返回首页', resume: '继续游戏', home: '首页',\r\n" +
     "        settings: '设置', settingsLabel: '游戏设置', musicLabel: '背景音乐', sfxLabel: '游戏音效',\r\n" +
-    "        languageLabel: '界面语言', mapSizeLabel: '地图大小', mapSizeSmall: '小', mapSizeMedium: '中', mapSizeLarge: '大', rightHandLabel: '右手+横屏', leftHandLabel: '左手+竖屏', on: '开', off: '关', panelClose: '✕  返回',\r\n" +
+    "        languageLabel: '界面语言', mapSizeLabel: '地图大小', mapSizeSmall: '小', mapSizeMedium: '中', mapSizeLarge: '大', rightHandLabel: '右手操作', leftHandLabel: '左手操作',\r\n" +
+    "        orientLabel: '屏幕方向', orientPortrait: '竖屏', orientLandscape: '横屏', orientUnsupported: '当前微信版本不支持切换屏幕方向',\r\n" +
+    "        on: '开', off: '关', panelClose: '✕  返回',\r\n" +
     "        recordRow: '{0}. {1} 分 · {2}-{3} · 击败 {4} · {5}',\r\n" +
     "        helpClose: '✕  关闭', helpNext: '下一提示 →', helpHeader: '怎么玩 · ', helpTip: '帮助提示',\r\n" +
     "        helpTap1: '点迷宫道路格，龙头自动寻路', helpTap2: '仅 {0} 格内生效，细线标出实走轨迹',\r\n" +
@@ -439,7 +478,9 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     "        recordsEmpty: 'No records yet — start a run', recordsClose: '✕  CLOSE', restartGame: 'Restart Game', help: 'How to Play',\r\n" +
     "        backHome: 'Back to Home', resume: 'Resume', home: 'Home',\r\n" +
     "        settings: 'Settings', settingsLabel: 'Game Settings', musicLabel: 'Background Music', sfxLabel: 'Sound Effects',\r\n" +
-    "        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L', rightHandLabel: 'Right + Landscape', leftHandLabel: 'Left + Portrait', on: 'ON', off: 'OFF', panelClose: '✕  BACK',\r\n" +
+    "        languageLabel: 'Language', mapSizeLabel: 'Map Size', mapSizeSmall: 'S', mapSizeMedium: 'M', mapSizeLarge: 'L', rightHandLabel: 'Right-handed', leftHandLabel: 'Left-handed',\r\n" +
+    "        orientLabel: 'Screen', orientPortrait: 'Portrait', orientLandscape: 'Landscape', orientUnsupported: 'This WeChat version cannot switch orientation',\r\n" +
+    "        on: 'ON', off: 'OFF', panelClose: '✕  BACK',\r\n" +
     "        recordRow: '{0}. {1} pts · {2}-{3} · {4} kills · {5}',\r\n" +
     "        helpClose: '✕  CLOSE', helpNext: 'NEXT TIP →', helpHeader: 'How to Play · ', helpTip: 'HELP TIP',\r\n" +
     "        helpTap1: 'Tap a maze tile to auto-steer', helpTap2: 'Within {0} tiles; thin line shows route',\r\n" +
@@ -466,6 +507,27 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     const lhAnchor = "let LEFT_HAND = loadString('maze-hunter-left-hand') === 'on';";
     if (!js.includes(lhAnchor)) die('tip 动态化：LEFT_HAND 锚点未找到');
     js = js.replace(lhAnchor, lhAnchor + '\r\nrefreshTip(); // 启动即按已保存的左右手布局刷新提示文案');
+}
+
+// 2c. 屏幕方向（老泡儿 2026-12-28 wx.setDeviceOrientation 能力）：取向持久化 + 运行期切换。
+{
+    const anchor = 'refreshTip(); // 启动即按已保存的左右手布局刷新提示文案';
+    if (!js.includes(anchor)) die('ORIENT 锚点未找到');
+    js = js.replace(anchor, anchor + '\r\n' + [
+        '/** 屏幕方向（老泡儿 2026-12-28 接入 wx.setDeviceOrientation 能力）：',
+        ' *  game.json 初始固定竖屏；玩家在设置里切「横屏」后运行期调接口横过来，选择持久化。',
+        ' *  宽窗口（手机横屏 / PC 把窗口拉宽）时，摇杆与开火键搬到画面两侧留白，312×600 画面仍等比居中。 */',
+        "let ORIENT = loadString('maze-hunter-orient') === 'landscape' ? 'landscape' : 'portrait';",
+        'function applyOrientation(value) {',
+        "    const v = value === 'landscape' ? 'landscape' : 'portrait';",
+        '    ORIENT = v;',
+        "    try { saveString('maze-hunter-orient', v); } catch (e) {}",
+        '    try {',
+        "        if (typeof wx !== 'undefined' && typeof wx.setDeviceOrientation === 'function')",
+        "            wx.setDeviceOrientation({ value: v });",
+        '    } catch (e) {}',
+        '}',
+    ].join('\r\n'));
 }
 
 // ============================================================
@@ -1854,8 +1916,9 @@ function drawTouchControls(ctx, app) {
     }
     // 摇杆
     const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;
-    const jx = lh ? (VIEW_W - JOYSTICK.x) : JOYSTICK.x;
-    const jy = JOYSTICK.y, jr = JOYSTICK.r, jk = JOYSTICK.knob;
+    const _ctl = ctrlLayout();
+    const jx = _ctl.stick.x;
+    const jy = _ctl.stick.y, jr = JOYSTICK.r, jk = JOYSTICK.knob;
     const joyActive = app.control.joyId >= 0;
     const jg = ctx.createRadialGradient(jx - jr * 0.35, jy - jr * 0.35, 3, jx, jy, jr);
     jg.addColorStop(0, 'rgba(64,150,230,0.34)'); jg.addColorStop(1, 'rgba(8,24,52,0.82)');
@@ -1883,7 +1946,7 @@ function drawTouchControls(ctx, app) {
     drawKeyHint(ctx, t('keyMove'), jx, jy + jr + 9); // PC 热键名：摇杆 = WASD / 方向键
     // 开始/暂停按钮已挪顶栏（老泡儿 2026-12-22 重排），底栏只留摇杆 + 开火
     // 开火大钮：呼吸光晕 + 径向渐变 + 双层描边 + 冷却环（热区 x>212,y>472 不变）
-    const fx = lh ? 56 : (VIEW_W - 56), fy = y + 64;
+    const fx = _ctl.fire.x, fy = _ctl.fire.y;
     const cooling = app.game.playerBulletLoad;
     const breath = 0.5 + 0.5 * Math.sin(Date.now() / 340);
     const fg = ctx.createRadialGradient(fx - 9, fy - 10, 3, fx, fy, 30);
@@ -4343,19 +4406,44 @@ function drawFriendsPanel(ctx, app) {
     text(ctx, t('panelClose'), rc.x, rc.y, 14, '#fff', 'center', '800');
 }
 function drawSettingsRow(ctx, x, y, label, value, on) {
-    uiGlass(ctx, x, y, 236, 44, 12, 0.62);
+    uiGlass(ctx, x, y, 236, 40, 12, 0.62);
     ctx.save(); ctx.strokeStyle = on ? 'rgba(49,226,200,0.65)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = 1;
-    roundedRect(ctx, x + 0.5, y + 0.5, 235, 43, 12); ctx.stroke(); ctx.restore();
-    text(ctx, label, x + 14, y + 22, 14, '#d6ebf7', 'left', '700');
+    roundedRect(ctx, x + 0.5, y + 0.5, 235, 39, 12); ctx.stroke(); ctx.restore();
+    text(ctx, label, x + 14, y + 20, 14, '#d6ebf7', 'left', '700');
     // 胶囊状态开关：右侧 44x22，青色=开、灰蓝=关
-    const swX = x + 236 - 56, swY = y + 11;
+    const swX = x + 236 - 56, swY = y + 9;
     uiGlass(ctx, swX, swY, 44, 22, 11, on ? 0.95 : 0.55);
     ctx.save(); ctx.strokeStyle = on ? 'rgba(49,226,200,0.9)' : 'rgba(140,170,195,0.55)'; ctx.lineWidth = 1;
     roundedRect(ctx, swX + 0.5, swY + 0.5, 43, 21, 11); ctx.stroke(); ctx.restore();
     ctx.fillStyle = on ? '#9dffe4' : '#9fb6c4';
     ctx.beginPath(); ctx.arc(on ? swX + 33 : swX + 11, swY + 11, 8, 0, Math.PI * 2); ctx.fill();
     // 值文字放开关胶囊左侧，不压胶囊
-    if (value) text(ctx, value, swX - 10, y + 22, 11, '#9fc3d1', 'right');
+    if (value) text(ctx, value, swX - 10, y + 20, 11, '#9fc3d1', 'right');
+}
+/** 控制键几何（老泡儿 2026-12-28 横竖屏）：默认在 312×600 画面底栏内；
+ *  窗口够宽（手机横屏 / PC 把窗口拉宽）且两侧留白各 ≥104 逻辑像素时，摇杆与开火键搬到画面外侧留白
+ *  （拇指自然落点），左手模式左右对调。返回逻辑坐标，触摸逆变换后直接可用。 */
+function ctrlLayout() {
+    const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;
+    const barY = HUD_TOP + MAP_ROWS * CELL;
+    const fallback = {
+        wide: false,
+        stick: { x: lh ? VIEW_W - JOYSTICK.x : JOYSTICK.x, y: JOYSTICK.y },
+        fire: { x: lh ? 56 : VIEW_W - 56, y: barY + 64 },
+    };
+    const L = globalThis.__wxLayout;
+    if (!L || !(L.physW > L.physH * 1.02) || !(L.scale > 0)) return fallback;
+    const leftW = L.ox / L.scale;
+    const rightW = (L.physW - L.ox - VIEW_W * L.scale) / L.scale;
+    if (leftW < 104 || rightW < 104) return fallback;
+    const y = VIEW_H - 88;
+    const stickLeft = { x: -leftW / 2, y };
+    const stickRight = { x: VIEW_W + rightW / 2, y };
+    return {
+        wide: true,
+        stick: lh ? stickRight : stickLeft,
+        fire: lh ? stickLeft : stickRight,
+    };
 }
 /** 地图大小是否锁定（老泡儿 2026-12-27 定，2026-12-28 复核补漏）：
  *  只要这一局还没结束，一律锁死——正在玩、暂停、清场倒计时、**过关结算页**、暂停后回首页都算；
@@ -4388,15 +4476,18 @@ function drawSettingsMapRow(ctx, x, y, app) {
 function drawSettingsPanel(ctx, app) {
     const cx = VIEW_W / 2, cy = VIEW_H / 2;
     drawPanelBase(ctx, t('settings'), uiFlag);
+    // 5 行 × 40 高、42 间距（老泡儿 2026-12-28 加「屏幕方向」后压紧排版），地图档位与关闭键位置不动
     const x = cx - 118, y0 = cy - 114;
     drawSettingsRow(ctx, x, y0, t('musicLabel'), MUSIC_ON ? t('on') : t('off'), MUSIC_ON);
-    drawSettingsRow(ctx, x, y0 + 46, t('sfxLabel'), SFX_ON ? t('on') : t('off'), SFX_ON);
+    drawSettingsRow(ctx, x, y0 + 42, t('sfxLabel'), SFX_ON ? t('on') : t('off'), SFX_ON);
     // 老泡儿 2026-12-27：语言开关跟 LANG 联动——中文=开（右/青），English=关（左/灰），切了有图上反馈
-    drawSettingsRow(ctx, x, y0 + 92, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');
-    drawSettingsRow(ctx, x, y0 + 138, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
+    drawSettingsRow(ctx, x, y0 + 84, t('languageLabel'), LANG === 'zh' ? '中文' : 'English', LANG === 'zh');
+    drawSettingsRow(ctx, x, y0 + 126, t(LEFT_HAND ? 'leftHandLabel' : 'rightHandLabel'), LEFT_HAND ? t('on') : t('off'), LEFT_HAND);
+    // 屏幕方向：竖屏=关、横屏=开（wx.setDeviceOrientation，基础库 2.26.0+；旧版本点了给提示）
+    drawSettingsRow(ctx, x, y0 + 168, t('orientLabel'), ORIENT === 'landscape' ? t('orientLandscape') : t('orientPortrait'), ORIENT === 'landscape');
     // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
     if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
-        drawSettingsMapRow(ctx, x, y0 + 184, app);
+        drawSettingsMapRow(ctx, x, y0 + 214, app);
     }
     const rc = PANEL_CLOSE;
     uiGlass(ctx, rc.x - rc.w / 2, rc.y - rc.h / 2, rc.w, rc.h, 12, 0.8);
@@ -4415,13 +4506,14 @@ function drawSettingsPanel(ctx, app) {
     js = js.replace(hcAnchor, hcAnchor + '\r\n' +
         '    const HELP_CLOSE = { x: 98, y: 441, w: 108, h: 30 };\r\n' +
         '    const PANEL_CLOSE = { x: 156, y: 470, w: 116, h: 30 };\r\n' +
-        '    const SET_MUSIC = { x: 156, y: 211, w: 236, h: 44 };\r\n' +
-        '    const SET_SFX = { x: 156, y: 257, w: 236, h: 44 };\r\n' +
-        '    const SET_LANG = { x: 156, y: 303, w: 236, h: 44 };\r\n' +
-        '    const SET_LEFT = { x: 156, y: 349, w: 236, h: 44 };\r\n' +
-        '    const SET_MAP_SMALL = { x: 152, y: 392, w: 40, h: 28 };\r\n' +
-        '    const SET_MAP_MEDIUM = { x: 196, y: 392, w: 40, h: 28 };\r\n' +
-        '    const SET_MAP_LARGE = { x: 240, y: 392, w: 40, h: 28 };\r\n' +
+        '    const SET_MUSIC = { x: 156, y: 206, w: 236, h: 40 };\r\n' +
+        '    const SET_SFX = { x: 156, y: 248, w: 236, h: 40 };\r\n' +
+        '    const SET_LANG = { x: 156, y: 290, w: 236, h: 40 };\r\n' +
+        '    const SET_LEFT = { x: 156, y: 332, w: 236, h: 40 };\r\n' +
+        '    const SET_ORIENT = { x: 156, y: 374, w: 236, h: 40 };\r\n' +
+        '    const SET_MAP_SMALL = { x: 152, y: 422, w: 40, h: 28 };\r\n' +
+        '    const SET_MAP_MEDIUM = { x: 196, y: 422, w: 40, h: 28 };\r\n' +
+        '    const SET_MAP_LARGE = { x: 240, y: 422, w: 40, h: 28 };\r\n' +
         '    const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };\r\n' +
         '    const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };\r\n' +
         '    const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };\r\n' +
@@ -4518,6 +4610,18 @@ function drawSettingsPanel(ctx, app) {
                 LEFT_HAND = !LEFT_HAND;
                 saveString('maze-hunter-left-hand', LEFT_HAND ? 'on' : 'off');
                 if (typeof refreshTip === 'function') refreshTip();
+                return true;
+            }
+            if (nearRect(SET_ORIENT, x, y)) {
+                // 横竖屏切换（老泡儿 2026-12-28）：调 wx.setDeviceOrientation，成功后窗口尺寸变了由
+                // createWechatSurface 的 onWindowResize/onDeviceOrientationChange 重排；选择持久化。
+                const next = ORIENT === 'landscape' ? 'portrait' : 'landscape';
+                if (typeof wx === 'undefined' || typeof wx.setDeviceOrientation !== 'function') {
+                    app.setBanner(t('orientUnsupported'));
+                    return true;
+                }
+                applyOrientation(next);
+                app.setBanner(next === 'landscape' ? t('orientLandscape') : t('orientPortrait'));
                 return true;
             }
             if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
@@ -4631,8 +4735,12 @@ function drawSettingsPanel(ctx, app) {
             if (nearRect(RESTART_GAME, x, y)) { app.restartGame(); return true; }
             return true;
         }
-        // ⑥ 战斗中：开火 / 点击引导（左手玩家：开火炮台搬到左下角）
-        if (y > VIEW_H - 128 && (LEFT_HAND ? x < 100 : x > VIEW_W - 100)) {
+        // ⑥ 战斗中：开火 / 点击引导（左手玩家：开火炮台搬到左下角；宽窗口开火键在画面外侧留白）
+        const _fc = ctrlLayout();
+        const fireHit = _fc.wide
+            ? Math.hypot(x - _fc.fire.x, y - _fc.fire.y) <= 40
+            : (y > VIEW_H - 128 && (LEFT_HAND ? x < 100 : x > VIEW_W - 100));
+        if (fireHit) {
             app.game.shoot(); control.fire = true;
             if (devNet) devNet.sendIntent({ shoot: true });
             setTimeout(() => { control.fire = false; }, 100);
@@ -4697,12 +4805,16 @@ function drawSettingsPanel(ctx, app) {
         'globalThis.__mazeTest.SET_SFX = SET_SFX;\r\n' +
         'globalThis.__mazeTest.SET_LANG = SET_LANG;\r\n' +
         'globalThis.__mazeTest.SET_LEFT = SET_LEFT;\r\n' +
+        'globalThis.__mazeTest.SET_ORIENT = SET_ORIENT;\r\n' +
         'globalThis.__mazeTest.SET_MAP_SMALL = SET_MAP_SMALL;\r\n' +
         'globalThis.__mazeTest.SET_MAP_MEDIUM = SET_MAP_MEDIUM;\r\n' +
         'globalThis.__mazeTest.SET_MAP_LARGE = SET_MAP_LARGE;\r\n' +
         'globalThis.__mazeTest.getMapSize = () => MAP_SIZE;\r\n' +
         'globalThis.__mazeTest.mapSizeCycle = mapSizeCycle;\r\n' +
         'globalThis.__mazeTest.getLeftHand = () => LEFT_HAND;\r\n' +
+        'globalThis.__mazeTest.getOrient = () => ORIENT;\r\n' +
+        'globalThis.__mazeTest.applyOrientation = applyOrientation;\r\n' +
+        'globalThis.__mazeTest.ctrlLayout = ctrlLayout;\r\n' +
         'globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\r\n' +
         'globalThis.__mazeTest.getSfxOn = () => SFX_ON;\r\n' +
         'globalThis.__mazeTest.getMusicOn = () => MUSIC_ON;\r\n');
@@ -5305,12 +5417,16 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
         'globalThis.__mazeTest.SET_SFX = SET_SFX;\r\n' +
         'globalThis.__mazeTest.SET_LANG = SET_LANG;\r\n' +
         'globalThis.__mazeTest.SET_LEFT = SET_LEFT;\r\n' +
+        'globalThis.__mazeTest.SET_ORIENT = SET_ORIENT;\r\n' +
         'globalThis.__mazeTest.SET_MAP_SMALL = SET_MAP_SMALL;\r\n' +
         'globalThis.__mazeTest.SET_MAP_MEDIUM = SET_MAP_MEDIUM;\r\n' +
         'globalThis.__mazeTest.SET_MAP_LARGE = SET_MAP_LARGE;\r\n' +
         'globalThis.__mazeTest.getMapSize = () => MAP_SIZE;\r\n' +
         'globalThis.__mazeTest.mapSizeCycle = mapSizeCycle;\r\n' +
         'globalThis.__mazeTest.getLeftHand = () => LEFT_HAND;\r\n' +
+        'globalThis.__mazeTest.getOrient = () => ORIENT;\r\n' +
+        'globalThis.__mazeTest.applyOrientation = applyOrientation;\r\n' +
+        'globalThis.__mazeTest.ctrlLayout = ctrlLayout;\r\n' +
         'globalThis.__mazeTest.drawHud = drawHud;\r\n' +
         'globalThis.__mazeTest.drawSettingsPanel = drawSettingsPanel;\r\n' +
         'globalThis.__mazeTest.drawOverlay = drawOverlay;\r\n' +
@@ -6065,16 +6181,26 @@ if (process.env.MAZE_RELEASE === '1') {
     const beforeTouch = js;
     js = js.replace(
         "const inJoystick = (x, y) => Math.hypot(x - JOYSTICK.x, y - JOYSTICK.y) <= JOYSTICK.r + 12;",
-        "const inJoystick = (x, y) => Math.hypot(x - (LEFT_HAND ? VIEW_W - JOYSTICK.x : JOYSTICK.x), y - JOYSTICK.y) <= JOYSTICK.r + 12;");
+        "const inJoystick = (x, y) => {\r\n" +
+        "        const S = ctrlLayout().stick;\r\n" +
+        "        return Math.hypot(x - S.x, y - S.y) <= JOYSTICK.r + 12;\r\n" +
+        "    };");
     js = js.replace(
         "const inFire = (x, y) => x > VIEW_W - 100 && y > VIEW_H - 128;",
-        "const inFire = (x, y) => LEFT_HAND ? (x < 100 && y > VIEW_H - 128) : (x > VIEW_W - 100 && y > VIEW_H - 128);");
+        "const inFire = (x, y) => {\r\n" +
+        "        const L = ctrlLayout();\r\n" +
+        "        if (L.wide) return Math.hypot(x - L.fire.x, y - L.fire.y) <= 40;\r\n" +
+        "        return LEFT_HAND ? (x < 100 && y > VIEW_H - 128) : (x > VIEW_W - 100 && y > VIEW_H - 128);\r\n" +
+        "    };");
     js = js.replace(
-        "const dx = x - JOYSTICK.x;",
-        "const dx = x - (LEFT_HAND ? VIEW_W - JOYSTICK.x : JOYSTICK.x);");
+        "const dx = x - JOYSTICK.x;\n            const dy = y - JOYSTICK.y;",
+        "const S = ctrlLayout().stick;\n            const dx = x - S.x;\n            const dy = y - S.y;");
     js = js.replace(
         "if (x < VIEW_W * 0.6 && touchId < 0) {",
-        "if ((LEFT_HAND ? x > VIEW_W * 0.4 : x < VIEW_W * 0.6) && touchId < 0) {");
+        "// 宽窗口：画面外侧留白只放摇杆/开火，按在留白空白处不启动滑动转向\r\n" +
+        "        const _wide = ctrlLayout().wide;\r\n" +
+        "        if ((_wide && (x < 0 || x > VIEW_W))) return;\r\n" +
+        "        if ((LEFT_HAND ? x > VIEW_W * 0.4 : x < VIEW_W * 0.6) && touchId < 0) {");
     if (js === beforeTouch) die('左手玩家：触摸段锚点未找到（inJoystick/inFire/半屏）');
 }
 const header = `/**
