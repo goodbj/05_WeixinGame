@@ -10010,7 +10010,7 @@ function boot() {
                 wx.authorize({
                     scope: 'scope.WxFriendInteraction',
                     success: () => openHomePanel('friends'),
-                    fail: (err) => { const _m = (err && err.errMsg) || ''; if (_m.indexOf('deny') >= 0 || _m.indexOf('cancel') >= 0) { if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth')); return; } openHomePanel('friends'); },
+                    fail: (err) => { const _m = (err && err.errMsg) || 'fail'; try { console.warn('[friends] authorize fail:', _m); } catch (e) {} if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth') + '（' + String(_m).replace(/^authorize:fail */i, '').slice(0, 40) + '）'); },
                 });
                 return;
             } catch (e) {}
@@ -10606,7 +10606,8 @@ function boot() {
                     globalThis.__mazeSubscribe((ok, why) => {
                         try {
                             if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
-                                const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail'));
+                                const detail = (!ok && why && why !== 'reject') ? String(why).replace(/^requestSubscribeMessage:fail */i, '').slice(0, 50) : '';
+                                const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail') + (detail ? '：' + detail : ''));
                                 wx.showToast({ title: msg, icon: 'none', duration: 2000 });
                             }
                         } catch (e) {}
@@ -11351,7 +11352,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                                                 url: SUBSCRIBE_API,
                                                 method: 'POST',
                                                 header: { 'content-type': 'application/json' },
-                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.2', page: '' },
+                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.3', page: '' },
                                                 success: (res) => { subscribeState.registered = (res && res.statusCode === 200 && res.data && res.data.ok) ? 'ok' : ('fail:' + (res && res.statusCode)); },
                                                 fail: (err) => { subscribeState.registered = 'fail:' + ((err && err.errMsg) || ''); }
                                             });
@@ -11366,9 +11367,17 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                         done(false, r === 'reject' ? 'reject' : (r || 'fail'));
                     }
                 },
-                fail: (err) => { subscribeState.asked = true; subscribeState.result = (err && err.errMsg) || 'fail'; done(false, 'fail'); }
+                fail: (err) => {
+                    const em = (err && err.errMsg) || 'fail';
+                    subscribeState.asked = true;
+                    subscribeState.result = em;
+                    const low = String(em).toLowerCase();
+                    if (low.indexOf('cancel') >= 0 || low.indexOf('deny') >= 0 || low.indexOf('reject') >= 0) { done(false, 'reject'); return; }
+                    try { console.warn('[subscribe] requestSubscribeMessage fail:', em); } catch (e) {}
+                    done(false, em);
+                }
             });
-        } catch (e) { subscribeState.result = (e && e.message) || 'error'; done(false, 'fail'); }
+        } catch (e) { subscribeState.result = (e && e.message) || 'error'; try { console.warn('[subscribe] exception:', subscribeState.result); } catch (e2) {} done(false, subscribeState.result); }
     };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };

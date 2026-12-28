@@ -7,6 +7,7 @@ var ctx = sharedCanvas.getContext('2d');
 var SCORE_KEY = 'maze_hunter_score';
 var LANG = 'zh';
 var state = 'loading'; // loading | ready | empty | error
+var failMsg = ''; // 老泡儿 2026-12-29：真机排查用，失败时把 errMsg 摘要画在副标题
 var friends = [];
 var avatarCache = {};
 var TEXT = {
@@ -105,7 +106,7 @@ function draw() {
     var h = sharedCanvas.height || 520;
     ctx.clearRect(0, 0, w, h);
     if (state === 'loading') { drawMsg(T('loading')); return; }
-    if (state === 'error') { drawMsg(T('error')); return; }
+    if (state === 'error') { drawMsg(T('error'), failMsg); return; }
     if (state === 'empty' || !friends.length) { drawMsg(T('empty'), T('emptySub')); return; }
     var k = w / 472; // 设计稿 472 宽（主域 236 逻辑 px × 2）
     var rowH = 62 * k;
@@ -171,9 +172,14 @@ function load() {
                 state = arr.length ? 'ready' : 'empty';
                 draw();
             },
-            fail: function () { state = 'error'; draw(); }
+            fail: function (err) {
+                state = 'error';
+                failMsg = String((err && err.errMsg) || '').replace(/^getFriendCloudStorage:fail */i, '').slice(0, 40);
+                try { console.warn('[friends] getFriendCloudStorage fail:', (err && err.errMsg) || ''); } catch (e) {}
+                draw();
+            }
         });
-    } catch (e) { state = 'error'; draw(); }
+    } catch (e) { state = 'error'; failMsg = String((e && e.message) || e).slice(0, 40); draw(); }
 }
 if (typeof wx.onMessage === 'function') {
     wx.onMessage(function (msg) {

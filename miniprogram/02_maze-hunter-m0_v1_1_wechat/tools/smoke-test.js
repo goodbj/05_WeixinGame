@@ -3996,6 +3996,14 @@ ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscr
     reqs[2].fail({ errMsg: 'requestSubscribeMessage:fail' });
     assert(W.subscribe.result === 'requestSubscribeMessage:fail', '失败应记录 errMsg，实为 ' + W.subscribe.result);
     assert(toasts.length === 3 && toasts[2].title === T.I18N.zh.subscribeFail, '失败应提示稍后再试，实为 ' + JSON.stringify(toasts[2]));
+    // 老泡儿 2026-12-29：失败原因要能看见（真机排查）：带 errcode 的 errMsg 摘要拼到 toast 后面
+    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
+    reqs[3].fail({ errMsg: 'requestSubscribeMessage:fail 20001 No template data return' });
+    assert(toasts.length === 4 && toasts[3].title === T.I18N.zh.subscribeFail + '：20001 No template data return', '失败 toast 应带 errMsg 摘要，实为 ' + JSON.stringify(toasts[3]));
+    // fail 回调里带 cancel/deny（用户关掉订阅弹窗）按「已取消订阅」提示
+    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
+    reqs[4].fail({ errMsg: 'requestSubscribeMessage:fail cancel' });
+    assert(toasts.length === 5 && toasts[4].title === T.I18N.zh.subscribeDeclined, 'fail 里 cancel 应提示已取消，实为 ' + JSON.stringify(toasts[4]));
     // 云端登记失败不影响订阅本身（本地已订阅、首页已订阅态照旧）
     const reqsR = [];
     const envR = makeWxEnv({
