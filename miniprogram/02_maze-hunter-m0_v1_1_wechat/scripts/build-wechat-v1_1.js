@@ -4637,12 +4637,14 @@ function drawSettingsPanel(ctx, app) {
                     const mapBtns = [[SET_MAP_SMALL, 'small'], [SET_MAP_MEDIUM, 'medium'], [SET_MAP_LARGE, 'large']];
                     for (const [b, size] of mapBtns) {
                         if (nearRect(b, x, y, 2)) {
-                            // 阵亡后回首页换档：死局直接作废（分享复活一并失效），下次开始按新档开新局。
+                            // 换档后一律作废重来（分享复活一并失效），下次开始按新档开新局。
                             // 顺序要紧（老泡儿 2026-12-28 实测：大地图玩完换小图进场还是一堆 NPC）——
                             // 必须先切档再作废：反过来的话 resetRunToIdle 里的 makeGame 按旧档位（大地图 10 条）建局，
                             // 小图开局又不走 startLevelAsync 重建，玩家进场看到的还是大图那批 NPC。
+                            // 不只阵亡死局（老泡儿 2026-12-28 复核）：重玩游戏（app.restartGame→resetRunToIdle）后是首页空闲态
+                            //（runActive=false），app.game 同样是按旧档位预设 makeGame 的（中图 8 条），换小图不重建就会沿用 8 条。
                             mapSizeCycle(size);
-                            if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
+                            resetRunToIdle();
                             return true;
                         }
                     }

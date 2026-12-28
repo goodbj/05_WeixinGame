@@ -3610,6 +3610,47 @@ ok('地图档位切换重建：大地图阵亡回首页换小图 → 进场按�
     assert(app.game.enemiesRemaining === 10 && T.TUNING.killsToWin === 10, '小图击杀目标应是 10，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
 });
 
+ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（重置）→首页换小图→开始，进场应是 3 条 NPC 不是中图的 8 条', () => {
+    const env = makeWxEnv();
+    const app = env.app, T = env.T;
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    // ① 选中图 → 开始：8 条 NPC
+    app.openHomePanel('settings');
+    env.tap(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    app.closeHomePanel();
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    while (timers.length) timers.shift()();
+    assert(app.screen === 'playing' && app.game.enemies.length === 8 && T.TUNING.enemiesOnField === 8,
+        '中图开局应是 8 条 NPC，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField);
+    // ② 玩一下 → 暂停 → 暂停卡「重玩游戏 ↻」（老泡儿说的「重置游戏」）→ 回首页空闲态
+    app.setScreen('paused');
+    env.tap(T.RESTART_GAME.x, T.RESTART_GAME.y);
+    assert(app.screen === 'home' && app.runActive === false, '重玩游戏后应回首页空闲态，实为 ' + app.screen + '/' + app.runActive);
+    // ③ 首页设置里切小图
+    env.tap(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    env.tap(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
+    assert(T.getMapSize() === 'small' && T.TUNING.enemiesOnField === 3, '换档后 TUNING 应立刻回小图预设 3，实为 ' + T.getMapSize() + '/' + T.TUNING.enemiesOnField);
+    env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    // ④ 开始 → 进场必须是 3 条（不能沿用中图 8 条那批）
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    while (timers.length) timers.shift()();
+    assert(app.screen === 'playing' && app.game.phase === 'playing', '应进入小图新局，实为 ' + app.screen + '/' + app.game.phase);
+    assert(app.game.enemies.length === 3, '小图进场应是 3 条 NPC（不能沿用中图那批 8 条），实为 ' + app.game.enemies.length);
+    assert(app.game.enemiesRemaining === 10 && T.TUNING.killsToWin === 10, '小图击杀目标应是 10，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
+    assert(app.game.maze.cols === 13 && app.game.maze.rows === 17, '小图迷宫应是 13×17，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    // ⑤ 反向：重玩游戏后换中图 → 开始应按中图预设重建（8 条 / 26×34）
+    app.setScreen('paused');
+    env.tap(T.RESTART_GAME.x, T.RESTART_GAME.y);
+    env.tap(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
+    env.tap(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
+    env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    while (timers.length) timers.shift()();
+    assert(app.game.enemies.length === 8 && app.game.maze.cols === 26 && app.game.maze.rows === 34,
+        '重置后换中图进场应是 8 条 / 26×34，实为 ' + app.game.enemies.length + ' / ' + app.game.maze.cols + '×' + app.game.maze.rows);
+});
+
 // ===== 老泡儿 2026-12-28：暴走期间整段持续沙沙 + 恐怖感加强 =====
 ok('暴走音床：整段狂暴期间持续沙沙 + 低鸣恐怖底噪（updateRage 按狂暴进出自动开关），不再只响一遍', () => {
     let oscCount = 0, noiseCount = 0;
