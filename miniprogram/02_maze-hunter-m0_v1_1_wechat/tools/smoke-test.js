@@ -3651,6 +3651,34 @@ ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（�
         '重置后换中图进场应是 8 条 / 26×34，实为 ' + app.game.enemies.length + ' / ' + app.game.maze.cols + '×' + app.game.maze.rows);
 });
 
+// ===== 老泡儿 2026-12-28：尾巴只剩 1 头时必须立刻刷果 =====
+ok('只剩一个头必刷果：玩家 1 节且场上无果 → updateFruits 立刻刷出 1 颗（不管 fruitTimer）；≥2 节不提前刷；场上有果不重复刷', () => {
+    const env = makeWxEnv();
+    const t = env.T; // env.T 就是 sb.__mazeTest
+    const seed = 8888;
+    // ① 1 节 + 无果 → 立刻刷（fruitTimer 即使 999 也得刷）
+    const g1 = t.createGame(t.generateMaze(seed), seed);
+    g1.debugSetLength(g1.player, 1);
+    g1.fruits.length = 0;
+    g1.fruitTimer = 999; // 假装很久才到 0
+    g1.updateFruits(0.016);
+    assert(g1.fruits.length === 1, '1 节且无果应立刻刷出 1 颗，实为 ' + g1.fruits.length);
+    // ② 2 节 + 无果 → 不提前刷（等 fruitTimer 归 0）
+    const g2 = t.createGame(t.generateMaze(seed), seed);
+    g2.debugSetLength(g2.player, 2);
+    g2.fruits.length = 0;
+    g2.fruitTimer = 999;
+    g2.updateFruits(0.016);
+    assert(g2.fruits.length === 0, '≥2 节不应提前刷果，实为 ' + g2.fruits.length);
+    // ③ 1 节 + 已有果 → 不重复刷（spawnFruit 最多 1 颗兜底）
+    const g3 = t.createGame(t.generateMaze(seed), seed);
+    g3.debugSetLength(g3.player, 1);
+    g3.fruits = [{ x: 1, y: 1, value: 1 }]; // 场上已有 1 颗
+    g3.fruitTimer = 999;
+    g3.updateFruits(0.016);
+    assert(g3.fruits.length === 1, '场上已有果不应重复刷，实为 ' + g3.fruits.length);
+});
+
 // ===== 老泡儿 2026-12-28：暴走期间整段持续沙沙 + 恐怖感加强 =====
 ok('暴走音床：整段狂暴期间持续沙沙 + 低鸣恐怖底噪（updateRage 按狂暴进出自动开关），不再只响一遍', () => {
     let oscCount = 0, noiseCount = 0;

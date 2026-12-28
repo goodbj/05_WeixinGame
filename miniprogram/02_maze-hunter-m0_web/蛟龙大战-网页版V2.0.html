@@ -4986,6 +4986,12 @@ class Game {
     }
     updateFruits(dt) {
         var _a, _b;
+        // 老泡儿 2026-12-28 补漏：尾巴只剩 1 头时（length=1）必须立刻刷一颗果子，不管 fruitTimer 多少。
+        // 理论：开局被打剩 1 头或只复活单头时，fruitTimer 还按旧节数算大值（30~90s），
+        // 进场很久才到 0 → 场上无果可吃。打单头就是要那颗果子（补一命）。
+        if (this.player.cells.length === 1 && this.fruits.length === 0) {
+            this.spawnFruit();
+        }
         this.fruitTimer -= dt;
         if (this.fruitTimer <= 0) {
             this.fruitTimer = TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin);
