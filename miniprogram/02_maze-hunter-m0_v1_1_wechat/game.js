@@ -10010,7 +10010,7 @@ function boot() {
                 wx.authorize({
                     scope: 'scope.WxFriendInteraction',
                     success: () => openHomePanel('friends'),
-                    fail: () => { if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth')); },
+                    fail: (err) => { const _m = (err && err.errMsg) || ''; if (_m.indexOf('deny') >= 0 || _m.indexOf('cancel') >= 0) { if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth')); return; } openHomePanel('friends'); },
                 });
                 return;
             } catch (e) {}
