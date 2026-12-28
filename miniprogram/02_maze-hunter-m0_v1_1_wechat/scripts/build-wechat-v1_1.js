@@ -5326,7 +5326,8 @@ const devNetDeclSrc = `    // 本地联调：客户端只渲染服务端权威�
 //   由 dev-net.js 的 netEnabled 一个字段拨开关：
 //     false → 纯单机（离线练习/送审微信小游戏：不创建 devNet、不连任何服务器）
 //     true  → 单机+联网都带：进游戏尝试连常开地图，连不上/断线自动回退单机，不卡死
-//   构建命令统一：node scripts/build-wechat-v1_1.js（不再有 MAZE_RELEASE 发布/开发二选一）
+//   构建命令统一：node scripts/build-wechat-v1_1.js（不再有 MAZE_RELEASE 发布/开发二选一；
+//   MAZE_RELEASE=1 仍可用：在构建末尾把联机代码剥净，产出纯单机包，见第 10 节）
 //   联网联调：
 //     1) 起本地权威中继：node server/local-relay.js 8787
 //     2) dev-net.js 改 netEnabled=true、host 填 ws://<本机局域网IP>:8787/ws
@@ -6062,144 +6063,6 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
 //     全部注入/替换完成后统一降级为 catch (e) {}；放最末尾避免碰前面替换锚点。
 js = js.replace(/catch \s*\{/g, 'catch (e) {');
 
-// 5x. 发布剥离
-if (process.env.MAZE_RELEASE === '1') {
-	    // 发布剥离：把 build 脚本自己注入的全部联机代码从产物主体 js 里按原文还原，
-	    // 剩下的主体与从未做过联网版完全一致。dev-net.js 内联在写产物时跳过（见写产物段）。
-	    // 产物体 js 用 CRLF，而下面原文用 LF，先统一成 LF（最后一步会再补回 CRLF）。
-	    js = js.replace(/\r\n/g, '\n');
-	    const r = (from, to) => {
-	        const n = js.split(from).length - 1;
-	        if (n !== 1) { const p = js.indexOf(from); const p2 = js.indexOf(from, p+1); console.error('DEBUG n='+n+' p1='+p+' line1='+js.slice(0,p).split('\n').length+' p2='+p2+' line2='+js.slice(0,p2).split('\n').length+' jsLen='+js.length); die('发布剥离：原文出现次数异常(' + n + '): ' + from.slice(0, 50)); }
-	        js = js.split(from).join(to);
-	    };
-
-	    	    // A. IIFE 注入块：开关三常量 + LocalNetClient 整类（与注入共用 devNetIifeSrc）
-	    r(devNetIifeSrc, '');
-	    // A2. 单机大地图尺寸参数随 IIFE 一起被剥了，generateMaze 调用尾巴还原成原样（13×17 标准图）
-	    js = js.split(', getSingleMapOpts())').join(')');
-
-	    // B. 快照回调 + devNet 声明 + app.netMode='single'
-    r(devNetDeclSrc, '');
-
-    // C. 主循环 isNet 分流还原
-    r(`        const netOn = !!(devNet && devNet.state === 'open');
-        const isNet = app.netMode === 'net' && netOn;
-        if (app.screen === 'playing' && !generating && !isNet)
-            app.game.update(dt);
-        // 回首页/暂停也继续 tick：心跳 ping 不停，否则服务端 20 秒判死连接 → 首页反复重连
-        if (app.netMode === 'net' && devNet) devNet.tick(dt);`,
-        `        if (app.screen === 'playing' && !generating)
-            app.game.update(dt);`);
-
-    // D. drawHome 模式选择 UI
-    r(`    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
-    if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
-        const modeY = startY + 60;
-        // 联网模式把连接状态挂到模式名后面：连接中/已连接/重连中一眼可见
-        const modeName = app.netMode === 'net'
-            ? t('netModeNet') + (app.netState === 'open' ? '·' + t('netOn')
-                : app.netState === 'connecting' ? '·' + t('netConnecting')
-                : app.netState === 'reconnecting' ? '·' + t('netReconnecting')
-                : '')
-            : t('netModeSingle');
-        text(ctx, t('switchMode') + '：' + modeName + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
-    }`, '');
-
-    // E. 首页模式切换 tap 块
-    r(`            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
-            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {
-                app.netMode = app.netMode === 'net' ? 'single' : 'net';
-                // 切回单机就断开 WS（自动重连一并停），别在首页挂条没人管的连接
-                if (app.netMode === 'single' && typeof devNet !== 'undefined' && devNet) devNet.close();
-                return true;
-            }`, '');
-
-    // F. 开始按钮 devNet.connect 及其注释
-    r(`                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
-                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();`, '');
-
-    // G. __mazeTest 探针（引用已被剥的常量/类）
-    r(`globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;`, '');
-    r(`globalThis.__mazeTest.NET_DEV = NET_DEV;`, '');
-    r(`globalThis.__mazeTest.getSingleMapOpts = getSingleMapOpts;`, '');
-    r(`globalThis.__mazeTest.MAP_PRESETS = MAP_PRESETS;`, '');
-    r(`globalThis.__mazeTest.LocalNetClient = LocalNetClient;`, '');
-
-    // H. restart 两处：只去 sendIntent 尾句，保留 restart 逻辑（单机重开按钮不能废）
-    js = js.split(" if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true });").join('');
-
-    // I. tap 战斗中开火
-    r(`            app.game.shoot(); control.fire = true;
-            if (devNet) devNet.sendIntent({ shoot: true });`,
-        `            app.game.shoot(); control.fire = true;`);
-
-    // J. 点格转向
-    r(`                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
-                if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });`,
-        `                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });`);
-
-    // K. 键盘转向
-    r(`        if (dir) {
-            app.game.setDirection(dir);
-            if (devNet) devNet.sendIntent({ turn: dir });
-        }`,
-        `        if (dir)
-            app.game.setDirection(dir);`);
-
-    // L. 键盘开火
-    r(`        if (key === ' ' || key === 'j') {
-            control.fire = true;
-            app.game.shoot();
-            if (devNet) devNet.sendIntent({ shoot: true });`,
-        `        if (key === ' ' || key === 'j') {
-            control.fire = true;
-            app.game.shoot();`);
-
-    // M. 滑动 devTurn
-    r(`        let devTurn;
-        if (Math.abs(dx) > Math.abs(dy)) {
-            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
-            app.game.setDirection(devTurn);
-        } else {
-            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
-            app.game.setDirection(devTurn);
-        }
-        if (devNet) devNet.sendIntent({ turn: devTurn });`,
-        `        if (Math.abs(dx) > Math.abs(dy))
-            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
-        else
-            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
-
-    // N. 摇杆 devTurn
-    r(`                let devTurn;
-                if (Math.abs(dx) > Math.abs(dy)) {
-                    devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
-                    app.game.setDirection(devTurn);
-                } else {
-                    devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
-                    app.game.setDirection(devTurn);
-                }
-                if (devNet) devNet.sendIntent({ turn: devTurn });`,
-        `                if (Math.abs(dx) > Math.abs(dy))
-                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
-                else
-                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
-
-    // O. 绘制渲染注入（多玩家绘制还原为单玩家）
-    r(`    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);
-    drawCreature(ctx, g.player, g.elapsed, false);`,
-        `    drawCreature(ctx, g.player, g.elapsed, false);`);
-
-    // 零残留断言（对剥离后的产物主体 js）
-    if (js.includes('devNet') || js.includes('__MAZE_DEV_NET') || js.includes('LocalNetClient') || js.includes('NET_ENABLED') || js.includes('NET_DEV'))
-        die('发布剥离：产物仍有联机代码残留，检查剥离锚点：' + (js.match(/[^\n]*devNet[^\n]*/g) || []).slice(0, 3).join(' | '));
-    if (js.includes('ws://') || js.includes('connectSocket'))
-        die('发布剥离：产物仍有网络地址/连接代码残留');
-
-    // 语法自检：剥离后的主体必须能被解析，否则肯定是哪处删歪了
-    try { new Function(js); } catch (e) { die('发布剥离：产物主体语法错误：' + e.message); }
-}
 // ============================================================
 // 8. 左手玩家：触摸命中 / 摇杆中心 / 半屏转向随左右手互换
 //    这段触摸逻辑来自网页真源（未被前面替换），构建层单点替换，不动真源文件。
@@ -6356,6 +6219,205 @@ if (process.env.MAZE_RELEASE === '1') {
      'function drawHomeAndPanel(', 'const homeAvatar = ', 'const templateMatchesView = '].forEach((k) => {
         if (!js.includes(k)) die('横屏回填自检失败：缺少 ' + k);
     });
+}
+
+// ============================================================
+// 10. 发布剥离（MAZE_RELEASE=1；老泡儿 2026-12-29 修复）
+//     2026-12-25 之后构建统一为单包不分叉（node scripts/build-wechat_v1_1.js 不再区分发布/开发），
+//     发布剥离路径一直没人跑，锚点也随横屏回填/联机补丁漂了。现改为放在「9. 横屏回填」之后，
+//     按最终产物原文（= 正常构建的 game.js 主体）逐条剥离，剥完做零残留 + 语法自检。
+//     只剥联机相关代码；单机三档地图大小（MAP_SIZE/getSingleMapOpts/applySingleMapPreset/mapSizeCycle）保留。
+// ============================================================
+if (process.env.MAZE_RELEASE === '1') {
+    js = js.replace(/\r\n/g, '\n');
+    const r = (from, to) => {
+        const n = js.split(from).length - 1;
+        if (n !== 1) die('发布剥离：原文出现次数异常(' + n + '): ' + from.slice(0, 80).replace(/\n/g, '\\n'));
+        js = js.replace(from, () => to);
+    };
+
+    // A. IIFE 注入块：只剥联机部分（DEV_NET/NET_ENABLED/NET_DEV 三常量 + LocalNetClient 整类），
+    //    单机三档地图大小代码跟联机块同住在 devNetIifeSrc 里，不能整块剥。
+    const iifeSingle = devNetIifeSrc
+        .replace(/^[\s\S]*?(?=\n    \/\/ 单机三档地图大小)/, '')
+        .replace(/\n    \/\/ 本地联调适配器[\s\S]*$/, '');
+    if (!iifeSingle.includes('let MAP_SIZE') || iifeSingle.includes('LocalNetClient') || iifeSingle.includes('NET_ENABLED'))
+        die('发布剥离：IIFE 单机子块提取失败');
+    r(devNetIifeSrc, iifeSingle);
+    // 单机版 applySingleMapPreset 入参恒 false（只有联网才跳过预设）
+    js = js.split("!!(globalThis.__mazeHunter && globalThis.__mazeHunter.netMode === 'net')").join('false');
+
+    // B. 快照回调 + devNet 声明 + app.netMode='single'
+    r(devNetDeclSrc, '');
+
+    // C. 主循环 isNet 分流还原（保留分享冻结/暴走音床兜底，去掉 netOn/isNet/tick）
+    r(`        const netOn = !!(devNet && devNet.state === 'open');
+        const isNet = app.netMode === 'net' && netOn;
+        // 分享期间游戏冻结（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
+        // 分享拉起时 sharePending=true，这期间不推进对局；30 秒兜底防止漏了 onShow 永久冻住
+        if (app.sharePending && Date.now() - (app.sharePendingAt || 0) > 30000) app.sharePending = false;
+        if (app.screen === 'playing' && !generating && !isNet && !app.sharePending)
+            app.game.update(dt);
+        // 暴走音床兜底：游戏不在进行中（阵亡/结算）就停掉，别让沙沙声一直响
+        if (app.game && app.game.rageLoopOn && app.game.phase !== 'playing') { app.game.rageLoopOn = false; sfx.stopRageLoop(); }
+        // 回首页/暂停也继续 tick：心跳 ping 不停，否则服务端 20 秒判死连接 → 首页反复重连
+        if (app.netMode === 'net' && devNet) devNet.tick(dt);`,
+        `        // 分享期间游戏冻结（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
+        // 分享拉起时 sharePending=true，这期间不推进对局；30 秒兜底防止漏了 onShow 永久冻住
+        if (app.sharePending && Date.now() - (app.sharePendingAt || 0) > 30000) app.sharePending = false;
+        if (app.screen === 'playing' && !generating && !app.sharePending)
+            app.game.update(dt);
+        // 暴走音床兜底：游戏不在进行中（阵亡/结算）就停掉，别让沙沙声一直响
+        if (app.game && app.game.rageLoopOn && app.game.phase !== 'playing') { app.game.rageLoopOn = false; sfx.stopRageLoop(); }`);
+
+    // D. drawHome 模式选择 UI
+    r(`    // 单机/联网模式选择（netEnabled 才显示；关闭则纯单机，不出任何联机入口）
+    if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED) {
+        const modeY = startY + 60;
+        // 联网模式把连接状态挂到模式名后面：连接中/已连接/重连中一眼可见
+        const modeName = app.netMode === 'net'
+            ? t('netModeNet') + (app.netState === 'open' ? '·' + t('netOn')
+                : app.netState === 'connecting' ? '·' + t('netConnecting')
+                : app.netState === 'reconnecting' ? '·' + t('netReconnecting')
+                : '')
+            : t('netModeSingle');
+        text(ctx, t('switchMode') + '：' + modeName + '（点击切换）', cx, modeY, 13, '#9fc3d1', 'center');
+    }
+`, '');
+
+    // E. 设置页「地图大小」行：去掉联网门槛，单机恒显示
+    r(`    // 地图大小：仅单机显示（联网模式地图由服务端下发，不让客户端改）
+    if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {
+        drawSettingsMapRow(ctx, x, y0 + 214, app);
+    }`,
+        `    drawSettingsMapRow(ctx, x, y0 + 214, app);`);
+
+    // E2. 设置页地图大小点击块：去掉联网门槛（单机恒进，块体原样保留）
+    r(`            if (!(typeof NET_ENABLED !== 'undefined' && NET_ENABLED) || app.netMode !== 'net') {`,
+        `            {`);
+
+    // F. 首页模式切换 tap 块
+    r(`            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑
+            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && tx >= 100 && tx <= 212 && ty >= 385 && ty <= 400) {
+                app.netMode = app.netMode === 'net' ? 'single' : 'net';
+                // 切回单机就断开 WS（自动重连一并停），别在首页挂条没人管的连接
+                if (app.netMode === 'single' && typeof devNet !== 'undefined' && devNet) devNet.close();
+                return true;
+            }
+`, '');
+
+    // G. 开始按钮 devNet.connect 及其注释
+    r(`                // 选联机后才建 WS 并走服务端权威；单机则纯本地推进
+                if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();
+`, '');
+
+    // H. 开始按钮/继续/视口重排里四处 app.netMode 门槛还原成单机原样
+    r(`                const _needRebuild = app.netMode !== 'net' && ((!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) || (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)));`,
+        `                const _needRebuild = ((!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) || (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)));`);
+    r(`                if (app.netMode !== 'net') {
+                    if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);
+                    else if (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);
+                }`,
+        `                if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);
+                else if (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);`);
+    r(`                if (app.netMode !== 'net' && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);`,
+        `                if (MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);`);
+    r(`            if (app.netMode === 'net' || MAP_SIZE !== 'small') return;`,
+        `            if (MAP_SIZE !== 'small') return;`);
+
+    // I. app 对象里 netMode 初始值
+    r(`        paused: true, started: false, netMode: 'single', shake: 0,`,
+        `        paused: true, started: false, shake: 0,`);
+
+    // J. __mazeTest 探针（引用已被剥的常量/类；getSingleMapOpts/MAP_PRESETS 是单机的保留）
+    r(`globalThis.__mazeTest.NET_ENABLED = NET_ENABLED;\n`, '');
+    r(`globalThis.__mazeTest.NET_DEV = NET_DEV;\n`, '');
+    r(`globalThis.__mazeTest.LocalNetClient = LocalNetClient;\n`, '');
+
+    // K. restart 两处：只去 sendIntent 尾句，保留 restart 逻辑（单机重开按钮不能废）
+    js = js.split(" if (typeof devNet !== 'undefined' && devNet) devNet.sendIntent({ restart: true });").join('');
+
+    // L. tap 战斗中开火
+    r(`            app.game.shoot(); control.fire = true;
+            if (devNet) devNet.sendIntent({ shoot: true });`,
+        `            app.game.shoot(); control.fire = true;`);
+
+    // M. 点格转向
+    r(`                    app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });
+                    if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });`,
+        `                    app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });`);
+
+    // N. 键盘开火 / 键盘转向
+    r(`        if (key === ' ' || key === 'j') {
+            control.fire = true;
+            app.game.shoot();
+            if (devNet) devNet.sendIntent({ shoot: true });`,
+        `        if (key === ' ' || key === 'j') {
+            control.fire = true;
+            app.game.shoot();`);
+    r(`        if (dir) {
+            app.game.setDirection(dir);
+            if (devNet) devNet.sendIntent({ turn: dir });
+        }`,
+        `        if (dir)
+            app.game.setDirection(dir);`);
+
+    // O. 滑动 devTurn
+    r(`        let devTurn;
+        if (Math.abs(dx) > Math.abs(dy)) {
+            devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+            app.game.setDirection(devTurn);
+        } else {
+            devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+            app.game.setDirection(devTurn);
+        }
+        if (devNet) devNet.sendIntent({ turn: devTurn });`,
+        `        if (Math.abs(dx) > Math.abs(dy))
+            app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+        else
+            app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
+
+    // P. 摇杆 devTurn
+    r(`                let devTurn;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    devTurn = { x: dx > 0 ? 1 : -1, y: 0 };
+                    app.game.setDirection(devTurn);
+                } else {
+                    devTurn = { x: 0, y: dy > 0 ? 1 : -1 };
+                    app.game.setDirection(devTurn);
+                }
+                if (devNet) devNet.sendIntent({ turn: devTurn });`,
+        `                if (Math.abs(dx) > Math.abs(dy))
+                    app.game.setDirection({ x: dx > 0 ? 1 : -1, y: 0 });
+                else
+                    app.game.setDirection({ x: 0, y: dy > 0 ? 1 : -1 });`);
+
+    // Q. 绘制渲染注入（多玩家绘制还原为单玩家）
+    r(`    for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);
+    drawCreature(ctx, g.player, g.elapsed, false);`,
+        `    drawCreature(ctx, g.player, g.elapsed, false);`);
+
+    // R. i18n 联机文案（模式切换 UI 已剥，文案一并去掉）
+    js = js.split("        netModeSingle: '单机', netModeNet: '联网', switchMode: '当前模式',\n").join('');
+    js = js.split("        netConnecting: '连接中…', netOn: '已连接', netReconnecting: '重连中…',\n").join('');
+    js = js.split("        netReconnect: '掉线了，正在重连…', netResumed: '已重连，继续开战',\n").join('');
+    js = js.split("        netDisconnected: '连接已断开', netFull: '房间已满，换个房间试试',\n").join('');
+    js = js.split("        netModeSingle: 'Single', netModeNet: 'Online', switchMode: 'Current mode',\n").join('');
+    js = js.split("        netConnecting: 'Connecting…', netOn: 'Connected', netReconnecting: 'Reconnecting…',\n").join('');
+    js = js.split("        netReconnect: 'Dropped — reconnecting…', netResumed: 'Reconnected, back in the fight',\n").join('');
+    js = js.split("        netDisconnected: 'Disconnected', netFull: 'Room is full — try another room',\n").join('');
+
+    // 零残留断言（对剥离后的产物主体 js）
+    if (js.includes('devNet') || js.includes('__MAZE_DEV_NET') || js.includes('LocalNetClient') || js.includes('NET_ENABLED') || js.includes('NET_DEV'))
+        die('发布剥离：产物仍有联机代码残留，检查剥离锚点：' + (js.match(/[^\n]*(devNet|__MAZE_DEV_NET|LocalNetClient|NET_ENABLED|NET_DEV)[^\n]*/g) || []).slice(0, 3).join(' | '));
+    if (js.includes('ws://') || js.includes('connectSocket'))
+        die('发布剥离：产物仍有网络地址/连接代码残留');
+    if (js.includes('netMode') || js.includes('netState'))
+        die('发布剥离：产物仍有联机模式/状态引用残留');
+
+    // 语法自检：剥离后的主体必须能被解析，否则肯定是哪处删歪了
+    try { new Function(js); } catch (e) { die('发布剥离：产物主体语法错误：' + e.message); }
+    console.log('发布剥离完成：联机代码已剥净（主体 ' + js.length + ' 字节）');
 }
 
 const header = `/**
