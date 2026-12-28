@@ -1,27 +1,40 @@
 # -*- coding: utf-8 -*-
-"""乘法格斗王推广视频 · 童声旁白 + 小程序码 一键合成（Issue goodbj/05_AI2Godot_Main#1）
+"""乘法格斗王推广视频 · 童声旁白 + 小程序码 一键合成（Issue goodbj/05_AI2Godot_Main#1 / #4）
 
-输入（已有成片）：
+铁律三（2026-12-29 老泡儿拍板，主库《微信小游戏开发铁律》）：推广物料按平台分版，文件名必标「有码 / 无码」。
+  - 有码版（默认）：画面叠小程序码 + seg6「…微信扫码，马上开战！」，只发微信生态内（视频号/朋友圈/公众号/微信群）。
+  - 无码版（--no-qr）：画面不抠码不叠码（一个码都没有），seg6 改「快来当数学小英雄！打开就能玩！」，
+    口播/贴片不含「微信 / 扫码 / 搜一搜 / 小程序」及谐音变体，只发站外（抖音/快手/B站/小红书/微博）。
+
+用法（同一脚本、同源素材出两版，防版次漂移）：
+  python make_promo_narration_qr.py            # 有码版：叠码 → * _旁白终版_有码.mp4
+  python make_promo_narration_qr.py --no-qr    # 无码版：不叠码 → * _旁白终版_无码.mp4
+
+输入（已有成片；注：该 20.4s 旧管线输入 promo_video_* 已于 733aa9c 删除留档，
+现役 24s 实机录屏版请用 make_promo_from_recording.py --variant both|qr|noqr）：
   03_乘法格斗王_物料/宣传物料/推广视频/promo_video_横版_1280x720.mp4
   03_乘法格斗王_物料/宣传物料/推广视频/promo_video_竖版_750x1334.mp4
   03_乘法格斗王_物料/宣传物料/微信小程序推广物料图片-png/（微信后台下载的视觉规范图，实际是 BMP）
 
 输出：
-  03_乘法格斗王_物料/宣传物料/推广视频/promo_video_横版_1280x720_旁白终版.mp4
-  03_乘法格斗王_物料/宣传物料/推广视频/promo_video_竖版_750x1334_旁白终版.mp4
+  有码：promo_video_横版_1280x720_旁白终版_有码.mp4
+        promo_video_竖版_750x1334_旁白终版_有码.mp4
+  无码：promo_video_横版_1280x720_旁白终版_无码.mp4
+        promo_video_竖版_750x1334_旁白终版_无码.mp4
 
 流程：
   1. edge-tts 云夏 zh-CN-YunxiaNeural 合成 6 段小朋友口吻旁白（与游戏 45 条口诀同源）
   2. 掐头去尾静音，按 80ms 间隔连续排 → 总长约 20.1s 卡进 20.4s 成片
   3. 混音：原音轨（BGM/音效/口诀）压到 0.30，旁白满音量叠上，loudnorm -16 LUFS
-  4. 从官方「扫码_手机上展示的视觉规范」图里抠出圆形小程序码（圆心 400,400 半径 345）
-  5. 做「码 + 微信扫码 马上开战」贴片：横版码 200 贴右上角(998,20)，竖版码 240 贴中部(210,400)
-  6. 16.4s（通关场景起点）起 0.35s 淡入叠码，重编视频流，音频直拷
-
-用法：python make_promo_narration_qr.py
+  4. 有码版：从官方「扫码_手机上展示的视觉规范」图里抠出圆形小程序码（圆心 400,400 半径 345）
+  5. 有码版：做「码 + 微信扫码 马上开战」贴片：横版码 200 贴右上角(998,20)，竖版码 240 贴中部(210,400)
+  6. 有码版：16.4s（通关场景起点）起 0.35s 淡入叠码，重编视频流，音频直拷；
+     无码版：跳过 4~6，混音成片直接落盘（视频流原样直拷）
 """
+import argparse
 import asyncio
 import os
+import shutil
 import subprocess
 import sys
 
@@ -40,8 +53,10 @@ SEGS = [
     ("seg3", "三乘四？十二！砰——一枪一个！"),
     ("seg4", "好多魔法口诀，边打枪边背九九乘法表！"),
     ("seg5", "打输了也不怕，原地复活接着冲！"),
-    ("seg6", "快来当数学小英雄！微信扫码，马上开战！"),
 ]
+# 收尾段 seg6：有码版带微信扫码引导；无码版（--no-qr）不含任何微信字眼（站外发用）
+SEG6_QR = ("seg6", "快来当数学小英雄！微信扫码，马上开战！")
+SEG6_NOQR = ("seg6", "快来当数学小英雄！打开就能玩！")
 GAP_MS = 80
 BG_VOLUME = 0.30
 TOTAL = 20.4
@@ -62,8 +77,8 @@ def run(cmd):
 
 
 # ---------- 1. 旁白合成 ----------
-async def synth():
-    for name, text in SEGS:
+async def synth(segs):
+    for name, text in segs:
         c = edge_tts.Communicate(text, VOICE)
         await c.save(os.path.join(WORK, name + ".mp3"))
 
@@ -171,22 +186,37 @@ def overlay_qr(video_in, overlay_png, pos, video_out):
          "-c:a", "copy", "-movflags", "+faststart", "-t", str(TOTAL), video_out])
 
 
-def main():
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description="乘法格斗王推广视频：童声旁白 +（可选）小程序码贴片")
+    ap.add_argument("--no-qr", dest="no_qr", action="store_true",
+                    help="无码版（站外发）：不抠码不叠码，seg6 改无微信字眼收尾，输出文件名带 _无码")
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    no_qr = args.no_qr
+    segs = SEGS + [SEG6_NOQR if no_qr else SEG6_QR]
+    suffix = "_无码" if no_qr else "_有码"
     os.makedirs(WORK, exist_ok=True)
-    print("[1/4] 合成童声旁白 ...")
-    asyncio.run(synth())
+    print("[1/4] 合成童声旁白（%s）..." % ("无码版" if no_qr else "有码版"))
+    asyncio.run(synth(segs))
     seg_files, starts_ms, t = [], [], 0.0
-    for name, _ in SEGS:
+    for name, _ in segs:
         f, d = trim_and_measure(name)
         seg_files.append(f)
         starts_ms.append(int(round(t * 1000)))
         t += d + GAP_MS / 1000.0
     print("    旁白总长 %.2fs，起点ms=%s" % (t, starts_ms))
 
-    print("[2/4] 抠小程序码 + 做贴片 ...")
-    code = cut_code()
-    ov_h = make_overlay(code, 200, 28, os.path.join(WORK, "overlay_h.png"))
-    ov_v = make_overlay(code, 240, 36, os.path.join(WORK, "overlay_v.png"))
+    if no_qr:
+        ov_h = ov_v = None
+        print("[2/4] 无码版：跳过抠码 / 做贴片 / 叠码")
+    else:
+        print("[2/4] 抠小程序码 + 做贴片 ...")
+        code = cut_code()
+        ov_h = make_overlay(code, 200, 28, os.path.join(WORK, "overlay_h.png"))
+        ov_v = make_overlay(code, 240, 36, os.path.join(WORK, "overlay_v.png"))
 
     pairs = [
         ("promo_video_横版_1280x720", ov_h, POS_H),
@@ -195,11 +225,15 @@ def main():
     for base, ov, pos in pairs:
         src = os.path.join(VID_DIR, base + ".mp4")
         narrated = os.path.join(WORK, base + "_旁白版.mp4")
-        final = os.path.join(VID_DIR, base + "_旁白终版.mp4")
+        final = os.path.join(VID_DIR, base + "_旁白终版" + suffix + ".mp4")
         print("[3/4] 混音", base)
         mix(src, narrated, seg_files, starts_ms)
-        print("[4/4] 叠码", base)
-        overlay_qr(narrated, ov, pos, final)
+        if no_qr:
+            print("[4/4] 无码版：不叠码，直出", base)
+            shutil.copyfile(narrated, final)
+        else:
+            print("[4/4] 叠码", base)
+            overlay_qr(narrated, ov, pos, final)
         print("     ->", final, os.path.getsize(final), "bytes")
 
 
