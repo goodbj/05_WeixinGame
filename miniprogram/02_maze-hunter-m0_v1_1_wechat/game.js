@@ -3564,10 +3564,11 @@ function __respawnDir(maze,spot){
     return opts.length?opts[Math.floor(Math.random()*opts.length)]:{x:1,y:0};
 }
 const MAP_COLS = 13; // 含边框 13 列（内圈 11）——竖屏基准
-const MAP_ROWS = 17; // 含边框 17 行（内圈 15）——竖屏 9:16
+const BASE_MAP_ROWS = 17; // 竖屏基准 17 行（含边框，内圈 15）——9:16 小图
+let MAP_ROWS = BASE_MAP_ROWS; // 当前视口行数：竖屏 17；横屏专属布局铺满 600 高 = 25（老泡儿 2026-12-28）
 const BASE_VIEW_W = MAP_COLS * CELL;       // 312 竖屏基准逻辑宽
 let VIEW_W = BASE_VIEW_W;                  // 当前逻辑视口宽：竖屏 312，横屏按动态列数拉宽（老泡儿 2026-12-28 C 档）
-const VIEW_H = MAP_ROWS * CELL + 64 + 128; // 408+192=600（顶部 HUD 64px + 底部操作栏 128px，摇杆操作区翻倍）
+const VIEW_H = BASE_MAP_ROWS * CELL + 64 + 128; // 408+192=600（竖屏：顶部 HUD 64px + 底部操作栏 128px）
 /** 横屏左右留白（逻辑像素）：摇杆/开火放这里，不压在地图上（老泡儿 2026-12-28） */
 const WIDE_GUTTER = 112;
 /** 横屏动态宽迷宫列数上限（防超宽屏生成过慢） */
@@ -6776,9 +6777,16 @@ function createWechatSurface(wx) {
         layout.physH = Math.round(wi.h * wi.dpr);
         if (canvas.width !== layout.physW) canvas.width = layout.physW;
         if (canvas.height !== layout.physH) canvas.height = layout.physH;
-        // 横屏动态宽视口（老泡儿 2026-12-28 C 档）：宽窗口按列数拉宽迷宫，左右留白放摇杆/开火
-        const viewW = wideViewCols(layout.physW, layout.physH) * CELL;
+        // 横屏专属布局（老泡儿 2026-12-28）：宽窗口按列数拉宽 + 行数铺满 600 高，中间整块给游戏场景
+        // （HUD_TOP=0），顶部图标搬左留白、小地图搬右留白、摇杆/开火仍是左右留白底；竖屏保持 13×17+顶部 64。
+        const cols = wideViewCols(layout.physW, layout.physH);
+        const viewW = cols * CELL;
         if (viewW !== VIEW_W) VIEW_W = viewW;
+        const land = cols > MAP_COLS;
+        const wantTop = land ? 0 : BASE_HUD_TOP;
+        const wantRows = land ? Math.floor(VIEW_H / CELL) : BASE_MAP_ROWS;
+        if (HUD_TOP !== wantTop) HUD_TOP = wantTop;
+        if (MAP_ROWS !== wantRows) MAP_ROWS = wantRows;
         // 逻辑比例 VIEW_W×VIEW_H 在物理画布里的缩放与居中偏移（VIEW_W/VIEW_H 在 boot 前已定义）
         layout.scale = Math.min(layout.physW / VIEW_W, layout.physH / VIEW_H);
         layout.ox = (layout.physW - VIEW_W * layout.scale) / 2;
@@ -6979,7 +6987,10 @@ function createBrowserSurface() {
 
 
 
-const HUD_TOP = 64;
+const BASE_HUD_TOP = 64;
+// 顶部 HUD 区高度（逻辑 px）：竖屏 64；横屏专属布局为 0（中间整块 0..VIEW_W×600 全给游戏场景，
+// 顶部图标搬左留白、小地图搬右留白——老泡儿 2026-12-28）
+let HUD_TOP = BASE_HUD_TOP;
 /** 底栏中心按钮几何（main.ts 触屏命中判定共用）。开始/暂停/继续三态。 */
 const PAUSE_BUTTON = {
     x: 133, // 顶栏下行：得分卡右缘 112 → 8px 缝，与敌龙计数卡等高等距
@@ -6993,6 +7004,36 @@ const JOYSTICK = {
     r: 46,
     knob: 16,
 };
+/** 宽窗口（手机横屏 / PC 拉宽）左右留白尺寸（逻辑像素）；非宽窗口或留白不足返回 null。 */
+function sideLayout() {
+    const L = globalThis.__wxLayout;
+    if (!L || !(L.physW > L.physH * 1.02) || !(L.scale > 0)) return null;
+    const leftW = L.ox / L.scale;
+    const rightW = (L.physW - L.ox - VIEW_W * L.scale) / L.scale;
+    if (leftW < 104 || rightW < 104) return null;
+    return { leftW, rightW };
+}
+/** 横屏专属布局（老泡儿 2026-12-28）：顶部图标整排搬进左留白竖排——标题 / 关卡 / 得分 / 暂停+敌龙 / 命+头。
+ *  返回逻辑坐标（左留白 x 为负）；非横屏专属布局返回 null。 */
+function landHudLayout() {
+    if (HUD_TOP !== 0) return null;
+    const S = sideLayout();
+    if (!S) return null;
+    const cx = -S.leftW / 2;
+    const cw = Math.max(80, Math.min(104, S.leftW - 16));
+    const half = (cw - 6) / 2;
+    const x0 = cx - cw / 2;
+    return {
+        side: S, cx, cw,
+        titleY: 20,
+        level: { x: x0, y: 34, w: Math.min(cw, 62), h: 22 },
+        score: { x: x0, y: 64, w: cw, h: 42 },
+        pause: { x: x0, y: 114, w: 34, h: 28 },
+        foes: { x: x0 + 40, y: 114, w: cw - 40, h: 28 },
+        lives: { x: x0, y: 150, w: half, h: 26 },
+        heads: { x: x0 + half + 6, y: 150, w: half, h: 26 },
+    };
+}
 /** 控制键几何（老泡儿 2026-12-28 横竖屏）：默认在 312×600 画面底栏内；
  *  窗口够宽（手机横屏 / PC 把窗口拉宽）且两侧留白各 ≥104 逻辑像素时，摇杆与开火键搬到画面外侧留白
  *  （拇指自然落点），左手模式左右对调。返回逻辑坐标，触摸逆变换后直接可用。 */
@@ -7004,14 +7045,11 @@ function ctrlLayout() {
         stick: { x: lh ? VIEW_W - JOYSTICK.x : JOYSTICK.x, y: JOYSTICK.y },
         fire: { x: lh ? 56 : VIEW_W - 56, y: barY + 64 },
     };
-    const L = globalThis.__wxLayout;
-    if (!L || !(L.physW > L.physH * 1.02) || !(L.scale > 0)) return fallback;
-    const leftW = L.ox / L.scale;
-    const rightW = (L.physW - L.ox - VIEW_W * L.scale) / L.scale;
-    if (leftW < 104 || rightW < 104) return fallback;
+    const S = sideLayout();
+    if (!S) return fallback;
     const y = VIEW_H - 88;
-    const stickLeft = { x: -leftW / 2, y };
-    const stickRight = { x: VIEW_W + rightW / 2, y };
+    const stickLeft = { x: -S.leftW / 2, y };
+    const stickRight = { x: VIEW_W + S.rightW / 2, y };
     return {
         wide: true,
         stick: lh ? stickRight : stickLeft,
@@ -7547,10 +7585,12 @@ function getHomeDragonImage() {
 function drawHome(ctx, app) {
     const W = VIEW_W, H = VIEW_H, cx = W / 2;
     const time = Date.now() / 1000;
-    // 全屏深空渐变，不露局内 HUD / 迷宫 / 摇杆
+    // 全屏深空渐变，不露局内 HUD / 迷宫 / 摇杆（横屏专属布局下连左右留白一起铺满）
+    const _S = sideLayout();
+    const _bx = _S ? -_S.leftW : 0, _bw = _S ? _S.leftW + W + _S.rightW : W;
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = bg; ctx.fillRect(_bx, 0, _bw, H);
     // 确定性星尘 + 柔光氛围
     for (let i = 0; i < 38; i++) {
         const sx = (i * 79 + 13) % W;
@@ -7561,7 +7601,7 @@ function drawHome(ctx, app) {
     }
     const aura = ctx.createRadialGradient(cx, 148, 12, cx, 148, 150);
     aura.addColorStop(0, 'rgba(49,226,200,0.22)'); aura.addColorStop(1, 'rgba(49,226,200,0)');
-    ctx.fillStyle = aura; ctx.fillRect(0, 0, W, 320);
+    ctx.fillStyle = aura; ctx.fillRect(_bx, 0, _bw, 320);
     // 顶部：腾讯小游戏胶囊留白（y<58 不摆任何可点元素）
     uiGlow(ctx, 'MAZE HUNTER', cx, 86, 10, 'rgba(158,220,255,0.75)', 'rgba(94,200,255,0.35)', 'center', '800');
     drawDragonEmblem(ctx, cx, 154, 1.12);
@@ -8390,17 +8430,19 @@ function drawTapSteerHelp(ctx, app) {
     drawHelpButtons(ctx);
 }
 function drawHelpPage(ctx, app) {
-    // 横屏宽视口（C 档）：帮助页与演示局按 312 竖屏列居中显示。
-    // 画之前临时把 VIEW_W 切回 312、隐藏宽布局层（ctrlLayout 回落底栏），画完原样恢复。
+    // 横屏宽视口（C 档）：帮助页与演示局按 312×600 竖屏基准居中显示。
+    // 画之前临时把 VIEW_W/HUD_TOP/MAP_ROWS 切回竖屏基准、隐藏宽布局层（ctrlLayout 回落底栏），画完原样恢复。
     const dx = viewDx();
     if (!(dx > 0)) { drawHelpPageBody(ctx, app); return; }
-    const savedW = VIEW_W, savedLayout = globalThis.__wxLayout;
+    const savedW = VIEW_W, savedLayout = globalThis.__wxLayout, savedTop = HUD_TOP, savedRows = MAP_ROWS;
     VIEW_W = BASE_VIEW_W;
+    HUD_TOP = BASE_HUD_TOP;
+    MAP_ROWS = BASE_MAP_ROWS;
     globalThis.__wxLayout = null;
     ctx.save();
     ctx.translate(dx, 0);
     try { drawHelpPageBody(ctx, app); }
-    finally { ctx.restore(); VIEW_W = savedW; globalThis.__wxLayout = savedLayout; }
+    finally { ctx.restore(); VIEW_W = savedW; globalThis.__wxLayout = savedLayout; HUD_TOP = savedTop; MAP_ROWS = savedRows; }
 }
 function drawHelpPageBody(ctx, app) {
     const W = VIEW_W, H = VIEW_H, p = app.helpPage || 0;
@@ -8599,7 +8641,75 @@ function drawSettingsPanel(ctx, app) {
     roundedRect(ctx, rcx - rc.w / 2 + 0.5, rc.y - rc.h / 2 + 0.5, rc.w - 1, rc.h - 1, 12); ctx.stroke();
     text(ctx, t('panelClose'), rcx, rc.y, 14, '#fff', 'center', '800');
 }
+/** 横屏专属 HUD（老泡儿 2026-12-28）：顶部图标整排搬进左留白，竖排——
+ *  标题 / 关卡徽章 / 得分卡 / 暂停键+敌龙计数 / 命+头。中间 0..VIEW_W 整块留给游戏场景，不再盖顶栏。 */
+function drawHudLandscape(ctx, app) {
+    const { game, hud } = app;
+    const L = landHudLayout();
+    if (!L) return;
+    const S = L.side;
+    // 两侧留白深空底（和中间迷宫区分开）
+    const bg = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    bg.addColorStop(0, '#0b1d3c'); bg.addColorStop(0.55, '#091a34'); bg.addColorStop(1, '#060f22');
+    ctx.save();
+    ctx.fillStyle = bg;
+    ctx.fillRect(-S.leftW, 0, S.leftW, VIEW_H);
+    ctx.fillRect(VIEW_W, 0, S.rightW, VIEW_H);
+    ctx.restore();
+    // 标题
+    const st = t('shortTitle');
+    uiGlow(ctx, st, L.cx, L.titleY, st.length > 6 ? 12 : 15, '#eaf6ff', 'rgba(94,200,255,0.55)', 'center', '800');
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(L.cx - 28, L.titleY + 10); ctx.lineTo(L.cx + 28, L.titleY + 10); ctx.stroke(); ctx.restore();
+    // 关卡徽章
+    const lb = L.level;
+    uiGlass(ctx, lb.x, lb.y, lb.w, lb.h, 9, 0.6);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.65)'; ctx.lineWidth = 1;
+    roundedRect(ctx, lb.x + 0.5, lb.y + 0.5, lb.w - 1, lb.h - 1, 9); ctx.stroke(); ctx.restore();
+    uiFlag(ctx, lb.x + 12, lb.y + lb.h / 2, UIK.gold);
+    uiGlow(ctx, t('level', app.round, app.level), lb.x + 23, lb.y + lb.h / 2, 12, UIK.gold, 'rgba(255,213,77,0.45)', 'left', '800');
+    // 得分主卡
+    const sc = L.score;
+    uiGlass(ctx, sc.x, sc.y, sc.w, sc.h, 10, 0.66);
+    ctx.save(); ctx.font = '600 7px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffdca0';
+    ctx.fillText('SCORE / ' + t('score'), sc.x + 8, sc.y + 10); ctx.restore();
+    const scoreStr = String(hud.score);
+    uiGlow(ctx, scoreStr, sc.x + 8, sc.y + 28, scoreStr.length >= 5 ? 14 : scoreStr.length >= 4 ? 16 : 19, UIK.gold, 'rgba(255,213,77,0.55)', 'left', '800');
+    // 暂停键
+    const pb = L.pause;
+    const over = game.phase !== 'playing' && game.phase !== 'victory_delay';
+    const playState = over || !app.started || app.paused;
+    uiGlass(ctx, pb.x, pb.y, pb.w, pb.h, 8, playState ? 0.9 : 0.72);
+    ctx.save(); ctx.strokeStyle = playState ? 'rgba(49,226,200,0.85)' : 'rgba(120,200,255,0.4)';
+    ctx.lineWidth = 1.2; roundedRect(ctx, pb.x + 0.5, pb.y + 0.5, pb.w - 1, pb.h - 1, 8); ctx.stroke(); ctx.restore();
+    uiTransport(ctx, pb.x + pb.w / 2, pb.y + pb.h / 2, playState ? 'play' : 'pause', playState ? '#a3fff0' : '#bfe3ff');
+    // 剩余敌龙计数
+    const fb = L.foes;
+    const remainFoes = Math.max(0, game.enemiesRemaining);
+    uiGlass(ctx, fb.x, fb.y, fb.w, fb.h, 8, 0.72);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,94,122,0.72)'; ctx.lineWidth = 1.2;
+    roundedRect(ctx, fb.x + 0.5, fb.y + 0.5, fb.w - 1, fb.h - 1, 8); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.fillStyle = UIK.coral;
+    ctx.beginPath(); ctx.moveTo(fb.x + 7, fb.y + 9); ctx.lineTo(fb.x + 13, fb.y + 14); ctx.lineTo(fb.x + 7, fb.y + 19); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    text(ctx, t('foes'), fb.x + 16, fb.y + 8, 7, '#ffb7c4', 'left', '700');
+    uiGlow(ctx, String(remainFoes), fb.x + fb.w - 6, fb.y + 18, 15, '#ffe27a', 'rgba(255,213,77,0.45)', 'right', '800');
+    // 命 / 头
+    const hb = L.lives, kb = L.heads;
+    uiGlass(ctx, hb.x, hb.y, hb.w, hb.h, 8, 0.62);
+    uiHeart(ctx, hb.x + 12, hb.y + 9, 4, UIK.coral);
+    ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd7e0';
+    ctx.fillText('x' + game.lives, hb.x + hb.w / 2 + 5, hb.y + 14); ctx.restore();
+    uiGlass(ctx, kb.x, kb.y, kb.w, kb.h, 8, 0.62);
+    uiCrown(ctx, kb.x + 12, kb.y + 9, 4, UIK.gold);
+    ctx.save(); ctx.font = '700 11px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffe9a8';
+    ctx.fillText('x' + (app.bankedHeadLives || 0), kb.x + kb.w / 2 + 5, kb.y + 14); ctx.restore();
+}
 function drawHud(ctx, app) {
+    if (HUD_TOP === 0) { drawHudLandscape(ctx, app); return; }
     const { game, hud } = app;
     const g = ctx.createLinearGradient(0, 0, VIEW_W, HUD_TOP);
     g.addColorStop(0, '#0b1c3c'); g.addColorStop(0.55, '#0d2a4a'); g.addColorStop(1, '#08182f');
@@ -8682,12 +8792,15 @@ function drawMiniMap(ctx, app, y) {
     const game = app && app.game;
     const maze = game && game.maze;
     if (!maze || !maze.cols || !maze.rows) return;
-    const maxW = 72, maxH = 72;
+    // 横屏专属布局：小地图搬到右留白顶部（居中于右留白，顶距 24）；竖屏仍在底栏正中
+    const S = HUD_TOP === 0 ? sideLayout() : null;
+    const maxW = S ? Math.max(48, Math.min(104, S.rightW - 14)) : 72;
+    const maxH = S ? 104 : 72;
     const scale = Math.min(maxW / maze.cols, maxH / maze.rows);
     const w = Math.max(20, Math.round(maze.cols * scale));
     const h = Math.max(20, Math.round(maze.rows * scale));
-    const bx = Math.round(VIEW_W / 2 - w / 2);
-    const by = Math.round(y + 64 - h / 2);
+    const bx = S ? Math.round(VIEW_W + S.rightW / 2 - w / 2) : Math.round(VIEW_W / 2 - w / 2);
+    const by = S ? 24 : Math.round(y + 64 - h / 2);
     ctx.save();
     ctx.fillStyle = 'rgba(4,16,30,0.72)';
     roundedRect(ctx, bx, by, w, h, 4); ctx.fill();
@@ -8861,19 +8974,23 @@ function drawFoeEdgeMarkers(ctx, app) {
 }
 function drawTouchControls(ctx, app) {
     const y = HUD_TOP + MAP_ROWS * CELL;
-    const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);
-    bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');
-    ctx.fillStyle = bg; ctx.fillRect(0, y, VIEW_W, VIEW_H - y);
-    // 确定性星尘（不消耗 rng，不动游戏状态）
-    for (let i = 0; i < 22; i++) {
-        const sx = (i * 67 + 11) % VIEW_W;
-        const sy = y + 6 + ((i * 43 + 9) % 116);
-        const tw = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 900 + i * 1.3));
-        ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.4).toFixed(3) + ')';
-        ctx.fillRect(sx, sy, 2, 2);
+    // 竖屏底栏（HUD 下方 472..600）：渐变 + 星尘 + 上沿亮线；
+    // 横屏专属布局 HUD_TOP=0、y=600，中间整块是游戏场景，不画底栏（留白底由 drawHudLandscape 画）
+    if (HUD_TOP > 0) {
+        const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);
+        bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');
+        ctx.fillStyle = bg; ctx.fillRect(0, y, VIEW_W, VIEW_H - y);
+        // 确定性星尘（不消耗 rng，不动游戏状态）
+        for (let i = 0; i < 22; i++) {
+            const sx = (i * 67 + 11) % VIEW_W;
+            const sy = y + 6 + ((i * 43 + 9) % 116);
+            const tw = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 900 + i * 1.3));
+            ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.4).toFixed(3) + ')';
+            ctx.fillRect(sx, sy, 2, 2);
+        }
+        ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
     }
-    ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);
-    // 提示文字：挪到底栏上沿、摇杆上方
+    // 提示文字：挪到底栏上沿、摇杆上方（横屏专属布局下画在右留白小地图下方）
     {
         const remainEnemies = Math.max(0, app.game.enemiesRemaining);
         let tip;
@@ -8890,7 +9007,17 @@ function drawTouchControls(ctx, app) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = app.hud.bannerTimer > 0 ? '#ffe9a8' : '#a9d4f5';
         if (app.hud.bannerTimer > 0) ctx.globalAlpha = Math.min(1, app.hud.bannerTimer / 0.4);
-        ctx.fillText(tip, VIEW_W / 2, y + 9); ctx.restore();
+        const TS = HUD_TOP === 0 ? sideLayout() : null;
+        if (TS) {
+            // 横屏：右留白小地图下沿（24+104+6）放一行小字，太长就只显示横幅/截短
+            const tx = VIEW_W + TS.rightW / 2, ty = 140;
+            const short = tip.length > 16 ? tip.slice(0, 16) + '…' : tip;
+            ctx.font = '700 8px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.fillText(short, tx, ty);
+        } else {
+            ctx.fillText(tip, VIEW_W / 2, y + 9);
+        }
+        ctx.restore();
     }
     // 摇杆（宽窗口时搬到画面外侧留白，见 ctrlLayout）
     const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;
@@ -8978,9 +9105,12 @@ function drawOverlay(ctx, app) {
     const win = game.phase === 'victory';
     const key = win ? UIK.teal : UIK.coral;
     const keySoft = win ? 'rgba(49,226,200,' : 'rgba(255,94,122,';
-    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿
+    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿（横屏专属布局下连两侧留白一起暗掉）
+    const _side = HUD_TOP === 0 ? sideLayout() : null;
+    const _lx = _side ? -_side.leftW : 0;
+    const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;
     ctx.fillStyle = 'rgba(4,14,21,0.82)';
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.fillRect(_lx, HUD_TOP, _lw, MAP_ROWS * CELL);
     // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光
     ctx.save();
     ctx.shadowColor = keySoft + '0.45)'; ctx.shadowBlur = 26;
@@ -9266,8 +9396,11 @@ function render(ctx, app, options = {}) {
     // 地图边上也能飘出地图不被裁掉，盖在龙/HUD 之上（暂停、结算等遮罩仍画在它上面）
     drawFloatTexts(ctx, game, time, cam.x - shakeX, cam.y - shakeY);
     if (app.generating) {
+        const _side = HUD_TOP === 0 ? sideLayout() : null;
+        const _lx = _side ? -_side.leftW : 0;
+        const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;
         ctx.fillStyle = 'rgba(3,10,17,0.72)';
-        ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);
+        ctx.fillRect(_lx, HUD_TOP, _lw, VIEW_H - HUD_TOP);
         text(ctx, t('generating'), VIEW_W / 2, HUD_TOP + MAP_ROWS * CELL / 2, 18, '#8affdc', 'center', '700');
     }
     if (app.screen === 'paused' && game.phase === 'playing')
@@ -9276,8 +9409,11 @@ function render(ctx, app, options = {}) {
     void hud;
 }
 function drawPauseOverlay(ctx, started, app) {
+    const _side = HUD_TOP === 0 ? sideLayout() : null;
+    const _lx = _side ? -_side.leftW : 0;
+    const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;
     ctx.fillStyle = 'rgba(3,10,17,0.66)';
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.fillRect(_lx, HUD_TOP, _lw, MAP_ROWS * CELL);
     const cx = VIEW_W / 2;
     const cy = HUD_TOP + MAP_ROWS * CELL / 2;
     const key = UIK.teal;
@@ -9757,11 +9893,6 @@ function boot() {
         else startLevelAsync(app.level + 1, true);
     };
     app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）
-    /** 首页空闲态（未开局/重玩游戏后）用的临时小图：竖屏 13×17，横屏宽视口按视口列数拉宽（~44×17），保证回首页秒开 */
-    const homeIdleOpts = () => {
-        const cols = Math.round(VIEW_W / CELL);
-        return cols > MAP_COLS ? { cols, rows: MAP_ROWS } : null;
-    };
     /** 当前视口+档位下，模板的行列数是否吻合（横竖屏切换后旧模板列数对不上 → 需要重建） */
     const templateMatchesView = (tpl) => {
         if (!tpl || !tpl.rows || !tpl.rows[0]) return false;
@@ -9778,10 +9909,16 @@ function boot() {
     };
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
-    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), homeIdleOpts()); // 启动先用小图秒开首页（横屏宽视口按视口列数），中/大图点开始再异步生成
+    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动始终先用竖屏小图 13×17 秒开首页；横屏宽图（44×25）与中/大图点开始再异步生成
     hud.mapName = currentTemplate.name;
     app.game = makeGame();
-    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;
+    // 暂停键命中：竖屏按顶栏园钮（基准坐标）；横屏专属布局按左留白暂停卡矩形（原始逻辑坐标，含负 x）
+    const nearPauseButton = (x, y) => {
+        const L = landHudLayout();
+        if (L) { const b = L.pause; return x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4; }
+        const hx = x - viewDx();
+        return Math.hypot(hx - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;
+    };
     // 键盘
     surface.onKeyDown((key) => {
         sfx.unlock();
@@ -9838,7 +9975,7 @@ function boot() {
         applyLevel(1);
         resetRunCounters();
         nextTemplateCache = null;
-        currentTemplate = generateMaze(Date.now() & 0x7fffffff, homeIdleOpts()); // 回首页先用小图秒开（横屏宽视口按视口列数），中/大图点开始再异步生成
+        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 回首页先用竖屏小图 13×17 秒开；横屏宽图/中/大图点开始再异步生成
         currentTemplate.level = 1; currentTemplate.round = 1;
         app.game = makeGame();
         hud.score = 0; hud.kills = 0; hud.time = 0;
@@ -9866,16 +10003,18 @@ function boot() {
     };
     app.helpDemo = null; app.helpDemoStep = (dt) => { if (app.helpDemo) helpDemoStep(app, dt); };
     const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;
-    // 结算页按钮命中区（与 drawOverlay 对齐）
-    const overlayCy = HUD_TOP + MAP_ROWS * CELL / 2;
-    const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;
-    const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;
+    // 结算页按钮命中区（与 drawOverlay 对齐；中心 y 随横竖屏 HUD_TOP/MAP_ROWS 实时算）
+    const overlayCenterY = () => HUD_TOP + MAP_ROWS * CELL / 2;
+    const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 30 && y <= overlayCenterY() + 68;
+    const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 76 && y <= overlayCenterY() + 108;
     const handleTap = (x, y) => {
         // 横屏宽视口（C 档）：居中类 UI 按 312 基准布局，命中前先减 viewDx() 折回基准坐标；
         // 右贴边类入口（好友榜/隐私）按右移 rdx 折回；左贴边（帮助）不动。
         const hdx = viewDx();
         const rdx = VIEW_W - BASE_VIEW_W;
         const hx = x - hdx;
+        // 横屏专属布局：中间整块是场景（HUD_TOP=0、25 行），暂定/阵亡卡中心从竖屏 268 移到 300，命中 y 同步下移
+        const vy = y - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);
         // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个
         if (app.homePanel === 'help') {
             // 只认按钮：关闭 / 下一页，点屏幕别处不翻页、不关面板
@@ -10015,19 +10154,19 @@ function boot() {
             return true;
         }
         // ③ 局内顶栏：暂停·继续（返回首页只在暂停卡/结算页，局内误触风险大）
-        if (nearPauseButton(hx, y)) {
+        if (nearPauseButton(x, y)) {
             if (app.game.phase === 'victory_delay' || app.game.phase === 'victory' || app.game.phase === 'dead') return true;
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
         // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、看广告续命），点屏幕其他位置一律吞掉
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
-            if (nearRect(OVERLAY_MAIN, hx, y)) {
+            if (nearRect(OVERLAY_MAIN, hx, vy)) {
                 if (app.game.phase === 'victory') app.nextLevel(); else restart();
                 return true;
             }
-            if (nearRect(OVERLAY_HOME, hx, y)) { app.setScreen('home'); return true; }
-            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, hx, y)) {
+            if (nearRect(OVERLAY_HOME, hx, vy)) { app.setScreen('home'); return true; }
+            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, hx, vy)) {
                 app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
                 return true;
             }
@@ -10036,14 +10175,14 @@ function boot() {
         // victory_delay 阶段不拦截：与战斗中一样支持点格引导与开火，玩家可自由吃果子。
         // ⑤ 暂停卡：继续 / 返回首页 / 重玩游戏
         if (app.screen === 'paused') {
-            if (nearRect(PAUSE_RESUME, hx, y)) {
+            if (nearRect(PAUSE_RESUME, hx, vy)) {
                 // 横竖屏切换后旧局地图列数对不上宽视口：继续时重建同关新图（命/分/尾巴原样带过去）
                 if (app.netMode !== 'net' && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);
                 else app.setScreen('playing');
                 return true;
             }
-            if (nearRect(PAUSE_HOME, hx, y)) { app.setScreen('home'); return true; }
-            if (nearRect(RESTART_GAME, hx, y)) { app.restartGame(); return true; }
+            if (nearRect(PAUSE_HOME, hx, vy)) { app.setScreen('home'); return true; }
+            if (nearRect(RESTART_GAME, hx, vy)) { app.restartGame(); return true; }
             return true;
         }
         // ⑥ 战斗中：开火 / 点击引导（左手玩家：开火炮台搬到左下角；宽窗口开火键在画面外侧留白）
@@ -10829,8 +10968,14 @@ globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;
 globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;
 globalThis.__mazeTest.drawFloatTexts = drawFloatTexts;
 globalThis.__mazeTest.drawMiniMap = drawMiniMap;
-globalThis.__mazeTest.HUD_TOP = HUD_TOP;
 globalThis.__mazeTest.CELL = CELL;
+// 横屏专属布局：HUD_TOP / MAP_ROWS 随视口动态变化，导出 getter 供测试读实时值
+Object.defineProperty(globalThis.__mazeTest, 'HUD_TOP', { get: () => HUD_TOP, enumerable: true, configurable: true });
+Object.defineProperty(globalThis.__mazeTest, 'MAP_ROWS', { get: () => MAP_ROWS, enumerable: true, configurable: true });
+globalThis.__mazeTest.BASE_HUD_TOP = BASE_HUD_TOP;
+globalThis.__mazeTest.BASE_MAP_ROWS = BASE_MAP_ROWS;
+globalThis.__mazeTest.sideLayout = sideLayout;
+globalThis.__mazeTest.landHudLayout = landHudLayout;
 // 横屏 C 档：VIEW_W 随视口动态变化，导出 getter 供测试读实时值；BASE_VIEW_W 为竖屏基准 312
 Object.defineProperty(globalThis.__mazeTest, 'VIEW_W', { get: () => VIEW_W, enumerable: true, configurable: true });
 globalThis.__mazeTest.BASE_VIEW_W = BASE_VIEW_W;

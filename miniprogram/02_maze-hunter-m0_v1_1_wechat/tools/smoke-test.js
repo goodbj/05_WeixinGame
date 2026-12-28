@@ -1786,7 +1786,7 @@ ok('暂停「重玩游戏」：与重新打开小程序同效，1-1 起全量初
     assert(src.includes("restartGame: '重玩游戏'") && src.includes("text(ctx, t('restartGame') + '  ↻'"),
         '暂停卡应有「重玩游戏 ↻」按钮');
     assert(src.includes('const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };'), '重玩按钮命中区应与暂停卡绘制一致');
-    assert(src.includes('if (nearRect(RESTART_GAME, hx, y)) { app.restartGame(); return true; }'),
+    assert(src.includes('if (nearRect(RESTART_GAME, hx, vy)) { app.restartGame(); return true; }'),
         '暂停态点重玩应走统一分发，不触发继续');
     app.level = 3; app.round = 2;
     app.hud.score = 4560; app.hud.best = 4560; app.hud.kills = 7; app.hud.time = 99;
@@ -2108,7 +2108,7 @@ ok('局部点击引导：BFS 限距（格数由 tuning.env 的 navMaxSteps 配�
 ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开', () => {
     const T = sandbox.__mazeTest;
     assert(typeof T.OVERLAY_MAIN === 'object' && T.OVERLAY_MAIN.w === 200, '结算页主按钮热区应存在且宽 200');
-    assert(src.includes('if (nearRect(OVERLAY_MAIN, hx, y)) {'), '结算页应只认主按钮推进');
+    assert(src.includes('if (nearRect(OVERLAY_MAIN, hx, vy)) {'), '结算页应只认主按钮推进');
     assert(!/return true;\s*if \(app\.game\.phase === 'victory'\) app\.nextLevel\(\); else restart\(\);/.test(src),
         '结算页不应再有「点任意处直接下一关/重开」兜底');
     assert(T.I18N.zh.tapRestart === '点击上方按钮继续' && !T.I18N.zh.tapRestart.includes('任意处'),
@@ -3975,10 +3975,12 @@ ok('窗口尺寸变化重排：onWindowResize / onDeviceOrientationChange 重算
     assert(env.T.ctrlLayout().wide === false, '转回竖屏控制键应回底栏');
 });
 
-ok('横屏动态宽迷宫（C 档）：宽视口小图拉宽 44×17、控制键落左右留白不压地图、中/大图固定尺寸居中、UI 居中可点', () => {
+ok('横屏专属三栏布局：中区整块给游戏场景（44×25）、顶部图标+摇杆进左留白、小地图+开火进右留白、UI 居中可点', () => {
     // 列数换算：竖屏 13，横屏按高铺满扣除左右各 112 留白后取整，封顶 56
     const T0 = sandbox.__mazeTest;
     assert(T0.BASE_VIEW_W === 312 && T0.VIEW_W === 312, '竖屏基准视口应保持 312，实为 ' + T0.VIEW_W);
+    assert(T0.BASE_HUD_TOP === 64 && T0.HUD_TOP === 64 && T0.BASE_MAP_ROWS === 17 && T0.MAP_ROWS === 17,
+        '竖屏基准 HUD_TOP/MAP_ROWS 应保持 64/17，实为 ' + T0.HUD_TOP + '/' + T0.MAP_ROWS);
     assert(T0.wideViewCols(750, 1624) === 13, '竖屏 wideViewCols 应返回 13 列，实为 ' + T0.wideViewCols(750, 1624));
     assert(T0.wideViewCols(1624, 750) === 44, '812×375 dpr2 横屏应得 44 列，实为 ' + T0.wideViewCols(1624, 750));
     assert(T0.wideViewCols(2340, 1080) === 44, '2340×1080 横屏应得 44 列，实为 ' + T0.wideViewCols(2340, 1080));
@@ -3989,19 +3991,41 @@ ok('横屏动态宽迷宫（C 档）：宽视口小图拉宽 44×17、控制键�
     const env = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 812, windowHeight: 375, pixelRatio: 2 }) });
     const T = env.T, app = env.app, L = env.sb.__wxLayout;
     assert(T.VIEW_W === 1056 && T.viewDx() === 372, '横屏 VIEW_W 应为 1056、居中偏移 372，实为 ' + T.VIEW_W + '/' + T.viewDx());
-    // 小图横屏拉宽为 44×17（竖屏仍是 13×17 原样）
-    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 44, rows: 17 }),
-        '横屏小图 getSingleMapOpts 应为 44×17，实为 ' + JSON.stringify(T.getSingleMapOpts()));
-    assert(app.game.maze.cols === 44 && app.game.maze.rows === 17,
-        '横屏启动首页模板应按宽视口生成 44×17，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
-    const tpl = T.generateMaze(20261228, { cols: 44, rows: 17 });
-    assert(tpl.rows.length === 17 && tpl.rows[0].length === 44 && Array.isArray(tpl.playerSpawn), 'generateMaze 44×17 宽图模板应生成成功');
-    // 控制键整圆落在左右留白里（不压在地图上）：留白各 ≥ 104 逻辑像素
-    const leftGutter = L.ox / L.scale, rightGutter = (L.physW - L.ox - T.VIEW_W * L.scale) / L.scale;
+    // 横屏专属布局：顶部 HUD 归零（中间整块给游戏场景），行数铺满 600 高 = 25 行
+    assert(T.HUD_TOP === 0 && T.MAP_ROWS === 25, '横屏 HUD_TOP 应归 0、MAP_ROWS 应铺满 600 高=25 行，实为 ' + T.HUD_TOP + '/' + T.MAP_ROWS);
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 44, rows: 25 }),
+        '横屏小图 getSingleMapOpts 应为 44×25，实为 ' + JSON.stringify(T.getSingleMapOpts()));
+    // 启动首页仍用竖屏小图 13×17 秒开（44×25 宽图点开始再异步生成）
+    assert(app.game.maze.cols === 13 && app.game.maze.rows === 17,
+        '横屏启动首页模板仍用竖屏小图 13×17 秒开，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    // 左留白 HUD 布局：整块落在 x<0 的左留白内、在摇杆（y=512 顶 466）上方，不压地图
+    const LH = T.landHudLayout();
+    assert(LH && LH.side.leftW >= 104 && LH.side.rightW >= 104,
+        '左右留白应各 ≥104 逻辑像素，实为 ' + JSON.stringify(LH && LH.side));
+    assert(LH.score.x < 0 && LH.score.x + LH.score.w <= 0 && LH.pause.x < 0 && LH.pause.x + LH.pause.w <= 0
+        && LH.heads.x + LH.heads.w <= 0, '横屏顶部图标应整排落在左留白（x<0），实为 ' + JSON.stringify(LH));
+    assert(LH.heads.y + LH.heads.h < 512 - 46, '左留白顶部图标应在摇杆上方，不打架，实为 y=' + (LH.heads.y + LH.heads.h));
+    // 控制键整圆落在左右留白里（不压在地图上）
     const cL = T.ctrlLayout();
-    assert(leftGutter >= 104 && rightGutter >= 104, '左右留白应各 ≥104 逻辑像素，实为 ' + leftGutter + '/' + rightGutter);
     assert(cL.wide && cL.stick.x + 46 < 0 && cL.fire.x - 46 > T.VIEW_W,
-        '摇杆/开火整圆都应落在地图外留白、不压地图，实为 ' + JSON.stringify(cL) + ' 留白 ' + leftGutter + '/' + rightGutter);
+        '摇杆/开火整圆都应落在地图外留白、不压地图，实为 ' + JSON.stringify(cL));
+    // 绘制：drawHud 在横屏画进左留白（文字 x<0）+ 两侧留白底，中间不盖顶栏
+    const hudTexts = [], hudRects = [];
+    const recH = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'fillText') return (...a) => { hudTexts.push(a); };
+            if (k === 'fillRect') return (...a) => { hudRects.push(a); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    T.drawHud(recH, app);
+    assert(hudTexts.length > 0 && hudTexts.every((a) => a[1] < 0), '横屏 HUD 文字应全部画在左留白（x<0），实为 ' + JSON.stringify(hudTexts.map((a) => a[1])));
+    assert(hudTexts.some((a) => String(a[0]) === T.t('shortTitle')), '横屏左留白 HUD 应含标题文字');
+    assert(hudRects.some((r) => r[0] < 0 && r[1] === 0 && r[2] >= 100 && r[3] === T.VIEW_H), '应铺左留白深空底');
+    assert(hudRects.some((r) => r[0] >= T.VIEW_W - 0.01 && r[1] === 0 && r[2] >= 100 && r[3] === T.VIEW_H), '应铺右留白深空底');
     // 首页 UI 居中后仍可点：设置齿轮（基准 156+372）
     app.setScreen('home');
     env.tap(156 + T.viewDx(), 548);
@@ -4017,12 +4041,17 @@ ok('横屏动态宽迷宫（C 档）：宽视口小图拉宽 44×17、控制键�
     const gM = T.createGame(T.generateMaze(4242, { cols: 26, rows: 34 }), 4242);
     const camM = T.cameraOf(gM);
     assert(Math.abs(camM.x + 216) < 0.01, '中图横屏应水平居中（viewW=1056 > world 624 → cam.x=-216），实为 ' + camM.x);
-    // 横屏点开始：首页空闲模板是 44×17 小图 → 模板吻合，直接进屋不闪「生成中」
+    // 横屏点开始：首页 13×17 模板与横屏 44×25 小图不吻合 → 走异步生成（先闪「生成中」），手动跑 32ms 回调落地
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
     env.tap(156 + T.viewDx(), 357);
-    assert(app.started === true && app.screen === 'playing' && app.generating === false,
-        '横屏首页模板已是 44×17 时点开始应直接开跑（不闪生成中），实为 screen=' + app.screen + ' generating=' + app.generating);
-    assert(app.game.maze.cols === 44 && app.game.maze.rows === 17, '横屏开局应为 44×17 宽图，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
-    // 横屏点格引导：点宽图右侧格子（x>312）应能命中（旧 312 边界会漏）
+    assert(app.started === true && app.screen === 'playing' && app.generating === true,
+        '横屏小图 44×25 点开始应走异步生成（generating=true），实为 screen=' + app.screen + ' generating=' + app.generating);
+    assert(timers.length >= 1, '应发起异步生成定时器');
+    timers.shift()();
+    assert(app.generating === false && app.game.maze.cols === 44 && app.game.maze.rows === 25,
+        '横屏开局应落地为 44×25 宽图，实为 ' + app.generating + ' ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    // 横屏点格引导：地图顶到 y=0（HUD_TOP=0），点宽图右侧格子（x>312）应能命中
     const g = app.game, head = g.player.cells[0];
     let target = null;
     for (let gy = 1; gy < g.maze.rows - 1 && !target; gy++) {
@@ -4032,33 +4061,52 @@ ok('横屏动态宽迷宫（C 档）：宽视口小图拉宽 44×17、控制键�
             if (p && p.length > 2) { target = { x: gx, y: gy }; break; }
         }
     }
-    assert(target, '44×17 宽图右半边应能找到可达目标格');
+    assert(target, '44×25 宽图右半边应能找到可达目标格');
     app.navGuide = null;
-    env.tap(target.x * 24 + 12, 64 + target.y * 24 + 12);
+    env.tap(target.x * 24 + 12, T.HUD_TOP + target.y * 24 + 12);
     assert(app.navGuide && app.navGuide.path.length > 0, '横屏点宽图右侧格子（x=' + (target.x * 24 + 12) + '）应触发点格引导');
-    // 横屏暂停键随卡槽居中（基准 133+372）
-    env.tap(133 + T.viewDx(), 46);
-    assert(app.screen === 'paused', '横屏点居中暂停键应进入暂停，实为 ' + app.screen);
-    // 横屏暂停卡「重玩游戏」居中可点（基准 156+372, 349）
-    env.tap(156 + T.viewDx(), 349);
+    // 小地图搬右留白顶部：左缘 x>VIEW_W、顶距 24
+    const mMoves = [];
+    const recM = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'moveTo') return (...a) => { mMoves.push(a); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    T.drawMiniMap(recM, app);
+    assert(mMoves.length > 0 && mMoves[0][0] > T.VIEW_W && Math.abs(mMoves[0][1] - 24) < 0.01,
+        '横屏小地图应画在右留白顶部（x>VIEW_W、顶距 24），实为 ' + JSON.stringify(mMoves[0]));
+    // 横屏暂停键在左留白：点 landHudLayout().pause 中心进暂停
+    env.tap(LH.pause.x + LH.pause.w / 2, LH.pause.y + LH.pause.h / 2);
+    assert(app.screen === 'paused', '横屏点左留白暂停键应进入暂停，实为 ' + app.screen);
+    // 横屏暂停卡整体下移 32（中心 300）：点「重玩游戏」应命中（基准 156+372, 349+32）
+    env.tap(156 + T.viewDx(), 349 + 32);
     assert(app.screen === 'home' && app.started === false, '横屏暂停卡点居中重玩游戏应回首页，实为 ' + app.screen);
     T.mapSizeCycle('small');
-    // 横竖屏切换钩子：进行中的横屏宽图局转回竖屏 → onResize 触发按新视口重建（generating=true）
+    // 横竖屏切换钩子：进行中的横屏 44×25 宽图局转回竖屏 → onResize 触发按新视口重建（generating=true）
     const win = { windowWidth: 812, windowHeight: 375, pixelRatio: 2 };
     let resizeCb2 = null;
     const env2 = makeWxEnv({
         getWindowInfo: () => win,
         onWindowResize: (cb) => { resizeCb2 = cb; },
     });
-    assert(env2.T.VIEW_W === 1056 && env2.app.game.maze.cols === 44, '横屏环境启动应为 44 列宽图');
-    env2.app.setScreen('playing');
-    env2.app.runActive = true;
-    env2.app.paused = false;
-    env2.app.game.phase = 'playing';
+    assert(env2.T.VIEW_W === 1056 && env2.T.HUD_TOP === 0 && env2.T.MAP_ROWS === 25,
+        '横屏环境启动应为 1056 宽、HUD_TOP=0、25 行，实为 ' + env2.T.VIEW_W + '/' + env2.T.HUD_TOP + '/' + env2.T.MAP_ROWS);
+    const timers2 = [];
+    env2.sb.setTimeout = (fn) => { timers2.push(fn); return timers2.length; };
+    env2.tap(156 + env2.T.viewDx(), 357);
+    assert(env2.app.generating === true, '横屏环境点开始应异步生成 44×25 宽图');
+    timers2.shift()();
+    assert(env2.app.game.maze.cols === 44 && env2.app.game.maze.rows === 25 && env2.app.screen === 'playing',
+        '横屏环境落地应为 44×25 宽图在局内，实为 ' + env2.app.game.maze.cols + '×' + env2.app.game.maze.rows + ' ' + env2.app.screen);
     win.windowWidth = 375; win.windowHeight = 812;
     resizeCb2();
-    assert(env2.T.VIEW_W === 312, '转回竖屏后逻辑视口应回 312，实为 ' + env2.T.VIEW_W);
-    assert(env2.app.generating === true, '进行中的宽图局转回竖屏应触发按新视口重建（generating=true），实为 ' + env2.app.generating);
+    assert(env2.T.VIEW_W === 312 && env2.T.HUD_TOP === 64 && env2.T.MAP_ROWS === 17,
+        '转回竖屏后应恢复 312 宽、HUD_TOP=64、17 行，实为 ' + env2.T.VIEW_W + '/' + env2.T.HUD_TOP + '/' + env2.T.MAP_ROWS);
+    assert(env2.app.generating === true, '进行中的横屏宽图局转回竖屏应触发按新视口重建（generating=true），实为 ' + env2.app.generating);
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
