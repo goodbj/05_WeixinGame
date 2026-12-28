@@ -95,7 +95,10 @@ global.wx = {
 global.requestAnimationFrame = (cb) => { raf = cb; return 1; };
 global.setTimeout = (fn) => { fn(); return 0; };
 try {
-  eval(fs.readFileSync(file, 'utf8'));
+  // 用 vm.runInThisContext 按脚本作用域执行 game.js（不用直接 eval）：加固版 game.js 会在顶层声明
+  // 混淆器注入的 var a,b,c... 辅助变量，直接 eval 会漏进本模块作用域，和下面的 const b 撞名报
+  // 「Identifier 'b' has already been declared」；独立脚本作用域与微信运行时一致，明文/加固版通吃。
+  require('vm').runInThisContext(fs.readFileSync(file, 'utf8'), { filename: file });
   let t = 0;
   const dbg = global.GameGlobal.__multiplicationKing;
   // ---- Issue #3 启动断言：scene 1014 进入来源 / 隐私设置 / 游戏圈按钮（都在 eval 时同步完成）----
