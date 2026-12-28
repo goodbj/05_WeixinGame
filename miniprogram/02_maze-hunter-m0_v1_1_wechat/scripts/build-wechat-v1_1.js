@@ -474,7 +474,7 @@ js = js.replace("tip: '左下摇杆移动 / 顶栏开始暂停 / 右下开火',\
     "        helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',\r\n" +
     "        tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',\r\n" +
     "        keyMove: 'WASD', keyFire: '空格', keyPause: 'P / Esc',\r\n" +
-    "        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', friendsNeedAuth: '需允许使用微信朋友信息才能看好友榜', privacyLink: '隐私保护指引', replayShare: '分享回放',\r\n" +
+    "        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', friendsNeedAuth: '需允许使用微信朋友信息才能看好友榜', friendsAuthTitle: '需要授权', friendsAuthTip: '好友榜需要读取你的微信朋友信息，允许后就能看好友榜', friendsAuthGo: '去设置', friendsAuthLater: '以后再说', friendsAuthDenied: '没授权，先看不了好友榜', friendsAuthFail: '好友榜暂时打不开', privacyLink: '隐私保护指引', replayShare: '分享回放',\r\n" +
     "        subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',\r\n");
 js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n",
     "tip: 'Left stick to move / top bar pause / bottom-right FIRE',\r\n" +
@@ -497,7 +497,7 @@ js = js.replace("tip: 'Left stick to move / top bar pause / bottom-right FIRE',\
     "        helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',\r\n" +
     "        tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',\r\n" +
     "        keyMove: 'WASD', keyFire: 'SPACE', keyPause: 'P / Esc',\r\n" +
-    "        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', friendsNeedAuth: 'Allow friend info access to see the friend ranking', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',\r\n" +
+    "        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', friendsNeedAuth: 'Allow friend info access to see the friend ranking', friendsAuthTitle: 'Permission needed', friendsAuthTip: 'The friend ranking reads your WeChat friend info. Allow it to see the ranking.', friendsAuthGo: 'Settings', friendsAuthLater: 'Later', friendsAuthDenied: 'Not authorized - no friend ranking yet', friendsAuthFail: 'Friend ranking unavailable', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',\r\n" +
     "        subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',\r\n");
 
 // tip 文案随左右手布局动态取（网页真源靠 DOM #tip，微信端无 DOM）
@@ -1840,19 +1840,61 @@ const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b
     const closeHomePanel = () => openHomePanel(null);
     // 好友榜入口（老泡儿 2026-12-29）：开放数据域 wx.getFriendCloudStorage 微信文档要求先授权 scope.WxFriendInteraction
     // （使用你的微信朋友信息）。授权必须在用户点击手势里发起：已授权直接 success 不弹窗；拒绝/失败给提示、不硬开面板。
-    const openFriendsPanel = () => {
-        if (app.screen !== 'home') return;
-        if (typeof wx !== 'undefined' && typeof wx.authorize === 'function') {
-            try {
-                wx.authorize({
-                    scope: 'scope.WxFriendInteraction',
-                    success: () => openHomePanel('friends'),
-                    fail: (err) => { const _m = (err && err.errMsg) || 'fail'; try { console.warn('[friends] authorize fail:', _m); } catch (e) {} if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth') + '（' + String(_m).replace(/^authorize:fail */i, '').slice(0, 40) + '）'); },
+    // 2026-12-29 真机「点好友榜没反应」修复：反馈改走 wx.showToast（首页能看见），之前 app.setBanner 的横幅只在局内画，首页不显示；
+    // 拒绝过的情况微信不再弹授权窗，弹 showModal 引导去设置里手动开 wx.openSetting。
+    const friendsToast = (msg) => {
+        const s = String(msg).slice(0, 45);
+        try {
+            if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
+                wx.showToast({ title: s, icon: 'none', duration: 2600 });
+                return;
+            }
+        } catch (e) {}
+        if (typeof app.setBanner === 'function') app.setBanner(s);
+    };
+    const friendsGuideSettings = () => {
+        try {
+            if (typeof wx !== 'undefined' && typeof wx.showModal === 'function') {
+                wx.showModal({
+                    title: t('friendsAuthTitle'),
+                    content: t('friendsAuthTip'),
+                    confirmText: t('friendsAuthGo'),
+                    cancelText: t('friendsAuthLater'),
+                    success: (res) => {
+                        if (!res || !res.confirm) return;
+                        try {
+                            if (typeof wx.openSetting !== 'function') { friendsToast(t('friendsAuthDenied')); return; }
+                            wx.openSetting({
+                                success: (s) => {
+                                    if (s && s.authSetting && s.authSetting['scope.WxFriendInteraction'] === true) openHomePanel('friends');
+                                    else friendsToast(t('friendsAuthDenied'));
+                                },
+                                fail: () => friendsToast(t('friendsAuthDenied'))
+                            });
+                        } catch (e2) { friendsToast(t('friendsAuthDenied')); }
+                    }
                 });
                 return;
-            } catch (e) {}
-        }
-        openHomePanel('friends');
+            }
+        } catch (e) {}
+        friendsToast(t('friendsAuthDenied'));
+    };
+    const openFriendsPanel = () => {
+        if (app.screen !== 'home') return;
+        if (typeof wx === 'undefined' || typeof wx.authorize !== 'function') { openHomePanel('friends'); return; }
+        try {
+            wx.authorize({
+                scope: 'scope.WxFriendInteraction',
+                success: () => { openHomePanel('friends'); },
+                fail: (err) => {
+                    const _m = String((err && err.errMsg) || 'authorize:fail');
+                    try { console.warn('[friends] authorize fail:', _m); } catch (e2) {}
+                    if (_m.indexOf('deny') >= 0) { friendsGuideSettings(); return; }
+                    // 其他失败（隐私指引没声明 / 平台没给权限等）：原因直接弹出来，别再「点了没反应」
+                    friendsToast(t('friendsAuthFail') + '：' + _m.replace(/^authorize:fail */i, '').slice(0, 28));
+                },
+            });
+        } catch (e3) { friendsToast(t('friendsAuthFail')); }
     };`);
     // app 对象创建后立刻注入标准状态机字段
     const appObjAnchor = "    const app = {\r\n        game: null, hud, control, surface, level: 1, round: 1,";
@@ -4700,18 +4742,9 @@ function drawSettingsPanel(ctx, app) {
             if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
             if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }
             if (nearHome(HOME_SUBSCRIBE, x, y)) {
-                // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度
-                if (typeof globalThis.__mazeSubscribe === 'function') {
-                    globalThis.__mazeSubscribe((ok, why) => {
-                        try {
-                            if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
-                                const detail = (!ok && why && why !== 'reject') ? String(why).replace(/^requestSubscribeMessage:fail */i, '').slice(0, 50) : '';
-                                const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail') + (detail ? '：' + detail : ''));
-                                wx.showToast({ title: msg, icon: 'none', duration: 2000 });
-                            }
-                        } catch (e) {}
-                    });
-                }
+                // 订阅消息必须在「用户点击的 touchend」同步栈里申请（小游戏端硬规矩，老泡儿 2026-12-29 真机踩坑）：
+                // 这里 touchstart 只记一笔，真正的 requestSubscribeMessage 在 boot 的 onTouchEnd 里同步调
+                try { if (typeof globalThis.__mazeSubscribeArm === 'function') globalThis.__mazeSubscribeArm(); } catch (e) {}
                 return true;
             }
             if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }
@@ -5947,7 +5980,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                                                 url: SUBSCRIBE_API,
                                                 method: 'POST',
                                                 header: { 'content-type': 'application/json' },
-                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.3', page: '' },
+                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.4', page: '' },
                                                 success: (res) => { subscribeState.registered = (res && res.statusCode === 200 && res.data && res.data.ok) ? 'ok' : ('fail:' + (res && res.statusCode)); },
                                                 fail: (err) => { subscribeState.registered = 'fail:' + ((err && err.errMsg) || ''); }
                                             });
@@ -5973,6 +6006,28 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 }
             });
         } catch (e) { subscribeState.result = (e && e.message) || 'error'; try { console.warn('[subscribe] exception:', subscribeState.result); } catch (e2) {} done(false, subscribeState.result); }
+    };
+    // ⑪b 订阅手势桥（老泡儿 2026-12-29 真机踩坑）：小游戏端 wx.requestSubscribeMessage 只认「用户点击的 touchend 同步栈」，
+    //     在 touchstart 里调会被微信直接拒：requestSubscribeMessage:fail require user interaction。
+    //     touchstart 命中订阅热区时只 arm 记一笔；boot 的 surface.onTouchEnd 回调里同步 flush，才真正调 requestSubscribeMessage。
+    let subscribeArmedAt = 0;
+    subscribeState.armed = false;
+    globalThis.__mazeSubscribeArm = () => { subscribeState.armed = true; subscribeArmedAt = Date.now(); };
+    globalThis.__mazeSubscribeFlush = () => {
+        if (!subscribeState.armed) return;
+        subscribeState.armed = false;
+        // 按住不放超过 5 秒才算过期，别在之后的无关点击里误弹订阅窗
+        if (Date.now() - subscribeArmedAt > 5000) return;
+        if (typeof globalThis.__mazeSubscribe !== 'function') return;
+        globalThis.__mazeSubscribe((ok, why) => {
+            try {
+                if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
+                    const detail = (!ok && why && why !== 'reject') ? String(why).replace(/^requestSubscribeMessage:fail */i, '').slice(0, 50) : '';
+                    const msg = ok ? t('subscribeOk') : (why === 'reject' ? t('subscribeDeclined') : t('subscribeFail') + (detail ? '：' + detail : ''));
+                    wx.showToast({ title: String(msg).slice(0, 80), icon: 'none', duration: ok ? 2000 : 2600 });
+                }
+            } catch (e) {}
+        });
     };
     // 每帧状态同步（主循环 render 前调用）：游戏圈按钮显隐、屏幕常亮、扣命轻震、最高分上云、回放开录/停录/分享按钮
     const wxTickState = { keepScreen: false, lastLives: -1 };
@@ -6220,7 +6275,7 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     {"old":"                    for (const [b, size] of mapBtns) {\n                        if (nearRect(b, x, y, 2)) {\n                            // 换档后一律作废重来（分享复活一并失效），下次开始按新档开新局。\n","new":"                    for (const [b, size] of mapBtns) {\n                        if (nearRect(b, tx, ty, 2)) {\n                            // 换档后一律作废重来（分享复活一并失效），下次开始按新档开新局。\n"},
     {"old":"            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑\n            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && x >= 100 && x <= 212 && y >= 385 && y <= 400) {\n                app.netMode = app.netMode === 'net' ? 'single' : 'net';\n","new":"            // 首页模式切换：netEnabled 才出现，点击在单机/联网之间切换，不开跑\n            if (typeof NET_ENABLED !== 'undefined' && NET_ENABLED && tx >= 100 && tx <= 212 && ty >= 385 && ty <= 400) {\n                app.netMode = app.netMode === 'net' ? 'single' : 'net';\n"},
     {"old":"            }\n            if (nearHome(HOME_START, x, y)) {\n                // 隐私授权必须在用户手势内触发（老泡儿 2026-12-28）：同意/拒绝都不拦着进游戏\n","new":"            }\n            if (nearHome(HOME_START, tx, ty)) {\n                // 隐私授权必须在用户手势内触发（老泡儿 2026-12-28）：同意/拒绝都不拦着进游戏\n"},
-    {"old":"                app.setScreen('playing'); bgm.play(app.level);\n                // 单机中/大地图：boot 只生成小图秒开首页，这里再走异步生成所选档位地图（先画“地图生成中…”）\n                if (!wasRunActive && app.netMode !== 'net' && typeof MAP_SIZE !== 'undefined' && MAP_SIZE !== 'small') startLevelAsync(app.level);\n                return true;\n            }\n            if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }\n            if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }\n            if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }\n            if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }\n            if (nearHome(HOME_SUBSCRIBE, x, y)) {\n                // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度\n","new":"                // 要重建地图（中/大档位或视口不匹配）时「三二一开跑」由 startLevel 里播，这里不重建才播，避免叠两遍\n                const _needRebuild = app.netMode !== 'net' && ((!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) || (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)));\n                app.setScreen('playing'); bgm.play(app.level);\n                if (!_needRebuild) sfx.play('start'); // 首页点开始 = 三二一开跑\n                // 单机：视口/档位对不上（中/大档位，或横竖屏切换后模板列数变了）→ 异步重建；小图且模板吻合直接沿用\n                if (app.netMode !== 'net') {\n                    if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);\n                    else if (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);\n                }\n                return true;\n            }\n            if (nearHome(HOME_BEST, tx, ty)) { openHomePanel('records'); return true; }\n            if (nearHome(HOME_HELP, tx, ty)) { openHomePanel('help'); return true; }\n            if (nearHome(HOME_SETTINGS, tx, ty)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }\n            if (nearHome(HOME_FRIENDS, tx, ty)) { openFriendsPanel(); return true; }\n            if (nearHome(HOME_SUBSCRIBE, tx, ty)) {\n                // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度\n"},
+    {"old":"                app.setScreen('playing'); bgm.play(app.level);\n                // 单机中/大地图：boot 只生成小图秒开首页，这里再走异步生成所选档位地图（先画“地图生成中…”）\n                if (!wasRunActive && app.netMode !== 'net' && typeof MAP_SIZE !== 'undefined' && MAP_SIZE !== 'small') startLevelAsync(app.level);\n                return true;\n            }\n            if (nearHome(HOME_BEST, x, y)) { openHomePanel('records'); return true; }\n            if (nearHome(HOME_HELP, x, y)) { openHomePanel('help'); return true; }\n            if (nearHome(HOME_SETTINGS, x, y)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }\n            if (nearHome(HOME_FRIENDS, x, y)) { openHomePanel('friends'); return true; }\n            if (nearHome(HOME_SUBSCRIBE, x, y)) {\n                // 订阅消息必须在「用户点击的 touchend」同步栈里申请（小游戏端硬规矩，老泡儿 2026-12-29 真机踩坑）：\n","new":"                // 要重建地图（中/大档位或视口不匹配）时「三二一开跑」由 startLevel 里播，这里不重建才播，避免叠两遍\n                const _needRebuild = app.netMode !== 'net' && ((!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) || (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)));\n                app.setScreen('playing'); bgm.play(app.level);\n                if (!_needRebuild) sfx.play('start'); // 首页点开始 = 三二一开跑\n                // 单机：视口/档位对不上（中/大档位，或横竖屏切换后模板列数变了）→ 异步重建；小图且模板吻合直接沿用\n                if (app.netMode !== 'net') {\n                    if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);\n                    else if (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);\n                }\n                return true;\n            }\n            if (nearHome(HOME_BEST, tx, ty)) { openHomePanel('records'); return true; }\n            if (nearHome(HOME_HELP, tx, ty)) { openHomePanel('help'); return true; }\n            if (nearHome(HOME_SETTINGS, tx, ty)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }\n            if (nearHome(HOME_FRIENDS, tx, ty)) { openFriendsPanel(); return true; }\n            if (nearHome(HOME_SUBSCRIBE, tx, ty)) {\n                // 订阅消息必须在「用户点击的 touchend」同步栈里申请（小游戏端硬规矩，老泡儿 2026-12-29 真机踩坑）：\n"},
     {"old":"            }\n            if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }\n            // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）\n            if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {\n                if (!app.homeHearts) app.homeHearts = [];\n","new":"            }\n            if (nearHome(HOME_PRIVACY, tx, ty)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }\n            // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）\n            const _av = homeAvatar();\n            if (Math.hypot(tx - _av.x, ty - _av.y) <= _av.r) {\n                if (!app.homeHearts) app.homeHearts = [];\n"},
     {"old":"                app.homeHearts.push({\n                    x, y,\n                    born: Date.now(),\n","new":"                app.homeHearts.push({\n                    x: tx, y: ty,\n                    born: Date.now(),\n"},
     {"old":"        if (app.game.phase === 'victory' || app.game.phase === 'dead') {\n            if (nearRect(OVERLAY_MAIN, x, y)) {\n                if (app.game.phase === 'victory') app.nextLevel(); else restart();\n","new":"        if (app.game.phase === 'victory' || app.game.phase === 'dead') {\n            // 横屏结算卡按 overlayFit() 缩放居中（drawOverlay 同口径），命中点先逆变换回未缩放坐标\n            const _of = overlayFit();\n            const _ox = _of ? _of.cx + (x - _of.cx) / _of.k : x;\n            const _oy = _of ? _of.cardCy + (y - _of.screenCy) / _of.k : y;\n            const ovx = _ox - hdx;\n            const ovy = _oy - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);\n            if (nearRect(OVERLAY_MAIN, ovx, ovy)) {\n                if (app.game.phase === 'victory') app.nextLevel(); else restart();\n"},
@@ -6258,6 +6313,8 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     {"old":"    let lastDeflateAt = 0; // NPC 死端漏气音限流时间戳\n    const makeGame = () => createGame(currentTemplate, Date.now(), {\n        onShoot: () => sfx.play('shoot'),\n        onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）\n        onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）\n        onKill: (victim, _p, isHead) => {\n","new":"    let lastDeflateAt = 0; // NPC 死端漏气音限流时间戳\n    const makeGame = () => createGame(currentTemplate, Date.now(), {\n        onShoot: () => sfx.play('shoot'),\n        onEnemyShoot: () => sfx.play('enemyShoot'), // NPC 发射子弹音（降 70% 音量，老泡儿 2026-12-28）\n        onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）\n        onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）\n        onKill: (victim, _p, isHead) => {\n"},
     {"old":"        }\n        // 尸体动画独立推进：玩家对撞死亡后 phase=dead，仍要把 2 秒灰化渐隐走完\n        app.game.updateCorpses(dt);\n        if (generating) {\n            hud.banner = t('generating');\n            hud.bannerTimer = 3;\n","new":"        }\n        // 尸体动画独立推进：玩家对撞死亡后 phase=dead，仍要把 2 秒灰化渐隐走完\n        app.game.updateCorpses(dt);\n        app.game.updateTailGhosts(dt); // 尾部残影 5 秒计时（老泡儿 2026-12-28：必须每帧走，否则残影永不消失）\n        if (generating) {\n            hud.banner = t('generating');\n            hud.bannerTimer = 3;\n"},
     {"old":"    boot();\n\n// 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）\nglobalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, cameraOf, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\nglobalThis.__mazeTest.drawHelpPage = drawHelpPage;\nglobalThis.__mazeTest.createBgm = createBgm;\n","new":"    boot();\n\n// 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）\nglobalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, drawTailGhosts, tailGhostColor, I18N, t, cameraOf, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };\nglobalThis.__mazeTest.fruitLengthScale = fruitLengthScale;\nglobalThis.__mazeTest.drawHelpPage = drawHelpPage;\nglobalThis.__mazeTest.createBgm = createBgm;\n"},
+    // 订阅消息：小游戏端 wx.requestSubscribeMessage 必须在用户点击的 touchend 同步栈里调（老泡儿 2026-12-29 真机踩坑）
+    {"old":"    surface.onTouchEnd((id) => {\n        if (id === touchId)\n            touchId = -1;\n","new":"    // 订阅消息：小游戏端 wx.requestSubscribeMessage 必须在用户点击的 touchend 同步栈里调（touchstart 里调会被拒 require user interaction）\n    surface.onTouchEnd((id) => {\n        try { if (typeof globalThis.__mazeSubscribeFlush === 'function') globalThis.__mazeSubscribeFlush(); } catch (e) {}\n        if (id === touchId)\n            touchId = -1;\n"},
     ];
     BACKFILL.forEach((p, i) => {
         if (js.split(p.old).length !== 2) die('横屏回填补丁 #' + i + ' 锚点未找到或不唯一（game.js/网页真源被改过？）');

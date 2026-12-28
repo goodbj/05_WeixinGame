@@ -3273,7 +3273,11 @@ function makeWxEnv(extraWx, storeInit) {
     const env = { sb, wx: base, store, touches, T: sb.__mazeTest, W: sb.__mazeWechat, app: sb.__mazeHunter };
     env.tap = (lx, ly) => {
         const L = sb.__wxLayout;
-        touches.start[0]({ touches: [{ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr, identifier: 1 }] });
+        const cx = (L.ox + lx * L.scale) / L.dpr;
+        const cy = (L.oy + ly * L.scale) / L.dpr;
+        touches.start[0]({ touches: [{ clientX: cx, clientY: cy, identifier: 1 }] });
+        // 真机一次点击 = touchstart + touchend：订阅消息只认 touchend 同步栈（小游戏端硬规矩，老泡儿 2026-12-29），一并派发
+        if (touches.end[0]) touches.end[0]({ changedTouches: [{ clientX: cx, clientY: cy, identifier: 1 }] });
     };
     env.tick = () => sb.__mazeWechatTick();
     return env;
@@ -3547,11 +3551,14 @@ ok('开放数据域脚本：拉好友最高分、按分降序绘制、空/失败
     assert(calls.texts.some((c) => c.s === 'Leaderboard unavailable'), '失败应画不可用文案，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
 });
 
-ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，允许才开面板、拒绝给提示', () => {
-    const auth = { calls: [] };
+ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，允许才开面板、拒绝弹去设置引导', () => {
+    const auth = { calls: [], toasts: [], modals: [] };
     let grant = true;
     const env = makeWxEnv({
         authorize: (o) => { auth.calls.push(o.scope); if (grant) { if (o.success) o.success(); } else if (o.fail) o.fail({ errMsg: "authorize:fail auth deny" }); },
+        showToast: (o) => auth.toasts.push(o.title),
+        showModal: (o) => auth.modals.push(o),
+        openSetting: (o) => { if (o.success) o.success({ authSetting: { 'scope.WxFriendInteraction': false } }); },
         getOpenDataContext: () => ({ canvas: { width: 0, height: 0 }, postMessage: () => {} }),
     });
     const T = env.T, app = env.app;
@@ -3560,11 +3567,22 @@ ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，�
     assert(app.homePanel === 'friends', '授权成功应打开好友榜弹层，实为 ' + app.homePanel);
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     assert(app.homePanel === null, '关闭应回首页，实为 ' + app.homePanel);
-    // 拒绝授权：不硬开面板，弹提示横幅
+    // 拒绝授权：不硬开面板；微信拒绝后不再弹授权窗 → 弹引导去设置（老泡儿 2026-12-29 真机「点好友榜没反应」修复）
     grant = false;
     env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
     assert(app.homePanel === null, '拒绝授权不应硬开面板，实为 ' + app.homePanel);
-    assert(app.hud && app.hud.banner && app.hud.banner.indexOf('朋友信息') >= 0, '拒绝授权应弹提示横幅，实为 ' + (app.hud && app.hud.banner));
+    assert(auth.modals.length === 1 && auth.modals[0].content.indexOf('朋友信息') >= 0, '拒绝授权应弹引导去设置的弹窗，实为 ' + JSON.stringify(auth.modals));
+    // 弹窗点「去设置」→ wx.openSetting，用户没打开权限 → 可见 toast 提示未授权（首页能看见）
+    auth.modals[0].success({ confirm: true, cancel: false });
+    assert(auth.toasts.length === 1 && auth.toasts[0].indexOf('好友榜') >= 0, '没开权限应弹未授权 toast，实为 ' + JSON.stringify(auth.toasts));
+    // 非拒绝类失败（如隐私指引未声明/平台不给权限）：直接弹 toast 带原因，不能「点了没反应」
+    const envF = makeWxEnv({
+        authorize: (o) => { if (o.fail) o.fail({ errMsg: 'authorize:fail scope is not declared' }); },
+        showToast: (o) => auth.toasts.push(o.title),
+        getOpenDataContext: () => ({ canvas: { width: 0, height: 0 }, postMessage: () => {} }),
+    });
+    envF.tap(envF.T.HOME_FRIENDS.x, envF.T.HOME_FRIENDS.y);
+    assert(envF.app.homePanel === null && auth.toasts.length === 2 && auth.toasts[1].indexOf('scope is not declared') >= 0, '非拒绝失败应弹带原因 toast，实为 ' + JSON.stringify(auth.toasts));
 });
 
 ok('屏幕常亮 / 扣命震动 / 热启动分享来源记账', () => {
@@ -3970,8 +3988,14 @@ ok('订阅消息：首页「新版本提醒」入口 → 手势内 requestSubscr
     // 首页绘制（含订阅胶囊/铃铛）不崩
     T.drawHome(ctxStub, env.app);
     // 点首页「新版本提醒」→ 手势内调 requestSubscribeMessage
-    env.tap(T.HOME_SUBSCRIBE.x, T.HOME_SUBSCRIBE.y);
-    assert(reqs.length === 1, '点更新提醒应调用一次 wx.requestSubscribeMessage，实为 ' + reqs.length);
+    // 小游戏端硬规矩（老泡儿 2026-12-29 真机踩坑）：touchstart 只记一笔，必须在 touchend 同步栈里才调（touchstart 里调会被拒 require user interaction）
+    const LS = env.sb.__wxLayout;
+    const scx = (LS.ox + T.HOME_SUBSCRIBE.x * LS.scale) / LS.dpr;
+    const scy = (LS.oy + T.HOME_SUBSCRIBE.y * LS.scale) / LS.dpr;
+    env.touches.start[0]({ touches: [{ clientX: scx, clientY: scy, identifier: 1 }] });
+    assert(reqs.length === 0, 'touchstart 里不应调 requestSubscribeMessage（会被微信拒），实为 ' + reqs.length);
+    env.touches.end[0]({ changedTouches: [{ clientX: scx, clientY: scy, identifier: 1 }] });
+    assert(reqs.length === 1, '点更新提醒应在 touchend 里调用一次 wx.requestSubscribeMessage，实为 ' + reqs.length);
     assert(Array.isArray(reqs[0].tmplIds) && reqs[0].tmplIds.length === 1 && reqs[0].tmplIds[0] === TMPL, 'tmplIds 应为版本更新提醒模板，实为 ' + JSON.stringify(reqs[0].tmplIds));
     // 同意
     reqs[0].success({ [TMPL]: 'accept' });
