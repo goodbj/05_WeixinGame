@@ -11351,7 +11351,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                                                 url: SUBSCRIBE_API,
                                                 method: 'POST',
                                                 header: { 'content-type': 'application/json' },
-                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.1', page: '' },
+                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.2', page: '' },
                                                 success: (res) => { subscribeState.registered = (res && res.statusCode === 200 && res.data && res.data.ok) ? 'ok' : ('fail:' + (res && res.statusCode)); },
                                                 fail: (err) => { subscribeState.registered = 'fail:' + ((err && err.errMsg) || ''); }
                                             });
