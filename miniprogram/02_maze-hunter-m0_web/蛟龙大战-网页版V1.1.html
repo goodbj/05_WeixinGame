@@ -3229,7 +3229,7 @@ const TUNING = {
     enemyFireMin: 2.0,
     enemyFireMax: 4.0,
     enemyMinLength: 1,
-    respawnInvincible: 1.6,
+    respawnInvincible: 2.0,   // 复活后的免伤秒数（tuning.env respawnInvincible 可调；续命复活再 +0.5 秒）
     tailChaseInterval: 20,  // 每 20 秒检查一次是否触发追尾
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒
     tailChaseChance: 0.25,  // 每次检查掷骰子触发追尾的概率（随机追尾，越大越频繁）
@@ -4531,7 +4531,7 @@ class Game {
         p.desiredDir = { x: 1, y: 0 };
         p.moveProgress = 0;
         p.alive = true;
-        p.invincible = 2.0;
+        p.invincible = TUNING.respawnInvincible;
     }
     /** 长度变化后把 trail 裁到 cells.length+1；缺的用现有最后一格补齐。 */
     syncTrail(c) {
@@ -5332,7 +5332,7 @@ class Game {
                 } else {
                     // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
                     this.respawnPlayer(this.lives > 0 ? TUNING.initialLength : 1);
-                    this.getLocalPlayer().invincible = 2.0;
+                    this.getLocalPlayer().invincible = TUNING.respawnInvincible;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
                     if (this.events && this.events.onRespawn) this.events.onRespawn(remainLives, remainHeadLives, true); // 撞死：复活音也让位 crashLose
@@ -6484,7 +6484,7 @@ function boot() {
                 g.respawnDir = { x: 1, y: 0 };
                 g.respawnPlayer(TUNING.reviveLength);
                 const p = g.getLocalPlayer();
-                if (p) p.invincible = 2.5; // 复活保护：比常规 2.0 再宽一点，防落地就挨打
+                if (p) p.invincible = TUNING.respawnInvincible + 0.5; // 复活保护：比常规复活再宽 0.5 秒，防落地就挨打
                 resultSaved = false; // 续命后还能再死，最高分/战绩要能再落定一次
                 app.navGuide = null;
                 setBanner(t('reviveOk'));
@@ -6683,6 +6683,7 @@ function boot() {
     app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）
     // 初始：第 1 关，暂停等待「开始」
     applyLevel(1);
+    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff));
     hud.mapName = currentTemplate.name;
     app.game = makeGame();

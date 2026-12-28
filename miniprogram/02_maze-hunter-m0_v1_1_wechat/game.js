@@ -3457,7 +3457,7 @@ const TUNING = {
     enemyFireMin: 2.0,
     enemyFireMax: 4.0,
     enemyMinLength: 1,
-    respawnInvincible: 1.6,
+    respawnInvincible: 2.0,   // 复活后的免伤秒数（tuning.env respawnInvincible 可调；续命复活再 +0.5 秒）
     tailChaseInterval: 20,  // 每 20 秒检查一次是否触发追尾
     tailChaseDuration: 20,  // 被选中 NPC 追尾开火持续 20 秒
     tailChaseChance: 0.25,  // 每次检查掷骰子触发追尾的概率（随机追尾，越大越频繁）
@@ -3469,7 +3469,7 @@ const TUNING = {
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
-    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":8,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":10,"killsToWin":30,"targetSearchRange":16}};
+    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":10,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":20,"killsToWin":40,"targetSearchRange":16}};
     const MAP_PRESET_ORDER = ["small","medium","large"];
     const MAP_DEFAULT_SIZE = "small";
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
@@ -3493,9 +3493,9 @@ const TUNING = {
         targetSearchRange: 1000,
         tailChaseChance: 0.5,
         maxLives: 3,
-        respawnInvincible: 1.6,
+        respawnInvincible: 3,
         killLifeEvery: 3,
-        extraLifeScore: 200,
+        extraLifeScore: 300,
         playerSpeedBonus: 1.08,
         bulletLifeTiles: 20,
         enemyFireIntervalMul: 1,
@@ -5459,7 +5459,7 @@ class Game {
         p.desiredDir = (this.respawnDir||{x:1,y:0});
         p.moveProgress = 0;
         p.alive = true;
-        p.invincible = 2.0;
+        p.invincible = TUNING.respawnInvincible;
     }
     /** 长度变化后把 trail 裁到 cells.length+1；缺的用现有最后一格补齐。 */
     syncTrail(c) {
@@ -6693,7 +6693,7 @@ class Game {
                 } else {
                     // 还有命才复活：全命还在→满血；全命没了只剩头命→单头（跑得最快）
                     this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1, true);
-                    this.getLocalPlayer().invincible = 2.0;
+                    this.getLocalPlayer().invincible = TUNING.respawnInvincible;
                     const remainLives = this.lives;
                     const remainHeadLives = this.headLives;
                     this.respawnLives = remainLives; this.respawnHeadLives = remainHeadLives; // 撞死：复活音也让位 crashLose
@@ -9945,7 +9945,7 @@ function boot() {
                 g.respawnDir = { x: 1, y: 0 };
                 g.respawnPlayer(TUNING.reviveLength);
                 const p = g.getLocalPlayer();
-                if (p) p.invincible = 2.5; // 复活保护：比常规 2.0 再宽一点，防落地就挨打
+                if (p) p.invincible = TUNING.respawnInvincible + 0.5; // 复活保护：比常规复活再宽 0.5 秒，防落地就挨打
                 resultSaved = false; // 续命后还能再死，最高分/战绩要能再落定一次
                 app.navGuide = null;
                 setBanner(t('reviveOk'));
@@ -10246,6 +10246,7 @@ function boot() {
     };
     // 初始：第 1 关，暂停等待「开始」（竖屏 13×17；横屏 17×13，都是小图秒生成，点开始直接沿用不闪「生成中」）
     applyLevel(1);
+    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）
     currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());
     hud.mapName = currentTemplate.name;
     app.game = makeGame();

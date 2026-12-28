@@ -9,6 +9,13 @@ const vm = require('vm');
 
 const GAME_JS = path.join(__dirname, '..', 'game.js');
 const src = fs.readFileSync(GAME_JS, 'utf8');
+// 从 tuning.env 读数值配置（缺省用默认值）：断言跟着配置走，改 tuning.env 不用同步改测试
+const TUNING_ENV_FILE = path.join(__dirname, '..', 'tuning.env');
+const TUNING_ENV_TEXT = fs.existsSync(TUNING_ENV_FILE) ? fs.readFileSync(TUNING_ENV_FILE, 'utf8') : '';
+const envNum = (k, d) => {
+    const m = TUNING_ENV_TEXT.match(new RegExp('^\\s*' + k + '\\s*=\\s*([0-9.]+)\\s*$', 'm'));
+    return m ? Number(m[1]) : d;
+};
 
 let pass = 0, fail = 0;
 function ok(name, fn) {
@@ -105,7 +112,7 @@ ok('规则：TUNING 撤封顶（killsToWin 默认 10、tuning.env 可覆盖, max
     expectKills = def.killsToWin; // 单机默认档位覆盖通用 killsToWin
     assert(t.TUNING.killsToWin === expectKills, 'killsToWin 应为 ' + expectKills + '（地图预设可调），实为 ' + t.TUNING.killsToWin);
     assert(t.TUNING.maxLength === 8, 'maxLength 应为 8');
-    assert(t.TUNING.extraLifeScore === 200, 'extraLifeScore 应为 200');
+    assert(t.TUNING.extraLifeScore === envNum('extraLifeScore', 200), 'extraLifeScore 应取 tuning.env（默认 200），实为 ' + t.TUNING.extraLifeScore);
 });
 
 ok('规则：五关难度梯度 speedScale 1.0→1.8', () => {
@@ -129,7 +136,7 @@ ok('规则：轮次倍率不封顶（手机端全局 GAME_TIME_SCALE=0.6 降维 
     t.applyLevel(1, 1);
     assert(Math.abs(t.TUNING.timeScale - 1 / 0.6) < 0.001, '1轮 timeScale 应为 1/0.6，实为 ' + t.TUNING.timeScale);
     assert(Math.abs(t.TUNING.npcSpawnWarning - 3) < 0.001, '出生预警 3s 不动');
-    assert(Math.abs(t.TUNING.respawnInvincible - 1.6) < 0.001, '复活免疫 1.6s 不动');
+    assert(Math.abs(t.TUNING.respawnInvincible - envNum('respawnInvincible', 2.0)) < 0.001, '复活免疫应取 tuning.env respawnInvincible（默认 2.0），实为 ' + t.TUNING.respawnInvincible);
     assert(/this\.respawnTimer=2\.0;/.test(src), '死后重生预告 2s 不动（别拉成煎熬）');
     assert(/if \(e\.deadEndTime >= 10 \* TUNING\.timeScale\)/.test(src), '死路自爆 10s 要按 timeScale 拉长');
 });
@@ -2364,35 +2371,65 @@ ok('网络版架构：players/beacons 集合 + 实体级追尾 + 多目标自适
         'NPC 死亡后其余 NPC 的 AI 状态不应错位');
 });
 
-ok('tuning.env：navMaxSteps 与地图三档预设（小13×17 中26×34 大40×40）注入生效', () => {
+ok('tuning.env：navMaxSteps 与地图三档预设（小图尺寸锁死视口 13×17，中/大图 cols/rows/数量跟 env）注入生效', () => {
     const T = sandbox.__mazeTest;
-    const envText = fs.readFileSync(path.join(__dirname, '..', 'tuning.env'), 'utf8');
-    const envNum = (k) => {
-        const m = envText.match(new RegExp('^\\s*' + k + '\\s*=\\s*(\\d+)\\s*$', 'm'));
+    const envText = TUNING_ENV_TEXT;
+    const rawNum = (k) => {
+        const m = envText.match(new RegExp('^\\s*' + k + '\\s*=\\s*([0-9]+)\\s*$', 'm'));
         return m ? parseInt(m[1], 10) : null;
     };
-    assert(Number.isFinite(envNum('navMaxSteps')) && envNum('navMaxSteps') > 0, 'tuning.env 应含 navMaxSteps = <正整数>');
-    assert(T.NAV_MAX_STEPS === envNum('navMaxSteps'), 'NAV_MAX_STEPS 应取 env navMaxSteps');
+    assert(Number.isFinite(rawNum('navMaxSteps')) && rawNum('navMaxSteps') > 0, 'tuning.env 应含 navMaxSteps = <正整数>');
+    assert(T.NAV_MAX_STEPS === rawNum('navMaxSteps'), 'NAV_MAX_STEPS 应取 env navMaxSteps');
     const P = T.MAP_PRESETS;
-    const check = (name, cols, rows, foes, kills, range) => {
+    // 小图尺寸跟屏幕视口锁死（竖屏 13×17 / 横屏 17×13）：tuning.env 不再配 mapSmallCols/Rows，写了也忽略
+    assert(rawNum('mapSmallCols') === null && rawNum('mapSmallRows') === null,
+        '小图尺寸锁死视口 13×17，tuning.env 不应再写 mapSmallCols/mapSmallRows（写了也不生效）');
+    const check = (name, cols, rows) => {
         const p = P[name];
+        const cap = name[0].toUpperCase() + name.slice(1);
+        const foes = envNum('map' + cap + 'EnemiesOnField', p && p.enemiesOnField);
+        const kills = envNum('map' + cap + 'KillsToWin', p && p.killsToWin);
+        const range = envNum('map' + cap + 'TargetSearchRange', p && p.targetSearchRange);
         assert(p && p.cols === cols && p.rows === rows && p.enemiesOnField === foes && p.killsToWin === kills && p.targetSearchRange === range,
             name + ' 预设应为 ' + [cols, rows, foes, kills, range].join('/') + '，实为 ' + JSON.stringify(p));
-        const cap = name[0].toUpperCase() + name.slice(1);
-        assert(envNum('map' + cap + 'Cols') === cols && envNum('map' + cap + 'Rows') === rows &&
-            envNum('map' + cap + 'EnemiesOnField') === foes && envNum('map' + cap + 'KillsToWin') === kills &&
-            envNum('map' + cap + 'TargetSearchRange') === range, name + ' 预设应与 tuning.env 的 map' + cap + '* 一致');
+        if (name !== 'small') {
+            assert(rawNum('map' + cap + 'Cols') === cols && rawNum('map' + cap + 'Rows') === rows,
+                name + ' 尺寸应与 tuning.env 的 map' + cap + 'Cols/Rows 一致');
+        }
     };
-    check('small', 13, 17, 3, 10, 1000);
-    check('medium', 26, 34, 8, 20, 14);
-    check('large', 40, 40, 10, 30, 16);
+    check('small', 13, 17);
+    check('medium', envNum('mapMediumCols', 26), envNum('mapMediumRows', 34));
+    check('large', envNum('mapLargeCols', 40), envNum('mapLargeRows', 40));
     assert(envText.match(/^\s*mapDefaultSize\s*=\s*small\s*$/m), 'env 默认地图档位应为 small');
-    // 中图实际生成：26×34 尺寸正确
+    // 中图实际生成：尺寸正确
     const tplM = T.generateMaze(20261227, { cols: P.medium.cols, rows: P.medium.rows });
-    assert(tplM.rows.length === 34 && tplM.rows[0].length === 26, '中图模板应为 26×34');
-    // 大图实际生成：40×40 尺寸正确（优化后单次约 1~4 秒）
+    assert(tplM.rows.length === P.medium.rows && tplM.rows[0].length === P.medium.cols, '中图模板应为 ' + P.medium.cols + '×' + P.medium.rows);
+    // 大图实际生成：尺寸正确（优化后单次约 1~4 秒）
     const tplL = T.generateMaze(7, { cols: P.large.cols, rows: P.large.rows });
-    assert(tplL.rows.length === 40 && tplL.rows[0].length === 40, '大图模板应为 40×40');
+    assert(tplL.rows.length === P.large.rows && tplL.rows[0].length === P.large.cols, '大图模板应为 ' + P.large.cols + '×' + P.large.rows);
+});
+
+ok('tuning.env 参数真生效：respawnInvincible 接进复活无敌（不再写死 2.0/2.5）、首条命阈值跟 extraLifeScore（不再写死 200）', () => {
+    const env = makeWxEnv();
+    const app = env.app, T = env.T;
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    const expectInv = envNum('respawnInvincible', 2.0);
+    assert(Math.abs(T.TUNING.respawnInvincible - expectInv) < 0.001, 'TUNING.respawnInvincible 应取 tuning.env，实为 ' + T.TUNING.respawnInvincible);
+    assert(src.indexOf('p.invincible = TUNING.respawnInvincible;') >= 0 && src.indexOf('this.getLocalPlayer().invincible = TUNING.respawnInvincible;') >= 0,
+        '常规复活无敌应读 TUNING.respawnInvincible（不再写死 2.0）');
+    assert(src.indexOf('if (p) p.invincible = TUNING.respawnInvincible + 0.5;') >= 0, '续命复活保护应读 TUNING.respawnInvincible + 0.5');
+    // 动态：重生缓冲到期 → respawnPlayer 后无敌秒数 = respawnInvincible
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    const g = app.game;
+    g.scheduleRespawn(T.TUNING.initialLength, false);
+    g.respawnTimer = 0.01;
+    g.update(0.02);
+    const p = g.getLocalPlayer();
+    assert(p && p.alive && Math.abs(p.invincible - expectInv) < 0.001, '复活后无敌应等于 respawnInvincible=' + expectInv + '，实为 ' + (p && p.invincible));
+    // extraLifeScore：boot 时 applyLevel(1) 压完 env 后再同步阈值（否则首条命按默认 200 算）
+    assert(/applyLevel\(1\);\n    nextLifeAt = TUNING\.extraLifeScore; nextHeadLifeAt = TUNING\.killLifeEvery;/.test(src.replace(/\r\n/g, '\n')),
+        'boot 首关 applyLevel(1) 后应同步 nextLifeAt/nextHeadLifeAt 为 TUNING 配置值');
 });
 
 ok('局内顶栏：返回首页按钮已删除（只在暂停卡/结算页保留）', () => {
@@ -2444,20 +2481,24 @@ ok('设置页「地图大小」三档：单机显示、点击切换、套用预�
     for (const b of [T.SET_MAP_SMALL, T.SET_MAP_MEDIUM, T.SET_MAP_LARGE]) {
         assert(b.x - b.w / 2 >= 38 && b.x + b.w / 2 <= 274, '地图按钮应在设置行内，实为 ' + JSON.stringify(b));
     }
+    const P = T.MAP_PRESETS;
     // 小→中
     tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
     assert(T.getMapSize() === 'medium', '点「中」应切到中图');
-    assert(T.TUNING.enemiesOnField === 8 && T.TUNING.killsToWin === 20 && T.TUNING.targetSearchRange === 14, '中图应套用预设 8/20/14');
-    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 26, rows: 34 }), '中图 getSingleMapOpts 应为 26×34');
+    assert(T.TUNING.enemiesOnField === P.medium.enemiesOnField && T.TUNING.killsToWin === P.medium.killsToWin && T.TUNING.targetSearchRange === P.medium.targetSearchRange,
+        '中图应套用中图预设 ' + [P.medium.enemiesOnField, P.medium.killsToWin, P.medium.targetSearchRange].join('/') + '，实为 ' + [T.TUNING.enemiesOnField, T.TUNING.killsToWin, T.TUNING.targetSearchRange].join('/'));
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: P.medium.cols, rows: P.medium.rows }), '中图 getSingleMapOpts 应为 ' + P.medium.cols + '×' + P.medium.rows);
     // 中→大
     tapAt(T.SET_MAP_LARGE.x, T.SET_MAP_LARGE.y);
     assert(T.getMapSize() === 'large', '点「大」应切到大图');
-    assert(T.TUNING.enemiesOnField === 10 && T.TUNING.killsToWin === 30 && T.TUNING.targetSearchRange === 16, '大图应套用预设 10/30/16');
-    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 40, rows: 40 }), '大图 getSingleMapOpts 应为 40×40');
+    assert(T.TUNING.enemiesOnField === P.large.enemiesOnField && T.TUNING.killsToWin === P.large.killsToWin && T.TUNING.targetSearchRange === P.large.targetSearchRange,
+        '大图应套用大图预设 ' + [P.large.enemiesOnField, P.large.killsToWin, P.large.targetSearchRange].join('/') + '，实为 ' + [T.TUNING.enemiesOnField, T.TUNING.killsToWin, T.TUNING.targetSearchRange].join('/'));
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: P.large.cols, rows: P.large.rows }), '大图 getSingleMapOpts 应为 ' + P.large.cols + '×' + P.large.rows);
     // 大→小
     tapAt(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
     assert(T.getMapSize() === 'small', '点「小」应切回小图');
-    assert(T.TUNING.enemiesOnField === 3 && T.TUNING.killsToWin === 10 && T.TUNING.targetSearchRange === 1000, '小图应套用预设 3/10/1000');
+    assert(T.TUNING.enemiesOnField === P.small.enemiesOnField && T.TUNING.killsToWin === P.small.killsToWin && T.TUNING.targetSearchRange === P.small.targetSearchRange,
+        '小图应套用小图预设 ' + [P.small.enemiesOnField, P.small.killsToWin, P.small.targetSearchRange].join('/') + '，实为 ' + [T.TUNING.enemiesOnField, T.TUNING.killsToWin, T.TUNING.targetSearchRange].join('/'));
     assert(T.getSingleMapOpts() === null, '小图 getSingleMapOpts 应返回 null（13×17 原样）');
     // 切回中图 → 关设置 → 点开始：走 startLevelAsync 先画「地图生成中…」（异步生成，不卡点击）
     tapAt(T.SET_MAP_MEDIUM.x, T.SET_MAP_MEDIUM.y);
@@ -2511,8 +2552,9 @@ ok('默认竖屏 + 默认小图：game.json 竖屏、冷启动无视本机旧档
     vm.runInContext(src, sb2, { filename: 'game.js' });
     const T2 = sb2.__mazeTest;
     assert(T2 && T2.getMapSize() === 'small', '冷启动默认应为小图（无视上次存档），实为 ' + (T2 && T2.getMapSize()));
-    assert(T2.TUNING.enemiesOnField === 3 && T2.TUNING.killsToWin === 10 && T2.TUNING.targetSearchRange === 1000,
-        '冷启动应套用小图预设 3/10/1000，实为 ' + [T2.TUNING.enemiesOnField, T2.TUNING.killsToWin, T2.TUNING.targetSearchRange].join('/'));
+    const SP = T2.MAP_PRESETS.small;
+    assert(T2.TUNING.enemiesOnField === SP.enemiesOnField && T2.TUNING.killsToWin === SP.killsToWin && T2.TUNING.targetSearchRange === SP.targetSearchRange,
+        '冷启动应套用小图预设 ' + [SP.enemiesOnField, SP.killsToWin, SP.targetSearchRange].join('/') + '，实为 ' + [T2.TUNING.enemiesOnField, T2.TUNING.killsToWin, T2.TUNING.targetSearchRange].join('/'));
     assert(T2.getSingleMapOpts() === null, '冷启动小图 getSingleMapOpts 应为 null');
 });
 
@@ -3587,7 +3629,7 @@ ok('分享复活：阵亡页「分享复活」拉起转发 → 分享期间冻�
         '玩家自己点「点此复活」才复活（1 命、续命计数 1），实为 ' + app.game.phase + '/' + app.game.lives + '/' + app.reviveUsed);
     assert(W.revive.granted === 1, '实际续命次数应为 1，实为 ' + W.revive.granted);
     const p1 = app.game.getLocalPlayer();
-    assert(p1 && p1.invincible === 2.5, '复活保护 2.5s 应生效，实为 ' + (p1 && p1.invincible));
+    assert(p1 && Math.abs(p1.invincible - (T.TUNING.respawnInvincible + 0.5)) < 0.001, '复活保护应为 respawnInvincible+0.5=' + (T.TUNING.respawnInvincible + 0.5) + 's，实为 ' + (p1 && p1.invincible));
 
     // ② 第 2 次：2.5 秒兜底定时器（开发者工具/个别机型不回 onShow）→ 到点同样只给资格，不自动复活
     const timers = [];
@@ -3705,21 +3747,24 @@ ok('地图档位切换重建：大地图阵亡回首页换小图 → 进场按�
     env.tap(T.HOME_START.x, T.HOME_START.y);
     while (timers.length) timers.shift()();
     assert(T.getMapSize() === 'large', '应切到大地图，实为 ' + T.getMapSize());
-    assert(app.game.enemies.length === 10 && T.TUNING.enemiesOnField === 10 && T.TUNING.killsToWin === 30,
-        '大地图开局应是 10 条 NPC / 30 杀，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
+    const LP = T.MAP_PRESETS.large, SP = T.MAP_PRESETS.small;
+    assert(app.game.enemies.length === LP.enemiesOnField && T.TUNING.enemiesOnField === LP.enemiesOnField && T.TUNING.killsToWin === LP.killsToWin,
+        '大地图开局应是 ' + LP.enemiesOnField + ' 条 NPC / ' + LP.killsToWin + ' 杀，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
+    assert(app.game.maze.cols === LP.cols && app.game.maze.rows === LP.rows,
+        '大地图迷宫尺寸应跟 mapLargeCols/Rows=' + LP.cols + '×' + LP.rows + '，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
     // 大地图阵亡 → 回首页 → 设置里换小图
     app.game.phase = 'dead';
     app.setScreen('home');
     app.openHomePanel('settings');
     env.tap(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
     assert(T.getMapSize() === 'small', '应切回小地图，实为 ' + T.getMapSize());
-    assert(T.TUNING.enemiesOnField === 3 && T.TUNING.killsToWin === 10, '换档后 TUNING 应立刻回小图预设，实为 ' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
+    assert(T.TUNING.enemiesOnField === SP.enemiesOnField && T.TUNING.killsToWin === SP.killsToWin, '换档后 TUNING 应立刻回小图预设，实为 ' + T.TUNING.enemiesOnField + '/' + T.TUNING.killsToWin);
     app.closeHomePanel();
     env.tap(T.HOME_START.x, T.HOME_START.y);
     while (timers.length) timers.shift()();
     assert(app.screen === 'playing' && app.game.phase === 'playing', '应进入小图新局');
-    assert(app.game.enemies.length === 3, '小图进场应是 3 条 NPC（不能沿用大图那批 10 条），实为 ' + app.game.enemies.length);
-    assert(app.game.enemiesRemaining === 10 && T.TUNING.killsToWin === 10, '小图击杀目标应是 10，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
+    assert(app.game.enemies.length === SP.enemiesOnField, '小图进场应是 ' + SP.enemiesOnField + ' 条 NPC（不能沿用大图那批），实为 ' + app.game.enemies.length);
+    assert(app.game.enemiesRemaining === SP.killsToWin && T.TUNING.killsToWin === SP.killsToWin, '小图击杀目标应是 ' + SP.killsToWin + '，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
 });
 
 ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（重置）→首页换小图→开始，进场应是 3 条 NPC 不是中图的 8 条', () => {
@@ -3733,8 +3778,9 @@ ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（�
     app.closeHomePanel();
     env.tap(T.HOME_START.x, T.HOME_START.y);
     while (timers.length) timers.shift()();
-    assert(app.screen === 'playing' && app.game.enemies.length === 8 && T.TUNING.enemiesOnField === 8,
-        '中图开局应是 8 条 NPC，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField);
+    const MP = T.MAP_PRESETS.medium, SP2 = T.MAP_PRESETS.small;
+    assert(app.screen === 'playing' && app.game.enemies.length === MP.enemiesOnField && T.TUNING.enemiesOnField === MP.enemiesOnField,
+        '中图开局应是 ' + MP.enemiesOnField + ' 条 NPC，实为 ' + app.game.enemies.length + '/' + T.TUNING.enemiesOnField);
     // ② 玩一下 → 暂停 → 暂停卡「重玩游戏 ↻」（老泡儿说的「重置游戏」）→ 回首页空闲态
     app.setScreen('paused');
     env.tap(T.RESTART_GAME.x, T.RESTART_GAME.y);
@@ -3742,14 +3788,14 @@ ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（�
     // ③ 首页设置里切小图
     env.tap(T.HOME_SETTINGS.x, T.HOME_SETTINGS.y);
     env.tap(T.SET_MAP_SMALL.x, T.SET_MAP_SMALL.y);
-    assert(T.getMapSize() === 'small' && T.TUNING.enemiesOnField === 3, '换档后 TUNING 应立刻回小图预设 3，实为 ' + T.getMapSize() + '/' + T.TUNING.enemiesOnField);
+    assert(T.getMapSize() === 'small' && T.TUNING.enemiesOnField === SP2.enemiesOnField, '换档后 TUNING 应立刻回小图预设 ' + SP2.enemiesOnField + '，实为 ' + T.getMapSize() + '/' + T.TUNING.enemiesOnField);
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     // ④ 开始 → 进场必须是 3 条（不能沿用中图 8 条那批）
     env.tap(T.HOME_START.x, T.HOME_START.y);
     while (timers.length) timers.shift()();
     assert(app.screen === 'playing' && app.game.phase === 'playing', '应进入小图新局，实为 ' + app.screen + '/' + app.game.phase);
-    assert(app.game.enemies.length === 3, '小图进场应是 3 条 NPC（不能沿用中图那批 8 条），实为 ' + app.game.enemies.length);
-    assert(app.game.enemiesRemaining === 10 && T.TUNING.killsToWin === 10, '小图击杀目标应是 10，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
+    assert(app.game.enemies.length === SP2.enemiesOnField, '小图进场应是 ' + SP2.enemiesOnField + ' 条 NPC（不能沿用中图那批），实为 ' + app.game.enemies.length);
+    assert(app.game.enemiesRemaining === SP2.killsToWin && T.TUNING.killsToWin === SP2.killsToWin, '小图击杀目标应是 ' + SP2.killsToWin + '，实为 ' + app.game.enemiesRemaining + '/' + T.TUNING.killsToWin);
     assert(app.game.maze.cols === 13 && app.game.maze.rows === 17, '小图迷宫应是 13×17，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
     // ⑤ 反向：重玩游戏后换中图 → 开始应按中图预设重建（8 条 / 26×34）
     app.setScreen('paused');
@@ -3759,8 +3805,8 @@ ok('地图档位切换重建（重置后路径）：中图玩→重玩游戏（�
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     env.tap(T.HOME_START.x, T.HOME_START.y);
     while (timers.length) timers.shift()();
-    assert(app.game.enemies.length === 8 && app.game.maze.cols === 26 && app.game.maze.rows === 34,
-        '重置后换中图进场应是 8 条 / 26×34，实为 ' + app.game.enemies.length + ' / ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    assert(app.game.enemies.length === MP.enemiesOnField && app.game.maze.cols === MP.cols && app.game.maze.rows === MP.rows,
+        '重置后换中图进场应是 ' + MP.enemiesOnField + ' 条 / ' + MP.cols + '×' + MP.rows + '，实为 ' + app.game.enemies.length + ' / ' + app.game.maze.cols + '×' + app.game.maze.rows);
 });
 
 // ===== 老泡儿 2026-12-28：尾巴只剩 1 头时必须立刻刷果 =====

@@ -51,7 +51,8 @@ const MAP_PRESETS = (() => {
     };
     return {
         small: {
-            cols: n('mapSmallCols', 13), rows: n('mapSmallRows', 17),
+            // 小图尺寸跟屏幕视口锁死（竖屏 13×17 / 横屏 17×13），不读 tuning.env 的 mapSmallCols/mapSmallRows
+            cols: 13, rows: 17,
             enemiesOnField: n('mapSmallEnemiesOnField', 3),
             killsToWin: n('mapSmallKillsToWin', 10),
             targetSearchRange: n('mapSmallTargetSearchRange', 1000),
@@ -72,6 +73,9 @@ const MAP_PRESETS = (() => {
 })();
 const MAP_DEFAULT_SIZE = MAP_PRESET_ORDER.indexOf(MAP_ENV.mapDefaultSize) >= 0
     ? MAP_ENV.mapDefaultSize : 'small';
+if (MAP_ENV.mapSmallCols !== undefined || MAP_ENV.mapSmallRows !== undefined) {
+    console.warn('[build] 提示：tuning.env 的 mapSmallCols/mapSmallRows 不生效——小图尺寸跟屏幕视口锁死（竖屏 13×17 / 横屏 17×13），已忽略。');
+}
 
 let html = fs.readFileSync(WEB_HTML, 'utf8');
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -1041,7 +1045,7 @@ function __respawnDir(maze,spot){
     if (respawnCount !== 2) die('重生缓冲：respawnPlayer 调用点应为 2，实为 ' + respawnCount);
     js = js.replace(respawnCall, `this.scheduleRespawn(this.lives > 0 ? TUNING.initialLength : 1);`);
     // 撞 NPC 输的分支（老泡儿 2026-12-28 音效）：带 byCrash=true，死亡音/复活音让位 crashLose
-    const crashRespawn = /(this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1)\);(\r?\n\s+this\.getLocalPlayer\(\)\.invincible = 2\.0;)/;
+    const crashRespawn = /(this\.scheduleRespawn\(this\.lives > 0 \? TUNING\.initialLength : 1)\);(\r?\n\s+this\.getLocalPlayer\(\)\.invincible = (?:2\.0|TUNING\.respawnInvincible);)/;
     if (!crashRespawn.test(js)) die('重生缓冲：撞死分支 respawn 锚点未找到');
     js = js.replace(crashRespawn, '$1, true);$2');
     // 死亡分支的 onRespawn 横幅/音效挪到真复活时（这里先存命数，屏蔽原回调）
@@ -1070,7 +1074,7 @@ function __respawnDir(maze,spot){
     const dirAnchor = /(        p\.dir = )\{ x: 1, y: 0 \}(;\r?\n        p\.desiredDir = )\{ x: 1, y: 0 \}(;)/;
     if (!dirAnchor.test(js)) die('重生缓冲：respawnPlayer 方向锚点未找到');
     js = js.replace(dirAnchor, (m0,a,b,c) => a + '(this.respawnDir||{x:1,y:0})' + b + '(this.respawnDir||{x:1,y:0})' + c);
-    // 免疫 2 秒（原来已有 p.invincible=2.0，保留）
+    // 免疫时长走 TUNING.respawnInvincible（tuning.env respawnInvincible 可调，默认 2.0）
 
     // (d) update：倒计时推进，期间玩家冻结；到期真复活
     const updAnchor = /(        this\.elapsed \+= dt;\r?\n        for \(const p of this\.getPlayers\(\)\) p\.invincible = Math\.max\(0, p\.invincible - dt\);)/;
@@ -2963,7 +2967,7 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
         return 0.9 - 0.55 * (deficit / span);
     }`);
 
-    // 只补难度相关的写死计时点；玩家容错（respawnTimer=2.0/npcSpawnWarning=3/respawnInvincible=1.6）与视觉脉冲一律不动
+    // 只补难度相关的写死计时点；玩家容错（respawnTimer=2.0/npcSpawnWarning=3；respawnInvincible 已接 TUNING.respawnInvincible，tuning.env 可调）与视觉脉冲一律不动
     const subs = [
         ['const stuck = stall.time > 1.2;', 'const stuck = stall.time > 1.2 * TUNING.timeScale;'],
         ['if (e.deadEndTime >= 10) {', 'if (e.deadEndTime >= 10 * TUNING.timeScale) {'],
@@ -5083,8 +5087,15 @@ const devNetIifeSrc = `
     // 老泡儿 2026-12-27：默认档位固定取 tuning.env 的 mapDefaultSize（small）——
     //   每次冷启动都从小图开始，不再回读本机上次选的档位（老泡儿实测：之前切过中/大后重开还是中/大，默认不生效）
     let MAP_SIZE = ${JSON.stringify(MAP_DEFAULT_SIZE)};
-    const getSingleMapOpts = () => (MAP_SIZE === 'small')
-        ? null : { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
+    const getSingleMapOpts = () => {
+        if (MAP_SIZE === 'small') {
+            // 横屏专属布局（老泡儿 2026-12-28）：小图按视口列数拉宽（17×13，16:9 横屏 13×13），竖屏仍是 13×17
+            const cols = Math.round(VIEW_W / CELL);
+            if (cols > MAP_COLS || MAP_ROWS !== BASE_MAP_ROWS) return { cols: Math.max(cols, MAP_COLS), rows: MAP_ROWS };
+            return null;
+        }
+        return { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
+    };
     const applySingleMapPreset = (isNet) => {
         if (isNet) return; // 联网地图与配额由服务端快照权威决定
         const p = MAP_PRESETS[MAP_SIZE] || MAP_PRESETS.small;
@@ -6230,7 +6241,6 @@ if (process.env.MAZE_RELEASE === '1') {
 {
     js = js.replace(/\r\n/g, '\n');
     const BACKFILL = [
-    {"old":"    let MAP_SIZE = \"small\";\n    const getSingleMapOpts = () => (MAP_SIZE === 'small')\n        ? null : { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };\n    const applySingleMapPreset = (isNet) => {\n","new":"    let MAP_SIZE = \"small\";\n    const getSingleMapOpts = () => {\n        if (MAP_SIZE === 'small') {\n            // 横屏专属布局（老泡儿 2026-12-28）：小图按视口列数拉宽（17×13，16:9 横屏 13×13），竖屏仍是 13×17\n            const cols = Math.round(VIEW_W / CELL);\n            if (cols > MAP_COLS || MAP_ROWS !== BASE_MAP_ROWS) return { cols: Math.max(cols, MAP_COLS), rows: MAP_ROWS };\n            return null;\n        }\n        return { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };\n    };\n    const applySingleMapPreset = (isNet) => {\n"},
     {"old":"        subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',\n        keyMove: 'WASD', keyFire: '空格', keyPause: 'P / Esc',\n    },\n","new":"        subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',\n    },\n"},
     {"old":"        subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',\n        keyMove: 'WASD', keyFire: 'SPACE', keyPause: 'P / Esc',\n    },\n","new":"        subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',\n    },\n"},
     {"old":"let LEFT_HAND = loadString('maze-hunter-left-hand') === 'on';\nrefreshTip(); // 启动即按已保存的左右手布局刷新提示文案\n/** 屏幕方向（老泡儿 2026-12-28 接入 wx.setDeviceOrientation 能力）：\n","new":"let LEFT_HAND = loadString('maze-hunter-left-hand') === 'on';\nrefreshTip(); // 启动即按已保存的左右手布局刷新提示文案 // 左手玩家：摇杆与开火左右互换，默认关\n/** 屏幕方向（老泡儿 2026-12-28 接入 wx.setDeviceOrientation 能力）：\n"},
@@ -6280,7 +6290,7 @@ if (process.env.MAZE_RELEASE === '1') {
     {"old":"        app.runActive = true;\n        shake = 0;\n","new":"        app.runActive = true;\n        app.reviveArmed = false; // 新开一关：分享复活资格作废，要复活得重新分享\n        shake = 0;\n"},
     {"old":"        if (generating) return;\n        const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;\n        // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图\n","new":"        if (generating) return;\n        const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level && templateMatchesView(nextTemplateCache.template) ? nextTemplateCache : null;\n        // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图\n"},
     {"old":"    };\n    // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen\n","new":"    };\n    app.setBanner = setBanner; // wxCommon 分享结算回调里也要弹提示（老泡儿 2026-12-28）\n    // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen\n"},
-    {"old":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    // 初始：第 1 关，暂停等待「开始」\n    applyLevel(1);\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动先用小图秒开首页，中/大图点开始再异步生成\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    // 键盘\n","new":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    /** 当前视口+档位下，模板的行列数是否吻合（横竖屏切换后旧模板列数对不上 → 需要重建） */\n    const templateMatchesView = (tpl) => {\n        if (!tpl || !tpl.rows || !tpl.rows[0]) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return tpl.rows.length === rows && tpl.rows[0].length === cols;\n    };\n    /** 当前局地图尺寸是否跟视口+档位对得上 */\n    const gameMatchesView = (g) => {\n        if (!g || !g.maze) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return g.maze.cols === cols && g.maze.rows === rows;\n    };\n    // 初始：第 1 关，暂停等待「开始」（竖屏 13×17；横屏 17×13，都是小图秒生成，点开始直接沿用不闪「生成中」）\n    applyLevel(1);\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    // 暂停键命中：竖屏按顶栏园钮（基准坐标）；横屏专属布局按左留白暂停卡矩形（原始逻辑坐标，含负 x）\n    const nearPauseButton = (x, y) => {\n        const L = landHudLayout();\n        if (L) { const b = L.pause; return x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4; }\n        const hx = x - viewDx();\n        return Math.hypot(hx - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    };\n    // 键盘\n"},
+    {"old":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    // 初始：第 1 关，暂停等待「开始」\n    applyLevel(1);\n    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动先用小图秒开首页，中/大图点开始再异步生成\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    // 键盘\n","new":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    /** 当前视口+档位下，模板的行列数是否吻合（横竖屏切换后旧模板列数对不上 → 需要重建） */\n    const templateMatchesView = (tpl) => {\n        if (!tpl || !tpl.rows || !tpl.rows[0]) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return tpl.rows.length === rows && tpl.rows[0].length === cols;\n    };\n    /** 当前局地图尺寸是否跟视口+档位对得上 */\n    const gameMatchesView = (g) => {\n        if (!g || !g.maze) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return g.maze.cols === cols && g.maze.rows === rows;\n    };\n    // 初始：第 1 关，暂停等待「开始」（竖屏 13×17；横屏 17×13，都是小图秒生成，点开始直接沿用不闪「生成中」）\n    applyLevel(1);\n    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    // 暂停键命中：竖屏按顶栏园钮（基准坐标）；横屏专属布局按左留白暂停卡矩形（原始逻辑坐标，含负 x）\n    const nearPauseButton = (x, y) => {\n        const L = landHudLayout();\n        if (L) { const b = L.pause; return x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4; }\n        const hx = x - viewDx();\n        return Math.hypot(hx - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    };\n    // 键盘\n"},
     {"old":"    app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();\n    const resetRunToIdle = () => {\n","new":"    app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();\n    /** 把这一局彻底作废、退回「还没开局」的首页状态（不动本机最高分/战绩）：\n     *  阵亡后点了开始、或阵亡后在设置里换了地图档位，都走这里——死局不再保留，分享复活一并失效。\n     *  和「重玩游戏」（restartGame）的区别：不清档案、不关首页弹层。 */\n    const resetRunToIdle = () => {\n"},
     {"old":"        app.runActive = false;\n        bgm.stop();\n","new":"        app.runActive = false;\n        app.reviveArmed = false; // 死局作废：分享复活资格一并失效\n        bgm.stop();\n"},
     {"old":"        nextTemplateCache = null;\n        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 重玩回首页先用小图秒开，中/大图点开始再异步生成\n        currentTemplate.level = 1; currentTemplate.round = 1;\n","new":"        nextTemplateCache = null;\n        // 回首页：小图按当前视口秒开（竖屏 13×17 / 横屏 17×13）；中/大图仍用默认小图秒开，点开始再异步生成\n        currentTemplate = generateMaze(Date.now() & 0x7fffffff, MAP_SIZE === 'small' ? getSingleMapOpts() : null);\n        currentTemplate.level = 1; currentTemplate.round = 1;\n"},
