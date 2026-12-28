@@ -4,13 +4,15 @@
 输入：03_乘法格斗王_物料/宣传物料/推广视频/实际录屏.mp4（157.5s, 960x544, 24fps）
      有效画面区 960x448（上下各 48px 黑边），游戏内部分辨率 1280x720。
 
-输出（铁律三：推广物料文件名必标「有码 / 无码」）：
+输出（铁律三：推广物料文件名必标「有码 / 无码」；铁律四：按微信后台槽位出精确分辨率）：
+  默认按「实机画面槽位」（20~30s、MP4、<50MB、分辨率精确 1920×1080 / 1080×1920）：
   有码版（微信生态内发：视频号 / 朋友圈 / 公众号 / 微信群）
-    实际录屏_推广视频_横版_1280x720_有码.mp4
-    实际录屏_推广视频_竖版_720x1280_有码.mp4
+    实际录屏_推广视频_横版_1920x1080_有码.mp4
+    实际录屏_推广视频_竖版_1080x1920_有码.mp4
   无码版（站外发：抖音 / 快手 / B站 / 小红书 / 微博）
-    实际录屏_推广视频_横版_1280x720_无码.mp4
-    实际录屏_推广视频_竖版_720x1280_无码.mp4
+    实际录屏_推广视频_横版_1920x1080_无码.mp4
+    实际录屏_推广视频_竖版_1080x1920_无码.mp4
+  旧「通用槽位」1280 版：加 --res 720，出 横版_1280x720 / 竖版_720x1280（仅留档复现用）。
 
 两版同一脚本、同源素材、同节奏（24s），只有微信相关文案和收尾口播不同，防版次漂移：
   - 片头副标题：有码「微信小游戏 · 免下载即点即玩」 / 无码「手机小游戏 · 免下载即点即玩」
@@ -19,11 +21,12 @@
   无码版画面全程无二维码 / 小程序码，文案、字幕、口播不含「微信 / 扫码 / 搜一搜 / 小程序」及谐音变体。
 
 用法：
-  python make_promo_from_recording.py                 # 默认两版都出（_有码 + _无码）
+  python make_promo_from_recording.py                 # 默认两版都出（_有码 + _无码，1920×1080 / 1080×1920）
   python make_promo_from_recording.py --variant both  # 同上
   python make_promo_from_recording.py --variant qr    # 只出有码版（微信生态内发）
   python make_promo_from_recording.py --variant noqr  # 只出无码版（站外发）
   python make_promo_from_recording.py --no-qr         # 等价 --variant noqr
+  python make_promo_from_recording.py --res 720       # 旧通用槽位 1280×720 / 720×1280（留档复现）
 
 流程：
   1. 按 7 个高光片段剪接（开场对枪 / 3×1=3 答案牌 / 正午关 / 4×2=8 / 午夜 4×4=16 /
@@ -53,7 +56,14 @@ FONT_RG = "C:/Windows/Fonts/msyh.ttc"
 
 # 有效画面裁切（去上下黑边）
 CROP = "crop=960:448:0:48"
-SCALE_H = "scale=1280:720:flags=lanczos"
+
+# 输出分辨率档位（铁律四）：
+#   1080 = 实机画面槽位（默认）：横 1920×1080 / 竖 1080×1920（20~30s、MP4、<50MB）
+#   720  = 旧通用槽位（留档复现）：横 1280×720 / 竖 720×1280
+RES = {
+    "1080": {"h": (1920, 1080), "v": (1080, 1920)},
+    "720": {"h": (1280, 720), "v": (720, 1280)},
+}
 
 # 7 个高光片段（秒）
 CLIPS = [
@@ -117,8 +127,10 @@ def narr_of(cfg):
 
 
 # ---------- 片头品牌卡 ----------
-def make_intro_card(work, intro_sub):
-    W, H = 1280, 720
+def make_intro_card(work, intro_sub, W, H):
+    # 以 1280×720 为基准按 W 等比放大（1280→1920 即 1.5 倍）
+    s = W / 1280.0
+    px = lambda v: int(round(v * s))
     im = Image.new("RGB", (W, H), (10, 6, 12))
     d = ImageDraw.Draw(im)
     # 深色渐变 + 暖光
@@ -129,22 +141,23 @@ def make_intro_card(work, intro_sub):
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     for k in range(12, 0, -1):
-        r = int(420 * k / 12)
+        r = int(420 * s * k / 12)
         gd.ellipse([W // 2 - r, H // 2 - r, W // 2 + r, H // 2 + r],
                    fill=(255, 150, 60, int(9 * (13 - k))))
-    glow = glow.filter(ImageFilter.GaussianBlur(60))
+    glow = glow.filter(ImageFilter.GaussianBlur(60 * s))
     im = Image.alpha_composite(im.convert("RGBA"), glow).convert("RGB")
     d = ImageDraw.Draw(im)
     # 标题
-    d.text((W // 2, 250), "乘法格斗王", font=ImageFont.truetype(FONT_BD, 132),
-           fill=(255, 215, 106), anchor="mm", stroke_width=6, stroke_fill=(48, 26, 12))
-    d.text((W // 2, 360), "西 部 枪 战 · 九 九 乘 法 大 决 斗",
-           font=ImageFont.truetype(FONT_BD, 40), fill=(255, 244, 221), anchor="mm")
-    d.text((W // 2, 470), intro_sub,
-           font=ImageFont.truetype(FONT_BD, 34), fill=(255, 200, 130), anchor="mm")
+    d.text((W // 2, px(250)), "乘法格斗王", font=ImageFont.truetype(FONT_BD, px(132)),
+           fill=(255, 215, 106), anchor="mm", stroke_width=px(6), stroke_fill=(48, 26, 12))
+    d.text((W // 2, px(360)), "西 部 枪 战 · 九 九 乘 法 大 决 斗",
+           font=ImageFont.truetype(FONT_BD, px(40)), fill=(255, 244, 221), anchor="mm")
+    d.text((W // 2, px(470)), intro_sub,
+           font=ImageFont.truetype(FONT_BD, px(34)), fill=(255, 200, 130), anchor="mm")
     # 六芒星点缀
     import math
-    for (sx, sy, r) in [(220, 180, 12), (1060, 190, 9), (200, 560, 8), (1080, 550, 11)]:
+    for (sx, sy, r) in [(px(220), px(180), px(12)), (px(1060), px(190), px(9)),
+                        (px(200), px(560), px(8)), (px(1080), px(550), px(11))]:
         pts = []
         for k in range(6):
             a = -math.pi / 2 + k * math.pi / 3
@@ -157,14 +170,15 @@ def make_intro_card(work, intro_sub):
 
 
 # ---------- 1. 剪接 + 片头 ----------
-def build_base(work, intro_sub):
-    intro = make_intro_card(work, intro_sub)
+def build_base(work, intro_sub, W, H):
+    intro = make_intro_card(work, intro_sub, W, H)
     n = len(CLIPS)
     total = INTRO_DUR + sum(e - s for s, e in CLIPS)
+    scale_h = f"scale={W}:{H}:flags=lanczos"
 
     vf, af, vcat, acat = [], [], "", ""
     for i, (s, e) in enumerate(CLIPS):
-        vf.append(f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS,{CROP},{SCALE_H},setsar=1[v{i}]")
+        vf.append(f"[0:v]trim=start={s}:end={e},setpts=PTS-STARTPTS,{CROP},{scale_h},setsar=1[v{i}]")
         af.append(f"[0:a]atrim=start={s}:end={e},asetpts=PTS-STARTPTS[a{i}]")
         vcat += f"[v{i}]"
         acat += f"[a{i}]"
@@ -174,7 +188,7 @@ def build_base(work, intro_sub):
     vf.append(acat)
 
     # 片头图转 1.6s 视频
-    vf.append(f"[1:v]scale=1280:720,setsar=1,format=yuv420p,trim=end={INTRO_DUR},setpts=PTS-STARTPTS[intro]")
+    vf.append(f"[1:v]scale={W}:{H},setsar=1,format=yuv420p,trim=end={INTRO_DUR},setpts=PTS-STARTPTS[intro]")
     vf.append("[intro][vcat]concat=n=2:v=1:a=0[vall]")
     # 片头静音
     vf.append(f"anullsrc=r=44100:cl=stereo:d={INTRO_DUR}[aintro]")
@@ -272,34 +286,37 @@ def mix_landscape(base, narr, total, out):
 
 
 # ---------- 4. 竖版 ----------
-def make_v_overlay(work, cta):
-    W, H = 720, 1280
+def make_v_overlay(work, cta, W, H):
+    # 以 720×1280 为基准按 W 等比放大（720→1080 即 1.5 倍）
+    s = W / 720.0
+    px = lambda v: int(round(v * s))
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     # 顶部标题
-    d.text((W // 2, 96), "乘法格斗王", font=ImageFont.truetype(FONT_BD, 76),
-           fill=(255, 215, 106), anchor="mm", stroke_width=4, stroke_fill=(40, 22, 10))
-    d.text((W // 2, 168), "西 部 枪 战 · 九 九 乘 法 大 决 斗",
-           font=ImageFont.truetype(FONT_BD, 26), fill=(255, 244, 221), anchor="mm")
+    d.text((W // 2, px(96)), "乘法格斗王", font=ImageFont.truetype(FONT_BD, px(76)),
+           fill=(255, 215, 106), anchor="mm", stroke_width=px(4), stroke_fill=(40, 22, 10))
+    d.text((W // 2, px(168)), "西 部 枪 战 · 九 九 乘 法 大 决 斗",
+           font=ImageFont.truetype(FONT_BD, px(26)), fill=(255, 244, 221), anchor="mm")
     # 底部 CTA
-    d.rounded_rectangle([W // 2 - 210, 1096, W // 2 + 210, 1168], radius=36,
-                        fill=(226, 78, 30, 255), outline=(255, 215, 106, 255), width=3)
-    d.text((W // 2, 1132), cta,
-           font=ImageFont.truetype(FONT_BD, 30), fill=(255, 255, 255), anchor="mm")
-    d.text((W // 2, 1206), "免下载 · 即点即玩 · 答对开枪",
-           font=ImageFont.truetype(FONT_BD, 24), fill=(255, 220, 160), anchor="mm")
+    d.rounded_rectangle([W // 2 - px(210), px(1096), W // 2 + px(210), px(1168)], radius=px(36),
+                        fill=(226, 78, 30, 255), outline=(255, 215, 106, 255), width=px(3))
+    d.text((W // 2, px(1132)), cta,
+           font=ImageFont.truetype(FONT_BD, px(30)), fill=(255, 255, 255), anchor="mm")
+    d.text((W // 2, px(1206)), "免下载 · 即点即玩 · 答对开枪",
+           font=ImageFont.truetype(FONT_BD, px(24)), fill=(255, 220, 160), anchor="mm")
     p = os.path.join(work, "v_overlay.png")
     im.save(p)
     return p
 
 
-def build_portrait(out_h, work, cta, total, out_v):
-    overlay = make_v_overlay(work, cta)
+def build_portrait(out_h, work, cta, total, out_v, W, H):
+    overlay = make_v_overlay(work, cta, W, H)
+    fg_h = int(round(W * 9 / 16))
     fc = (
         "[0:v]split=2[bg][fg];"
-        "[bg]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
+        f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
         "boxblur=28:4,eq=brightness=-0.22:saturation=1.1[bg2];"
-        "[fg]scale=720:405:flags=lanczos,setsar=1[fg2];"
+        f"[fg]scale={W}:{fg_h}:flags=lanczos,setsar=1[fg2];"
         "[bg2][fg2]overlay=0:(H-h)/2:shortest=1[ov];"
         f"[ov][1:v]overlay=0:0:shortest=1,format=yuv420p[vout]"
     )
@@ -312,29 +329,34 @@ def build_portrait(out_h, work, cta, total, out_v):
     print("V:", out_v, round(dur(out_v), 2), "s", round(os.path.getsize(out_v) / 1048576, 2), "MB")
 
 
-def make_variant(variant):
+def make_variant(variant, res="1080"):
     cfg = VARIANTS[variant]
-    work = os.path.join(WORK_ROOT, variant)
+    W, H = RES[res]["h"]
+    VW, VH = RES[res]["v"]
+    work = os.path.join(WORK_ROOT, f"{variant}_{res}")
     os.makedirs(work, exist_ok=True)
     narr = narr_of(cfg)
-    out_h = os.path.join(VID, "实际录屏_推广视频_横版_1280x720" + cfg["suffix"] + ".mp4")
-    out_v = os.path.join(VID, "实际录屏_推广视频_竖版_720x1280" + cfg["suffix"] + ".mp4")
-    print("==== 版本 %s（%s）====" % (variant, cfg["suffix"]))
-    base, total = build_base(work, cfg["intro_sub"])
+    out_h = os.path.join(VID, f"实际录屏_推广视频_横版_{W}x{H}" + cfg["suffix"] + ".mp4")
+    out_v = os.path.join(VID, f"实际录屏_推广视频_竖版_{VW}x{VH}" + cfg["suffix"] + ".mp4")
+    print("==== 版本 %s（%s，%dx%d / %dx%d）====" % (variant, cfg["suffix"], W, H, VW, VH))
+    base, total = build_base(work, cfg["intro_sub"], W, H)
     asyncio.run(synth_narr(work, narr))
     narr_wav = build_narr_track(work, narr, total)
     mix_landscape(base, narr_wav, total, out_h)
-    build_portrait(out_h, work, cfg["cta"], total, out_v)
+    build_portrait(out_h, work, cfg["cta"], total, out_v, VW, VH)
     print("DONE %s -> %s | %s" % (variant, out_h, out_v))
 
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
-        description="乘法格斗王实机录屏推广视频：同一脚本出有码（微信生态内发）/ 无码（站外发）两版")
+        description="乘法格斗王实机录屏推广视频：同一脚本出有码（微信生态内发）/ 无码（站外发）两版；"
+                    "默认实机画面槽位 1920×1080 / 1080×1920（铁律四）")
     ap.add_argument("--variant", choices=["both", "qr", "noqr"], default="both",
                     help="both=两版都出（默认）；qr=只出有码版；noqr=只出无码版")
     ap.add_argument("--no-qr", dest="no_qr", action="store_true",
                     help="等价 --variant noqr：只出无码版（站外发）")
+    ap.add_argument("--res", choices=["1080", "720"], default="1080",
+                    help="输出分辨率档位：1080=实机画面槽位 1920×1080/1080×1920（默认）；720=旧通用槽位 1280×720/720×1280")
     return ap.parse_args(argv)
 
 
@@ -347,7 +369,7 @@ def main(argv=None):
     else:
         variants = [args.variant]
     for v in variants:
-        make_variant(v)
+        make_variant(v, args.res)
 
 
 if __name__ == "__main__":
