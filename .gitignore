@@ -66,3 +66,6 @@ project.private.config.json
 # 蛟龙大战临时体检目录（体检报告/日志/设计草稿，见效即弃，不入库）
 /miniprogram/02_maze-hunter-m0_v1_1_wechat/Teme/
 
+# 游戏深度保护（代码加固）输出目录：加固后 game.js + 敏感 sourcemap，不入库，只留本地磁盘
+/fortify_output/
+

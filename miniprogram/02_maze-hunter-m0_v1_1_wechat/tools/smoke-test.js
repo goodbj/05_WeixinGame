@@ -10,6 +10,9 @@ const vm = require('vm');
 // 默认测项目内明文 game.js；加固验证时可用 MAZE_GAME_JS 指到加固产物（fortify_output/.../game.js）
 const GAME_JS = process.env.MAZE_GAME_JS ? path.resolve(process.env.MAZE_GAME_JS) : path.join(__dirname, '..', 'game.js');
 const src = fs.readFileSync(GAME_JS, 'utf8');
+// 加固产物（《游戏深度保护》：混淆+水印）带 WXAG_OBF_PLUGIN_BY_ 标记：标识符改名、字符串加密，
+// 源码文本断言（src.indexOf/includes/match/slice/replace、/re/.test(src)、measure(src)）只在明文源码上有意义 → 加固模式跳过；行为断言照跑
+const IS_FORTIFIED = /WXAG_OBF_PLUGIN_BY_/.test(src);
 // 从 tuning.env 读数值配置（缺省用默认值）：断言跟着配置走，改 tuning.env 不用同步改测试
 const TUNING_ENV_FILE = path.join(__dirname, '..', 'tuning.env');
 const TUNING_ENV_TEXT = fs.existsSync(TUNING_ENV_FILE) ? fs.readFileSync(TUNING_ENV_FILE, 'utf8') : '';
@@ -18,8 +21,17 @@ const envNum = (k, d) => {
     return m ? Number(m[1]) : d;
 };
 
-let pass = 0, fail = 0;
+let pass = 0, fail = 0, skip = 0;
+function isSourceTextTest(fn) {
+    if (!IS_FORTIFIED) return false;
+    const s = fn.toString();
+    if (/\bsrc\s*\.\s*(indexOf|includes|match|slice|replace)\b/.test(s)) return true;
+    if (/\.test\(\s*src\s*\)/.test(s)) return true;
+    if (/\bmeasure\(\s*src\s*\)/.test(s)) return true;
+    return false;
+}
 function ok(name, fn) {
+    if (isSourceTextTest(fn)) { console.log('SKIP ' + name + ' :: 源码文本断言（加固后源码已混淆改名，不适用；明文基线已覆盖）'); skip++; return; }
     try { fn(); console.log('PASS ' + name); pass++; }
     catch (e) { console.log('FAIL ' + name + ' :: ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 4).join('\n')); fail++; }
 }
@@ -57,11 +69,11 @@ const wxStub = {
     getLaunchOptionsSync: () => ({ query: { from: 'share', invite: '1' } }),
 };
 const rafQueue = [];
+// 注意：不要把宿主 Math/Date/String/Object/Array… 塞进 vm 沙箱——vm 上下文自带一套本域内建对象；
+// 塞宿主内建会让游戏里 `String.prototype.xxx = …` 之类的原型补丁打在宿主域上，加固版（混淆器给 String.prototype 挂 .s()）一跑就炸
 const sandbox = {
     wx: wxStub,
     console,
-    Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-    Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
     setTimeout: (fn, ms) => { return 0; }, // 不真正执行异步预生成，避免污染
     clearTimeout: () => {},
     requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
@@ -391,8 +403,6 @@ ok('真机兼容：无 performance 全局时 boot 不崩（微信真机 JSCore �
     });
     const sb2 = {
         wx: wxStub2, console,
-        Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
         setTimeout: () => 0, clearTimeout: () => {},
         requestAnimationFrame: () => 0,
         atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
@@ -472,8 +482,6 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     });
     const sb3 = {
         wx: wxStub3, console,
-        Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
         setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
         atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
         // 关键：故意不提供 AudioContext，模拟真机 JSCore
@@ -1730,8 +1738,7 @@ ok('本机战绩/我的最高分：数据层收口、上限10条、开始页展�
         '战绩面板应有实打实的卡片/列表绘制');
     app.recordsOpen = false;
     // 动态④：跨「重开 boot」读回仍在（模拟关掉再开）
-    const sb3 = { wx: wxStub, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+    const sb3 = { wx: wxStub, console,
         setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
         performance: { now: () => Date.now() }, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
         AudioContext: undefined, globalThis: null };
@@ -1772,8 +1779,7 @@ ok('NPC 边道绕圈降频：顶墙不每帧重选 + 边道滞留逃逸锁，实
             onTouchStart() {}, onTouchMove() {}, onTouchEnd() {}, onTouchCancel() {},
             onShow() {}, onHide() {}, createInnerAudioContext: () => ({ stop() {}, play() {}, onError() {} }),
         };
-        const sb = { wx: wxLocal, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-            Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        const sb = { wx: wxLocal, console,
             setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
             performance: { now: () => Date.now() }, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
             AudioContext: undefined, globalThis: null };
@@ -2542,8 +2548,7 @@ ok('默认竖屏 + 默认小图：game.json 竖屏、冷启动无视本机旧档
         getLaunchOptionsSync: () => ({ query: {} }),
     };
     const sb2 = {
-        wx: wx2, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        wx: wx2, console,
         setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 1,
         performance: { now: () => Date.now() }, atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
         AudioContext: undefined, globalThis: null,
@@ -3257,8 +3262,7 @@ function makeWxEnv(extraWx, storeInit) {
     };
     Object.assign(base, extraWx || {});
     const sb = {
-        wx: base, console, Math, Date, JSON, Object, Array, String, Number, Boolean, Set, Map,
-        Uint8Array, ArrayBuffer, Infinity, NaN, isNaN, parseInt, parseFloat,
+        wx: base, console,
         setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 1,
         performance: { now: () => Date.now() }, atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
         AudioContext: undefined, globalThis: null,
@@ -4401,6 +4405,6 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     app.closeHomePanel();
 });
 
-console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
+console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
 process.exit(fail > 0 ? 1 : 0);
 
