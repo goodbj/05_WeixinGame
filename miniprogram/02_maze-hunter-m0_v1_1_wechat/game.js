@@ -3660,6 +3660,15 @@ function keyOf(x, y) {
  * 不使用 setInterval：每 2 小节按 ac.currentTime 提前排程，pause/resume 通过 ctx.suspend/resume 同步冻结。
  */
 const BGM_TRACKS = { 1: 10, 2: 1, 3: 7, 4: 4, 5: 9 };
+// 老泡儿 2026-12-28 选定 5 首新 BGM（试听台 bgm/01~05，mp3 放 assets/bgm/）：真机用 InnerAudioContext 直接播 mp3；
+// 没有 createInnerAudioContext 的环境（冒烟测试桩 / 极老基础库）退回下面的 BGM_SCORES 合成引擎，保证有声。
+const BGM_FILES = {
+    1: 'assets/bgm/01_bubble_meadow.mp3',
+    2: 'assets/bgm/02_candy_path.mp3',
+    3: 'assets/bgm/03_dragon_dash.mp3',
+    4: 'assets/bgm/04_rage_wave.mp3',
+    5: 'assets/bgm/05_final_bubble.mp3',
+};
 // BGM_SCORES 按试听台曲目编号索引，BGM_TRACKS 负责把关卡号映射到曲目编号
 const BGM_SCORES = {
     1: { name: '霓虹脉冲', bpm: 124, root: 57, scale: [0,2,3,5,7,8,10], chords: [0,5,3,7],
@@ -3758,6 +3767,44 @@ function bgmStep(ac, out, noiseBuf, tr, step, t) {
     }
 }
 function createBgm() {
+    // 真机路径：wx.createInnerAudioContext 循环播包内新 mp3（老泡儿 2026-12-28 选定 bgm/01~05）
+    const useInner = typeof wx !== 'undefined' && typeof wx.createInnerAudioContext === 'function';
+    if (useInner) {
+        let curLevel = 0, audio = null, pausedFlag = false;
+        const destroy = () => {
+            if (audio) {
+                try { audio.stop(); audio.destroy(); } catch (e) {}
+                audio = null;
+            }
+        };
+        const play = (level) => {
+            if (!MUSIC_ON) return;
+            if (level === curLevel && audio) {
+                if (pausedFlag) { pausedFlag = false; try { audio.play(); } catch (e) {} }
+                return;
+            }
+            destroy();
+            curLevel = level;
+            pausedFlag = false;
+            const file = BGM_FILES[level];
+            if (!file) return;
+            try {
+                audio = wx.createInnerAudioContext();
+                audio.src = file;
+                audio.loop = true;
+                audio.volume = 0.55;
+                audio.play();
+            } catch (e) { audio = null; }
+        };
+        const stop = () => { destroy(); curLevel = 0; pausedFlag = false; };
+        return { play: play, stop: stop, unlock() {},
+            tick() {},
+            pause() { if (audio && !pausedFlag) { pausedFlag = true; try { audio.pause(); } catch (e) {} } },
+            resume() { if (audio && pausedFlag) { pausedFlag = false; try { audio.play(); } catch (e) {} } },
+            get trackId() { return BGM_FILES[curLevel] ? curLevel : 0; },
+            get trackCount() { return Object.keys(BGM_FILES).length; }
+        };
+    }
     let ctx = null, out = null, noiseBuf = null;
     let curLevel = 0, step = 0, nextTime = 0;
     const ensure = () => {
@@ -4167,12 +4214,20 @@ function createSfx() {
                     blip(520, 0.25, 'triangle', 0.09, 130);
                     break;
                 case 'coin': {
-                    // 吃到果子 = 吃金币（老泡儿 2026-12-28）：经典金币双音「叮铃」——B5(988)→E6(1319) 快速上行 + 亮泛音提亮。
-                    // 当日反馈「没有清脆响亮的金币声」→ 提音量、缩短起音更干脆，加高八度方波亮泛音 + 高泛音尾。
-                    blip(988, 0.06, 'square', 0.2);                            // 金币起音 B5（脆）
-                    blip(1319, 0.14, 'square', 0.2, undefined, 0.06);          // 落音 E6（延迟 60ms）
-                    blip(2638, 0.12, 'square', 0.07, undefined, 0.06);         // E6 高八度亮泛音：清脆
-                    blip(3957, 0.08, 'sine', 0.04, undefined, 0.06);           // 高泛音尾：叮的亮尾
+                    // 吃到果子 = 泡泡金币（试听台 collect/01_bubble_coin，老泡儿 2026-12-28 选定）：
+                    // 泡泡上滑啵 + 金币双音 B5(987.8)→E6(1318.5) + 高泛音尾 + 亮噪。
+                    bubbleBlip(520, 0.07, 0.70, 1500);                              // 泡泡起音 520→1500
+                    noiseBurst(0.07, 0.22, 'highpass', 3000, 0.7);                  // 亮噪（3000~9000 高通）
+                    blip(987.8, 0.09, 'sine', 0.55, undefined, 0.045);              // 叮 B5（延迟 45ms）
+                    blip(1318.5, 0.17, 'sine', 0.62, undefined, 0.105);             // 铃 E6（延迟 105ms）
+                    blip(2637.0, 0.08, 'sine', 0.14, undefined, 0.105);             // E6 高泛音
+                    break;
+                }
+                case 'ui': {
+                    // UI 按钮/界面 = 软啵嗒（试听台 ui/01_soft_tap，老泡儿 2026-12-28 选定）：
+                    // 短促上滑泡泡啵 620→980 + 一点点击亮噪；按钮/弹层/暂停/结算点击都走它。
+                    bubbleBlip(620, 0.055, 0.82, 980);
+                    noiseBurst(0.005, 0.15, 'highpass', 2500, 0.7);
                     break;
                 }
                 case 'fruit':
@@ -4185,49 +4240,100 @@ function createSfx() {
                     break;
                 }
                 case 'headLife': {
-                    blip(1568, 0.22, 'sine', 0.085, 1568, 0);      // 叮：基音
-                    blip(3136, 0.12, 'sine', 0.03, 3136, 0);        // 泛音：提亮
-                    blip(1046, 0.30, 'triangle', 0.045, 1046, 0);   // 底音托住
-                    blip(2093, 0.28, 'sine', 0.07, 2093, 0.085);    // 铃：第二响（延迟 85ms）
-                    blip(4186, 0.14, 'sine', 0.025, 4186, 0.085);   // 高泛音尾
+                    // 头命 = 咕嘟得分（试听台 collect/04_gulp_score，老泡儿 2026-12-28 选定）：
+                    // 咕嘟泡泡上滑（带晃动）+ 两声铃 D6(1174.7)→G6(1568) + 低气声。
+                    bubbleBlip(260, 0.12, 0.72, 760, 0.05, 20);                    // 咕嘟 260→760 带晃
+                    noiseBurst(0.12, 0.20, 'bandpass', 650, 0.8);                   // 气声 300~1400
+                    blip(1174.7, 0.14, 'sine', 0.45, undefined, 0.07);              // 叮 D6（延迟 70ms）
+                    blip(1568.0, 0.18, 'sine', 0.50, undefined, 0.14);              // 铃 G6（延迟 140ms）
                     break;
                 }
                 case 'bonus':
                     blip(784, 0.1, 'sine', 0.07, 1174); // 尾巴满级吃果：上行双音加分
                     blip(1174, 0.14, 'sine', 0.06, 1568);
                     break;
-                case 'death':
-                    blip(440, 0.9, 'sine', 0.09, 220);   // 哀鸣起
-                    blip(330, 1.2, 'sine', 0.07, 110);   // 下行悲鸣
-                    blip(220, 1.6, 'sine', 0.06, 55);    // 低沉余韵
-                    break;
-                case 'lifeUp': {
-                    blip(523, 0.16, 'triangle', 0.07, 523, 0);       // C
-                    blip(659, 0.16, 'triangle', 0.07, 659, 0.075);   // E
-                    blip(784, 0.16, 'triangle', 0.07, 784, 0.15);    // G
-                    blip(1046, 0.22, 'triangle', 0.08, 1046, 0.225); // 高音 C：冲顶
-                    blip(1046, 0.42, 'sine', 0.05, 1046, 0.30);      // 顶音余韵
-                    blip(2093, 0.28, 'sine', 0.028, 2093, 0.36);     // 高八度星屑
-                    blip(262, 0.30, 'triangle', 0.05, 262, 0);       // 低音垫 C4
+                case 'death': {
+                    // 失败结算（非撞车）= 泄气泡泡（试听台 defeat/01_deflate_bubbles，老泡儿 2026-12-28 选定）：
+                    // 四连泄气泡泡逐级下滑 + 低音收尾 + 气声。
+                    bubbleBlip(700, 0.16, 0.60, 450, 0.04, 9, 0);        // 啵~ 700→450
+                    bubbleBlip(600, 0.16, 0.60, 380, 0.04, 9, 0.14);     // 600→380
+                    bubbleBlip(520, 0.16, 0.60, 320, 0.04, 9, 0.28);     // 520→320
+                    bubbleBlip(430, 0.16, 0.60, 240, 0.04, 9, 0.42);     // 430→240
+                    blip(140, 0.40, 'sine', 0.55, 50, 0.56);             // 低音收尾 140→50（延迟 560ms）
+                    noiseBurst(0.30, 0.20, 'bandpass', 420, 0.8, undefined, 0.50); // 气声 200~900
                     break;
                 }
-                case 'victory':
-                    // 胜利音乐：按等待下一关生图的实际时长动态铺满（老泡儿 2026-12-23）
-                    {
-                        const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);
-                        const notes = [523, 659, 784, 1046, 784, 880, 988, 1046, 1175, 1318, 1046, 1318];
-                        const step = span / notes.length;
-                        for (let i = 0; i < notes.length; i++) {
-                            const last = i === notes.length - 1;
-                            blip(notes[i], last ? step * 1.6 : step * 0.92, i % 3 === 0 ? 'triangle' : 'sine',
-                                last ? 0.08 : 0.065, notes[i], i * step);
-                        }
-                        blip(1568, step * 1.6, 'sine', 0.035, 1568, (notes.length - 1) * step); // 高八度收尾泛音
+                case 'lifeUp': {
+                    // 奖励命 = 木琴上行（试听台 reward/01_xylophone_up，老泡儿 2026-12-28 选定）：
+                    // 木琴四音 C5-E5-G5-C6 上行：正弦基音 + 2.58x/4.1x 木质泛音 + 星屑尾音。
+                    const xyl = [[523.25, 0.14, 0, 0.62], [659.25, 0.17, 0.085, 0.66], [784, 0.20, 0.17, 0.70], [1046.5, 0.23, 0.255, 0.74]];
+                    for (let i = 0; i < xyl.length; i++) {
+                        const f = xyl[i][0], dur = xyl[i][1], at = xyl[i][2], g = xyl[i][3];
+                        blip(f, dur, 'sine', g, undefined, at);                    // 木琴主音
+                        blip(f * 2.58, dur * 0.5, 'sine', g * 0.35, undefined, at);  // 木质泛音 2.58x
+                        blip(f * 4.1, dur * 0.35, 'sine', g * 0.18, undefined, at);  // 木质泛音 4.1x
+                    }
+                    blip(2093, 0.16, 'sine', 0.20, undefined, 0.34);                // 高八度星屑
+                    blip(3136, 0.10, 'sine', 0.10, undefined, 0.40);
+                    break;
+                }
+                case 'victory': {
+                    // 胜利结算 = 泡泡凯旋号（试听台 victory/01_bubble_fanfare，老泡儿 2026-12-28 选定）：
+                    // 上行四音 C5-E5-G5-C6（每步 105ms）+ 大和弦收尾 + 泡泡气声；
+                    // 保留老泡儿 2026-12-23「胜利曲要铺满等待时长」思路：等待 > 2.4s 再补一段柔和 C 和弦余韵。
+                    const vnotes = [523.25, 659.25, 784, 1046.5];
+                    for (let i = 0; i < vnotes.length; i++) {
+                        const f = vnotes[i];
+                        blip(f, 0.16, 'sine', 0.52, undefined, i * 0.105);
+                        noiseBurst(0.05, 0.12, 'highpass', 2600, 0.7, undefined, i * 0.105);
+                        blip(f * 2, 0.12, 'sine', 0.16, undefined, i * 0.105);      // 高八度亮泛音
+                    }
+                    blip(1046.5, 0.60, 'sine', 0.42, undefined, 0.48);              // 和弦 C6
+                    blip(1318.5, 0.60, 'sine', 0.42, undefined, 0.48);              // 和弦 E6
+                    blip(1568.0, 0.60, 'sine', 0.42, undefined, 0.48);              // 和弦 G6
+                    blip(2093.0, 0.60, 'sine', 0.42, undefined, 0.48);              // 和弦 C7
+                    blip(523.25, 0.66, 'sine', 0.30, undefined, 0.48);              // 低音 C5 托底
+                    bubbleBlip(520, 0.12, 0.32, 1700, 0, 0, 0.48);                  // 泡泡上滑
+                    noiseBurst(0.30, 0.18, 'bandpass', 3400, 0.8, undefined, 0.50); // 气声 1800~6500
+                    const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);
+                    if (span > 2.4) {
+                        blip(1046.5, 0.60, 'sine', 0.22, undefined, 1.90);          // 长等待补柔和 C 和弦余韵
+                        blip(1318.5, 0.60, 'sine', 0.18, undefined, 1.90);
+                        blip(1568.0, 0.60, 'sine', 0.16, undefined, 1.90);
+                        bubbleBlip(520, 0.12, 0.14, 1700, 0, 0, 2.10);
                     }
                     break;
-                case 'warn':
-                    blip(330, 0.14, 'square', 0.05, 494); // NPC 出生预警：短促提示
+                }
+                case 'warn': {
+                    // NPC 出生预警 = 叮咚预警「叮-咚」段（试听台 spawn/01_dingdong_warn，老泡儿 2026-12-28 选定）：
+                    // A5(880) 叮 → D6(1174.7) 咚 + 小泡泡上滑；落地「咚」拆到 spawn 音，两段分开播。
+                    blip(880, 0.12, 'sine', 0.55, undefined, 0);
+                    blip(1174.7, 0.18, 'sine', 0.60, undefined, 0.14);
+                    bubbleBlip(500, 0.06, 0.25, 1200, 0, 0, 0.14);
                     break;
+                }
+                case 'start': {
+                    // 开始/倒计时 = 三二一开跑（试听台 start/01_three_two_one_go，老泡儿 2026-12-28 选定）：
+                    // C5-E5-G5 三连拍「三二一」+ C6/E6/G6 大和弦「开跑」+ 泡泡上滑。
+                    const snotes = [523.25, 659.25, 784];
+                    for (let i = 0; i < snotes.length; i++) {
+                        blip(snotes[i], 0.11, 'sine', 0.55, undefined, i * 0.12);
+                        noiseBurst(0.05, 0.14, 'highpass', 2600, 0.7, undefined, i * 0.12);
+                    }
+                    blip(1046.5, 0.30, 'sine', 0.60, undefined, 0.36);
+                    blip(1318.5, 0.30, 'sine', 0.45, undefined, 0.36);
+                    blip(1568.0, 0.32, 'sine', 0.40, undefined, 0.36);
+                    bubbleBlip(500, 0.10, 0.32, 1600, 0, 0, 0.36);
+                    break;
+                }
+                case 'deflate': {
+                    // NPC 钻进死胡同 = 气球漏气（试听台 defeat/04_deflate_slide，老泡儿 2026-12-28 选定）：
+                    // 0.8s 漏气长滑 820→150 + 气声 + 末尾低音 180→55。
+                    blip(820, 0.80, 'sine', 0.55, 150);
+                    noiseBurst(0.50, 0.25, 'bandpass', 670, 0.8, undefined, 0.05);
+                    blip(180, 0.35, 'sine', 0.40, 55, 0.72);
+                    break;
+                }
                 case 'rage': {
                     // 最后一条 NPC 狂暴暴走 = NO.07 轻快哒哒（试听台 walk/07_light_patter，老泡儿 2026-12-28）：
                     // 8 步/秒的轻快小脚步「哒哒哒哒」+ 每步一口轻沙沙 + 低嗡垫底（原 0.5s 循环取一遍当暴走提示）。
@@ -4242,12 +4348,23 @@ function createSfx() {
                     blip(390, 0.5, 'sine', 0.02, 390);                             // 三次谐波（480Hz 低通内还留着）
                     break;
                 }
-                case 'spawn':
-                    blip(180, 0.3, 'sawtooth', 0.07, 520); // NPC 落地：低频冲击
+                case 'spawn': {
+                    // NPC 出生落地 = 泡泡落地咚（试听台 spawn/01_dingdong_warn 的 1.0s 落地段，老泡儿 2026-12-28 选定）
+                    bubbleBlip(200, 0.16, 0.75, 560);                               // 泡泡落地 200→560
+                    blip(130, 0.25, 'sine', 0.75, 50);                              // 落地闷响 130→50
+                    noiseBurst(0.16, 0.25, 'bandpass', 550, 0.8);                   // 落地气声 250~1200
                     break;
-                case 'lose':
-                    blip(160, 0.7, 'sawtooth', 0.1, 40); // 超时/阵亡：低沉长音
+                }
+                case 'lose': {
+                    // 失败结算（超时/阵亡）= 泄气泡泡（试听台 defeat/01_deflate_bubbles，老泡儿 2026-12-28 选定）
+                    bubbleBlip(700, 0.16, 0.60, 450, 0.04, 9, 0);        // 啵~ 700→450
+                    bubbleBlip(600, 0.16, 0.60, 380, 0.04, 9, 0.14);     // 600→380
+                    bubbleBlip(520, 0.16, 0.60, 320, 0.04, 9, 0.28);     // 520→320
+                    bubbleBlip(430, 0.16, 0.60, 240, 0.04, 9, 0.42);     // 430→240
+                    blip(140, 0.40, 'sine', 0.55, 50, 0.56);             // 低音收尾 140→50（延迟 560ms）
+                    noiseBurst(0.30, 0.20, 'bandpass', 420, 0.8, undefined, 0.50); // 气声 200~900
                     break;
+                }
             }
         },
     };
@@ -5960,12 +6077,17 @@ class Game {
         // 死胡同自爆：可走方向 ≤1 且持续 10 秒，自爆消失
         const openDirs = DIRECTIONS.filter((d) => this.maze.canStep(head.x, head.y, d.x, d.y));
         if (openDirs.length <= 1) {
+            // 刚钻进死胡同那一刻通知外面播「气球漏气」（老泡儿 2026-12-28 选定 defeat/04）
+            if (!e.inDeadEnd) {
+                e.inDeadEnd = true;
+                if (this.events && this.events.onDeadEnd) this.events.onDeadEnd(e);
+            }
             e.deadEndTime = (e.deadEndTime || 0) + dt;
             if (e.deadEndTime >= 10 * TUNING.timeScale) {
                 this.retireEnemy(e, 'deadend'); // 自爆计入击杀 + 补位，游戏不再卡住
                 return;
             }
-        } else { e.deadEndTime = 0; }
+        } else { e.deadEndTime = 0; e.inDeadEnd = false; }
         // 随机追随：头离玩家≤chaseRange格时，每秒 chaseChance 概率触发追逐；其余随机游走。
         // 尾巴追踪：追尾倒计时与剩余秒数挂在 NPC 实体上，多玩家/多 NPC 各算各的。
         const tailChaser = (e.tailChaseRemain || 0) > 0;
@@ -9930,6 +10052,7 @@ function boot() {
     app.netState = 'closed';
     app.netStatePrev = '';
     /** 建局工厂：用当前局模板建局（模板由 restart/初始化时生成）。 */
+    let lastDeflateAt = 0; // NPC 死端漏气音限流时间戳
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
         onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）
@@ -9952,6 +10075,7 @@ function boot() {
         onCrashLose: () => { sfx.play('crashLose'); }, // 撞 NPC 玩家失败（老泡儿 2026-12-28 选定 NO.03 卡通完蛋）
         onWarn: () => { sfx.play('warn'); setBanner(t('warn')); },
         onSpawn: () => { sfx.play('spawn'); },
+        onDeadEnd: () => { const now = Date.now(); if (now - lastDeflateAt < 300) return; lastDeflateAt = now; sfx.play('deflate'); }, // NPC 钻进死端 = 气球漏气（老泡儿 2026-12-28 选定 defeat/04），300ms 限流防多龙叠音
         onEnemyFruit: (e) => { sfx.play('fruit'); setBanner(t('enemyFruit', e.label)); },
         onTailChase: (e) => { sfx.play('warn'); setBanner(t('tailChase', e.label, TUNING.tailChaseDuration)); },
         onDeath: (cause, byCrash) => { if (!byCrash) sfx.play('death'); shake = 14; setBanner(cause); },
@@ -10039,6 +10163,7 @@ function boot() {
         app.shake = 0;
         app.cam = null;
         resultSaved = false;
+        sfx.play('start'); // 开始/倒计时 = 三二一开跑（试听台 start/01，老泡儿 2026-12-28 选定）
         if (started && !paused) bgm.play(app.level); // 过关/换关切对应关卡 BGM；初始建局等点开始再播
         setBanner(t('newMaze', currentTemplate.name) + ' · ' + t('level', app.round, app.level));
     };
@@ -10220,7 +10345,7 @@ function boot() {
     const overlayCenterY = () => HUD_TOP + MAP_ROWS * CELL / 2;
     const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 30 && y <= overlayCenterY() + 68;
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 76 && y <= overlayCenterY() + 108;
-    const handleTap = (x, y) => {
+    const handleTapRaw = (x, y) => {
         // 横屏专属布局：中间整块是场景（HUD_TOP=0、13 行，VIEW_H=312）；居中类 UI 仍按 312 基准布局，
         // 命中前先减 viewDx() 折回基准坐标；弹层按 homeFit() 拟合缩放反算（竖屏原样 1:1）；
         // 横屏首页（没开弹层）走全宽专属布局 homeLandLayout，直接用全宽逻辑坐标（x 可负、可超 VIEW_W）。
@@ -10326,7 +10451,10 @@ function boot() {
                 // 阵亡后回首页再点开始 = 开新局：死局作废（不再保留分享复活），从 1-1 重来（老泡儿 2026-12-28 复核）
                 if (app.runActive && app.game && app.game.phase === 'dead') resetRunToIdle();
                 const wasRunActive = app.runActive; // 暂停后回首页再点「继续游戏」不清局
+                // 要重建地图（中/大档位或视口不匹配）时「三二一开跑」由 startLevel 里播，这里不重建才播，避免叠两遍
+                const _needRebuild = app.netMode !== 'net' && ((!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) || (wasRunActive && MAP_SIZE === 'small' && !gameMatchesView(app.game)));
                 app.setScreen('playing'); bgm.play(app.level);
+                if (!_needRebuild) sfx.play('start'); // 首页点开始 = 三二一开跑
                 // 单机：视口/档位对不上（中/大档位，或横竖屏切换后模板列数变了）→ 异步重建；小图且模板吻合直接沿用
                 if (app.netMode !== 'net') {
                     if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);
@@ -10437,6 +10565,19 @@ function boot() {
             return true;
         }
         return false;
+    };
+    // UI 按钮/界面音（试听台 ui/01_soft_tap，老泡儿 2026-12-28 选定）：点到按钮/弹层/暂停/结算返回 true 时播软啵嗒；
+    // 首页首次点开始（wasStarted=false）、开火键、点格引导（局内战场区域）不叠 UI 音。
+    const handleTap = (x, y) => {
+        const wasStarted = started;
+        const _fc = ctrlLayout();
+        const isCtrlTap = _fc.wide
+            ? Math.hypot(x - _fc.fire.x, y - _fc.fire.y) <= 40
+            : (y > VIEW_H - 128 && (LEFT_HAND ? x < 100 : x > VIEW_W - 100));
+        const inField = !nearPauseButton(x, y) && app.screen === 'playing' && y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < VIEW_W;
+        const hit = handleTapRaw(x, y);
+        if (hit && !isCtrlTap && !inField && wasStarted) sfx.play('ui');
+        return hit;
     };
     // touchstart 当下就分发按钮/结算页点击（surface 内部持有该回调），不等被屏蔽的合成 mousedown
     surface.onTouchTap(handleTap);
@@ -11178,6 +11319,7 @@ globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;
 globalThis.__mazeTest.drawHelpPage = drawHelpPage;
 globalThis.__mazeTest.createBgm = createBgm;
 globalThis.__mazeTest.BGM_TRACKS = BGM_TRACKS;
+globalThis.__mazeTest.BGM_FILES = BGM_FILES;
 globalThis.__mazeTest.BGM_SCORES = BGM_SCORES;
 globalThis.__mazeTest.loadRecords = loadRecords;
 globalThis.__mazeTest.saveRecords = saveRecords;

@@ -6,6 +6,15 @@
  * 不使用 setInterval：每 2 小节按 ac.currentTime 提前排程，pause/resume 通过 ctx.suspend/resume 同步冻结。
  */
 const BGM_TRACKS = { 1: 10, 2: 1, 3: 7, 4: 4, 5: 9 };
+// 老泡儿 2026-12-28 选定 5 首新 BGM（试听台 bgm/01~05，mp3 放 assets/bgm/）：真机用 InnerAudioContext 直接播 mp3；
+// 没有 createInnerAudioContext 的环境（冒烟测试桩 / 极老基础库）退回下面的 BGM_SCORES 合成引擎，保证有声。
+const BGM_FILES = {
+    1: 'assets/bgm/01_bubble_meadow.mp3',
+    2: 'assets/bgm/02_candy_path.mp3',
+    3: 'assets/bgm/03_dragon_dash.mp3',
+    4: 'assets/bgm/04_rage_wave.mp3',
+    5: 'assets/bgm/05_final_bubble.mp3',
+};
 // BGM_SCORES 按试听台曲目编号索引，BGM_TRACKS 负责把关卡号映射到曲目编号
 const BGM_SCORES = {
     1: { name: '霓虹脉冲', bpm: 124, root: 57, scale: [0,2,3,5,7,8,10], chords: [0,5,3,7],
@@ -104,6 +113,44 @@ function bgmStep(ac, out, noiseBuf, tr, step, t) {
     }
 }
 function createBgm() {
+    // 真机路径：wx.createInnerAudioContext 循环播包内新 mp3（老泡儿 2026-12-28 选定 bgm/01~05）
+    const useInner = typeof wx !== 'undefined' && typeof wx.createInnerAudioContext === 'function';
+    if (useInner) {
+        let curLevel = 0, audio = null, pausedFlag = false;
+        const destroy = () => {
+            if (audio) {
+                try { audio.stop(); audio.destroy(); } catch (e) {}
+                audio = null;
+            }
+        };
+        const play = (level) => {
+            if (!MUSIC_ON) return;
+            if (level === curLevel && audio) {
+                if (pausedFlag) { pausedFlag = false; try { audio.play(); } catch (e) {} }
+                return;
+            }
+            destroy();
+            curLevel = level;
+            pausedFlag = false;
+            const file = BGM_FILES[level];
+            if (!file) return;
+            try {
+                audio = wx.createInnerAudioContext();
+                audio.src = file;
+                audio.loop = true;
+                audio.volume = 0.55;
+                audio.play();
+            } catch (e) { audio = null; }
+        };
+        const stop = () => { destroy(); curLevel = 0; pausedFlag = false; };
+        return { play: play, stop: stop, unlock() {},
+            tick() {},
+            pause() { if (audio && !pausedFlag) { pausedFlag = true; try { audio.pause(); } catch (e) {} } },
+            resume() { if (audio && pausedFlag) { pausedFlag = false; try { audio.play(); } catch (e) {} } },
+            get trackId() { return BGM_FILES[curLevel] ? curLevel : 0; },
+            get trackCount() { return Object.keys(BGM_FILES).length; }
+        };
+    }
     let ctx = null, out = null, noiseBuf = null;
     let curLevel = 0, step = 0, nextTime = 0;
     const ensure = () => {

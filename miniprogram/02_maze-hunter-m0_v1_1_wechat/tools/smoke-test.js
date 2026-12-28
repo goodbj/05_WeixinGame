@@ -475,11 +475,12 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     vm.runInContext(src, sb3, { filename: 'game.js(web-audio)' });
     const sfx = sb3.__mazeTest.createSfx();
     const before = oscCount, beforeNoise = noiseCount; // boot 阶段可能已建过若干节点，只认本次增量
+    const beforeFreqs = playedFreqs.length; // boot 阶段预警音（warn 叮咚含 880Hz）不算 shoot 的
     sfx.play('shoot');
     assert(noiseCount - beforeNoise === 2, 'shoot 应新增 2 路噪声（高频击点 + 轻气声），实为 ' + (noiseCount - beforeNoise));
     assert(oscCount - before === 1, 'shoot 应新增 1 个 oscillator（泡泡上滑 420→1350），实为 ' + (oscCount - before));
     assert(playedFreqs.indexOf(420) >= 0, 'shoot 应含 420Hz 泡泡起音（经典啵泡泡）');
-    assert(playedFreqs.indexOf(880) < 0, '有噪声节点时不应再走旧的 880Hz 方波音');
+    assert(playedFreqs.slice(beforeFreqs).indexOf(880) < 0, 'shoot 不应含旧 880Hz 方波音（880Hz 现为 warn 叮咚预警专用）');
     // 击中尾巴双向音（老泡儿 2026-12-28）：玩家打掉敌人尾巴=啵唧弹射 / 敌人打掉玩家尾巴=悠悠气泡
     const beforeEnemy = oscCount, beforeEnemyNoise = noiseCount;
     sfx.play('hitEnemy');
@@ -514,12 +515,12 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(noiseCount - beforeSparkNoise === 6, 'sparkBurst 应新增 6 路噪声（撞击2+主爆点+高频炸裂+中低噪声团+余震），实为 ' + (noiseCount - beforeSparkNoise));
     assert(playedFreqs.indexOf(150) >= 0 && playedFreqs.indexOf(118) >= 0 && playedFreqs.indexOf(62) >= 0 && playedFreqs.indexOf(1212) >= 0 && playedFreqs.indexOf(547) >= 0,
         'sparkBurst 应含 150Hz 共用撞击重击、118/62Hz 主爆低频与 1212/547Hz 火星碎屑');
-    // 吃果金币音（老泡儿 2026-12-28）：B5→E6 经典金币双音 + 亮泛音（3 osc）
+    // 吃果 = 泡泡金币（老泡儿 2026-12-28 选定试听台 collect/01_bubble_coin）：泡泡上滑 520→1500 + 金币双音 B5(987.8)→E6(1318.5) + 高泛音 2637 + 亮噪（4 osc + 1 noise）
     const beforeCoin = oscCount, beforeCoinNoise = noiseCount;
     sfx.play('coin');
-    assert(oscCount - beforeCoin === 4, 'coin 应新增 4 个 oscillator（B5 起音 + E6 落音 + 高八度亮泛音 + 高泛音尾），实为 ' + (oscCount - beforeCoin));
-    assert(noiseCount === beforeCoinNoise, 'coin 不应新增噪声');
-    assert(playedFreqs.indexOf(988) >= 0 && playedFreqs.indexOf(1319) >= 0 && playedFreqs.indexOf(2638) >= 0, 'coin 应含 988Hz→1319Hz 金币双音与 2638Hz 亮泛音');
+    assert(oscCount - beforeCoin === 4, 'coin 应新增 4 个 oscillator（泡泡上滑 + B5 叮 + E6 铃 + 高泛音），实为 ' + (oscCount - beforeCoin));
+    assert(noiseCount - beforeCoinNoise === 1, 'coin 应新增 1 路噪声（金币亮噪），实为 ' + (noiseCount - beforeCoinNoise));
+    assert(playedFreqs.indexOf(520) >= 0 && playedFreqs.indexOf(987.8) >= 0 && playedFreqs.indexOf(1318.5) >= 0 && playedFreqs.indexOf(2637) >= 0, 'coin 应含 520Hz 泡泡起音、987.8→1318.5Hz 金币双音与 2637Hz 亮泛音');
     // 爆头拔节啵（老泡儿 2026-12-28 选定 NO.07）：主音 900→300 + 谐波 + 小上滑泡 + 低音垫底 + 轻击点噪声（4 osc + 1 noise）
     const beforeHead = oscCount, beforeHeadNoise = noiseCount;
     sfx.play('headshot');
@@ -534,13 +535,41 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(noiseCount - beforeRageNoise === 5, 'rage 应新增 5 路噪声（沙沙底噪 + 每步一口沙沙），实为 ' + (noiseCount - beforeRageNoise));
     assert(playedFreqs.indexOf(170) >= 0 && playedFreqs.indexOf(130) >= 0 && playedFreqs.indexOf(260) >= 0 && playedFreqs.indexOf(390) >= 0,
         'rage 应含 170Hz 脚步起音与 130/260/390Hz 低嗡');
-    // 1UP/0.1UP：微信版早已有 lifeUp/headLife 两个不同音（老泡儿：已加就不用换），这里只验能播
-    const beforeLife = oscCount;
+    // 奖励命 = 木琴上行（老泡儿 2026-12-28 选定试听台 reward/01_xylophone_up）：4 音 × (基音 + 2.58x/4.1x 木质泛音) + 星屑 2 = 14 osc，无噪声
+    const beforeLife = oscCount, beforeLifeNoise = noiseCount;
     sfx.play('lifeUp');
-    assert(oscCount - beforeLife === 7, 'lifeUp 应新增 7 个 oscillator（C-E-G-C 琶音+余韵+星屑+低音垫），实为 ' + (oscCount - beforeLife));
-    const beforeHeadLife = oscCount;
+    assert(oscCount - beforeLife === 14, 'lifeUp 应新增 14 个 oscillator（木琴四音×3 泛音层 + 星屑 2），实为 ' + (oscCount - beforeLife));
+    assert(noiseCount === beforeLifeNoise, 'lifeUp 不应新增噪声');
+    assert(playedFreqs.indexOf(523.25) >= 0 && playedFreqs.indexOf(659.25) >= 0 && playedFreqs.indexOf(784) >= 0 && playedFreqs.indexOf(1046.5) >= 0, 'lifeUp 应含木琴四音 C5-E5-G5-C6');
+    // 头命 = 咕嘟得分（老泡儿 2026-12-28 选定试听台 collect/04_gulp_score）：咕嘟泡+LFO + 两声铃 D6(1174.7)→G6(1568) = 4 osc + 1 noise
+    const beforeHeadLife = oscCount, beforeHeadLifeNoise = noiseCount;
     sfx.play('headLife');
-    assert(oscCount - beforeHeadLife === 5, 'headLife 应新增 5 个 oscillator（叮+泛音+底音+第二响+高泛音尾），实为 ' + (oscCount - beforeHeadLife));
+    assert(oscCount - beforeHeadLife === 4, 'headLife 应新增 4 个 oscillator（咕嘟泡+LFO + D6 叮 + G6 铃），实为 ' + (oscCount - beforeHeadLife));
+    assert(noiseCount - beforeHeadLifeNoise === 1, 'headLife 应新增 1 路噪声（气声），实为 ' + (noiseCount - beforeHeadLifeNoise));
+    assert(playedFreqs.indexOf(260) >= 0 && playedFreqs.indexOf(1174.7) >= 0 && playedFreqs.indexOf(1568) >= 0, 'headLife 应含 260Hz 咕嘟起音与 1174.7/1568Hz 双铃');
+    // 新增/换新音（老泡儿 2026-12-28 选定试听台）：ui 软啵嗒 / start 三二一开跑 / deflate 气球漏气 / warn 叮咚 / spawn 泡泡落地咚 / victory 凯旋号 / death 泄气泡泡
+    let b0 = oscCount, n0 = noiseCount;
+    sfx.play('ui');
+    assert(oscCount - b0 === 1 && noiseCount - n0 === 1, 'ui 应新增 1 osc + 1 noise（软啵嗒），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('start');
+    assert(oscCount - b0 === 7 && noiseCount - n0 === 3, 'start 应新增 7 osc + 3 noise（三二一开跑），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('deflate');
+    assert(oscCount - b0 === 2 && noiseCount - n0 === 1, 'deflate 应新增 2 osc + 1 noise（气球漏气），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    assert(playedFreqs.indexOf(820) >= 0, 'deflate 应含 820Hz 漏气长滑起音');
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('warn');
+    assert(oscCount - b0 === 3 && noiseCount - n0 === 0, 'warn 应新增 3 osc（叮 880 + 咚 1174.7 + 小泡），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('spawn');
+    assert(oscCount - b0 === 2 && noiseCount - n0 === 1, 'spawn 应新增 2 osc + 1 noise（泡泡落地咚），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('victory');
+    assert(oscCount - b0 === 18 && noiseCount - n0 === 5, 'victory 应新增 18 osc + 5 noise（凯旋号四音+和弦+长等待补和弦），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    b0 = oscCount; n0 = noiseCount;
+    sfx.play('death');
+    assert(oscCount - b0 === 9 && noiseCount - n0 === 1, 'death 应新增 9 osc + 1 noise（泄气泡泡四连+LFO+低音收尾），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
     // 回退：老基础库无 createBuffer（噪声节点不可用）时，shoot 仍要发声（泡泡 + 660Hz 回退音），不能静默
     let osc2 = 0, freq2 = [];
     const oldStub = {
@@ -724,12 +753,49 @@ ok('NPC 死端自爆：onKill（不传 isHead）→ sfx.play(sparkBurst)（NO.03
     assert(killCalls === 0, '预警中消亡不应触发 onKill 音效，实为 ' + killCalls);
 });
 
+ok('NPC 进死端音效：进入死胡同那一刻播气球漏气 deflate（老泡儿 2026-12-28 选定 defeat/04）', () => {
+    const T = sandbox.__mazeTest;
+    assert(src.indexOf("case 'deflate': {") >= 0 && src.indexOf("blip(820, 0.80, 'sine', 0.55, 150)") >= 0, 'createSfx 应有 deflate 气球漏气分支（820→150 长滑）');
+    assert(src.indexOf("onDeadEnd: () => { const now = Date.now(); if (now - lastDeflateAt < 300) return; lastDeflateAt = now; sfx.play('deflate'); }") >= 0,
+        'makeGame events 应接 onDeadEnd → sfx.play(deflate)，300ms 限流防多龙叠音');
+    assert(src.indexOf("if (!e.inDeadEnd) {") >= 0 && src.indexOf("e.inDeadEnd = false;") >= 0, 'updateAi 应在进入死端时只触发一次 onDeadEnd，离开死端复位');
+    // 动态：找一条走廊，把 NPC 塞进死端格 → updateAi 触发 1 次 onDeadEnd；再挪到岔路口 → 不重复触发且复位
+    const tpl = T.generateMaze(20261228);
+    let calls = 0;
+    const g = T.createGame(tpl, 20261228, { onDeadEnd: () => { calls++; } });
+    const maze = g.maze;
+    let deadCell = null, openCell = null;
+    for (let y = 0; y < maze.rows && !(deadCell && openCell); y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => maze.canStep(x, y, dx, dy));
+            if (dirs.length === 1 && !deadCell) deadCell = { x, y, d: dirs[0] };
+            if (dirs.length >= 3 && !openCell) openCell = { x, y };
+        }
+    }
+    assert(deadCell && openCell, '测试迷宫应同时有死端格与岔路格');
+    const mkE = (cell, d) => ({
+        cells: [cell, cell, cell], trail: [cell, cell, cell], moveProgress: 0.5, lastHead: cell,
+        dir: d, desiredDir: d, alive: true, kind: 'npc', warning: 0, invincible: 0, color: '#fff', accent: '#fff',
+        label: 'A', speed: 1, chaseTimer: 0, fireTimer: 0, deadEndTime: 0, aiStall: { key: '', time: 0 },
+    });
+    const e = mkE({ x: deadCell.x, y: deadCell.y }, { x: deadCell.d[0], y: deadCell.d[1] });
+    g.enemies = [e];
+    g.updateAi(e, 0, 0.016);
+    assert(calls === 1, 'NPC 进入死端应触发 1 次 onDeadEnd，实为 ' + calls);
+    g.updateAi(e, 0, 0.016);
+    assert(calls === 1, '持续待在死端不应重复触发，实为 ' + calls);
+    const oc = { x: openCell.x, y: openCell.y };
+    e.cells = [oc, oc, oc]; e.trail = [oc, oc, oc]; e.lastHead = oc;
+    g.updateAi(e, 0, 0.016);
+    assert(e.inDeadEnd === false && e.deadEndTime === 0, 'NPC 离开死端应复位 inDeadEnd/deadEndTime');
+});
+
 ok('老泡儿四项（2026-12-28）：吃果金币音 / 1UP·0.1UP 分音 / 爆头 NO.07 拔节啵 / 撞墙 NO.02 咔嚓折断', () => {
     // ① 吃果：onFruit 非满级播 coin（吃金币双音 B5→E6）；满级仍 bonus
     assert(src.indexOf("case 'coin'") >= 0, 'createSfx 应有 coin 吃金币分支');
-    assert(src.indexOf("blip(988, 0.06, 'square', 0.2)") >= 0 && src.indexOf("blip(1319, 0.14, 'square', 0.2, undefined, 0.06)") >= 0,
-        'coin 应含 988→1319Hz 经典金币双音（响亮 gain 0.2，延迟 60ms）');
-    assert(src.indexOf("blip(2638, 0.12, 'square', 0.07, undefined, 0.06)") >= 0, 'coin 应含 2638Hz 高八度亮泛音（清脆）');
+    assert(src.indexOf("bubbleBlip(520, 0.07, 0.70, 1500)") >= 0 && src.indexOf("blip(987.8, 0.09, 'sine', 0.55, undefined, 0.045)") >= 0 && src.indexOf("blip(1318.5, 0.17, 'sine', 0.62, undefined, 0.105)") >= 0,
+        'coin 应为泡泡金币（collect/01）：520→1500 泡泡起音 + 987.8→1318.5Hz 金币双音');
+    assert(src.indexOf("blip(2637.0, 0.08, 'sine', 0.14, undefined, 0.105)") >= 0, 'coin 应含 2637Hz 高泛音');
     assert(src.indexOf("onFruit: (atMax) => { sfx.play(atMax ? 'bonus' : 'coin');") >= 0,
         'onFruit 非满级应播 coin 吃金币音（满级仍 bonus）');
     // ② 1UP / 0.1UP 分别有不同音（微信版早已加了 lifeUp / headLife，保持不动）
@@ -994,16 +1060,15 @@ ok('连发节流：两颗子弹至少隔 0.1 秒，点太快不叠一起', () =>
     assert(game.bullets.length === before + 1, '冷却结束后应能再发一颗');
 });
 
-ok('死亡音效：悲凉长音（三段下行 sine 哀鸣 ~1.8s，非短促锯齿）', () => {
-    const caseDeath = src.match(/case 'death':\r?\n([\s\S]*?)\r?\n\s*case 'victory':/);
+ok('失败结算音效：泄气泡泡（老泡儿 2026-12-28 选定试听台 defeat/01_deflate_bubbles，death/lose 同音）', () => {
+    const caseDeath = src.match(/case 'death': \{([\s\S]*?)\r?\n\s*case 'lifeUp':/);
     assert(caseDeath, '应能定位 death 音效分支');
-    assert(caseDeath[1].indexOf("blip(220, 0.6, 'sawtooth'") < 0, '不应再用短促 0.6s 锯齿');
-    const blips = caseDeath[1].match(/blip\([^)]*\)/g) || [];
-    assert(blips.length >= 3, '悲凉长音应由 3 段下行音叠加，实为 ' + blips.length);
-    assert(caseDeath[1].indexOf("'sine'") >= 0, '应使用 sine 哀鸣音色');
-    // 时长合计应 >1.5s（悲凉长音）
-    const durs = blips.map(b => parseFloat(b.split(',')[1])).filter(n => !isNaN(n));
-    assert(Math.max.apply(null, durs) >= 1.5, '最长音应 ≥1.5s，实为 ' + Math.max.apply(null, durs));
+    assert(caseDeath[1].indexOf("blip(220, 0.6, 'sawtooth'") < 0, '不应再用旧短促锯齿/哀鸣');
+    assert(caseDeath[1].indexOf("bubbleBlip(700, 0.16, 0.60, 450, 0.04, 9, 0)") >= 0 && caseDeath[1].indexOf("bubbleBlip(430, 0.16, 0.60, 240, 0.04, 9, 0.42)") >= 0,
+        'death 应含四连泄气泡泡逐级下滑（700→450 … 430→240，间隔 140ms）');
+    assert(caseDeath[1].indexOf("blip(140, 0.40, 'sine', 0.55, 50, 0.56)") >= 0, 'death 应含低音收尾 140→50（延迟 560ms）');
+    assert(caseDeath[1].indexOf("noiseBurst(0.30, 0.20, 'bandpass', 420, 0.8, undefined, 0.50)") >= 0, 'death 应含气声');
+    assert((src.match(/bubbleBlip\(700, 0\.16, 0\.60, 450, 0\.04, 9, 0\)/g) || []).length === 2, 'lose 应为同一套泄气泡泡音（death/lose 各一份）');
 });
 
 ok('龙皮肤系统：可注册/切换/恢复默认，换肤不碰玩法', () => {
@@ -1046,13 +1111,13 @@ ok('老泡儿四项：出果设定 + 头命铃铛 + 命奖励喜悦音 + 过关1
         '1节吃果后应立刻刷下一颗（按吃果前节数判断）');
     // ② 头命奖励铃铛音：case 'headLife' 叮-铃双响 + 奖励点 sfx.play('headLife')。
     assert(src.indexOf("case 'headLife':") >= 0, '应有 headLife 铃铛音 case');
-    assert(src.indexOf("blip(1568, 0.22, 'sine', 0.085, 1568, 0)") >= 0 && src.indexOf("blip(2093, 0.28, 'sine', 0.07, 2093, 0.085)") >= 0,
-        '铃铛音应为「叮-铃」双响（延迟 85ms 第二响，不是同时叠）');
+    assert(src.indexOf("bubbleBlip(260, 0.12, 0.72, 760, 0.05, 20)") >= 0 && src.indexOf("blip(1174.7, 0.14, 'sine', 0.45, undefined, 0.07)") >= 0 && src.indexOf("blip(1568.0, 0.18, 'sine', 0.50, undefined, 0.14)") >= 0,
+        '头命音应为咕嘟得分（collect/04）：咕嘟泡 + 1174.7→1568Hz 双铃（延迟 70/140ms）');
     assert(src.indexOf("sfx.play('headLife'); // 每3次爆头奖励头命") >= 0, '每3次爆头奖励头命时应播铃铛音');
     // ③ 命奖励喜悦音：case 'lifeUp' 上行琶音（延迟排程）+ 奖励点 sfx.play('lifeUp')。
     assert(src.indexOf("case 'lifeUp':") >= 0, '应有 lifeUp 喜悦音 case');
-    assert(src.indexOf("blip(523, 0.16, 'triangle', 0.07, 523, 0)") >= 0 && src.indexOf("blip(1046, 0.22, 'triangle', 0.08, 1046, 0.225)") >= 0,
-        '喜悦音应为上行琶音 C-E-G-C（delay 排程依次响）');
+    assert(src.indexOf("const xyl = [[523.25, 0.14, 0, 0.62], [659.25, 0.17, 0.085, 0.66], [784, 0.20, 0.17, 0.70], [1046.5, 0.23, 0.255, 0.74]];") >= 0,
+        '奖励命应为木琴上行（reward/01）：C5-E5-G5-C6 四音依次响（延迟 0/85/170/255ms）');
     assert(src.indexOf("sfx.play('lifeUp'); // 得分奖励命") >= 0, '得分奖励命时应播喜悦音');
     // ④ 过关算图延时 1 秒：nextTemplateCache 预生成 setTimeout 32ms → 1000ms。
     assert(src.indexOf('}, 1000); // 敌龙清零1秒后才开始算下一关地图') >= 0, '过关后应延时 1 秒才开始算下一关地图');
@@ -1063,7 +1128,11 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     // ⑤ 胜利音乐：blip 支持延时排程 + victory case 4 秒旋律 + 清场即播。
     assert(src.indexOf('const blip = (freq, dur, type, gain, slideTo, delay) =>') >= 0, 'blip 应支持第6参 delay 排程');
     assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
-    assert(src.indexOf('// 胜利音乐：按等待下一关生图的实际时长动态铺满') >= 0, 'victory 应铺满整段清场等待时长');
+    assert(src.indexOf('// 胜利结算 = 泡泡凯旋号') >= 0 && src.indexOf('// 保留老泡儿 2026-12-23「胜利曲要铺满等待时长」思路') >= 0, 'victory 应为泡泡凯旋号并保留铺满等待时长思路');
+    assert(src.indexOf("const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);") >= 0 && src.indexOf('if (span > 2.4) {') >= 0,
+        'victory 长等待（span>2.4s）应补柔和 C 和弦余韵');
+    assert(src.indexOf("blip(1046.5, 0.60, 'sine', 0.42, undefined, 0.48)") >= 0 && src.indexOf("blip(523.25, 0.66, 'sine', 0.30, undefined, 0.48)") >= 0,
+        'victory 应含凯旋号和弦（C6/E6/G6/C7 + 低音 C5）');
     assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间") >= 0, '敌龙清零那一刻应播胜利音乐');
     assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }") >= 0, '结算界面不应重复播胜利音乐');
     // ⑥ 吐弹嘴再大一倍：O 嘴椭圆系数 0.10→0.20、0.14→0.28；常态 ω 不动。
@@ -1229,7 +1298,9 @@ ok('5关BGM：老泡儿选定 10/1/7/4/9 按 1→5 关接入，程序化合成�
             connect() {}, start(t) { notes.push(t); }, stop() {} }),
     };
     const prevWx = sandbox.wx;
-    sandbox.wx = Object.assign({}, prevWx, { createWebAudioContext: () => fakeCtx });
+    const noInnerWx = Object.assign({}, prevWx, { createWebAudioContext: () => fakeCtx });
+    delete noInnerWx.createInnerAudioContext; // 本段专测合成引擎兜底路径（无 InnerAudioContext 环境）
+    sandbox.wx = noInnerWx;
     sandbox.wx.setStorageSync('maze-hunter-music', 'on');
     const bgm = t.createBgm();
     bgm.play(1);
@@ -1243,6 +1314,42 @@ ok('5关BGM：老泡儿选定 10/1/7/4/9 按 1→5 关接入，程序化合成�
     assert(bgm.trackId === 9, '第5关应切到 #9');
     assert(notes.length > n1, '切关后应继续排程新曲音符');
     bgm.stop();
+    sandbox.wx = prevWx;
+});
+
+ok('BGM 真机路径：wx.createInnerAudioContext 循环播包内新 mp3（试听台 bgm/01~05，老泡儿 2026-12-28 选定）', () => {
+    const t = sandbox.__mazeTest;
+    assert(t.BGM_FILES && t.BGM_FILES[1] === 'assets/bgm/01_bubble_meadow.mp3' && t.BGM_FILES[2] === 'assets/bgm/02_candy_path.mp3'
+        && t.BGM_FILES[3] === 'assets/bgm/03_dragon_dash.mp3' && t.BGM_FILES[4] === 'assets/bgm/04_rage_wave.mp3' && t.BGM_FILES[5] === 'assets/bgm/05_final_bubble.mp3',
+        'BGM_FILES 应映射 5 关到 assets/bgm/01~05 新曲');
+    assert(src.indexOf('wx.createInnerAudioContext') >= 0, 'createBgm 应优先用 wx.createInnerAudioContext');
+    for (let lv = 1; lv <= 5; lv++) {
+        const f = path.join(__dirname, '..', t.BGM_FILES[lv]);
+        assert(fs.existsSync(f) && fs.statSync(f).size > 100000, '包内应带 BGM mp3: ' + t.BGM_FILES[lv]);
+    }
+    const made = [];
+    const prevWx = sandbox.wx;
+    sandbox.wx = Object.assign({}, prevWx, {
+        createInnerAudioContext: () => {
+            const a = { src: '', loop: false, volume: 0, played: 0, paused: 0, stopped: 0, destroyed: 0,
+                play() { this.played++; }, pause() { this.paused++; }, stop() { this.stopped++; }, destroy() { this.destroyed++; }, onError() {} };
+            made.push(a); return a;
+        },
+    });
+    sandbox.wx.setStorageSync('maze-hunter-music', 'on');
+    const bgm = t.createBgm();
+    bgm.play(1);
+    assert(made.length === 1 && made[0].src === 'assets/bgm/01_bubble_meadow.mp3' && made[0].loop === true && made[0].played === 1,
+        '第1关应建 InnerAudioContext 播 01_bubble_meadow.mp3 并 loop');
+    assert(made[0].volume > 0 && made[0].volume <= 1, '音量应在 0~1');
+    bgm.pause(); assert(made[0].paused === 1, '暂停应调 audio.pause');
+    bgm.resume(); assert(made[0].played === 2, '继续应再调 audio.play');
+    bgm.play(1); assert(made.length === 1, '同关重复 play 不应重建音频');
+    bgm.play(5);
+    assert(made.length === 2 && made[0].stopped === 1 && made[0].destroyed === 1 && made[1].src === 'assets/bgm/05_final_bubble.mp3',
+        '切关应先 stop+destroy 旧音频再播新曲');
+    assert(bgm.trackId === 5 && bgm.trackCount === 5, 'trackId/trackCount 应反映新 BGM 文件');
+    bgm.stop(); assert(made[1].destroyed === 1, 'stop 应销毁音频');
     sandbox.wx = prevWx;
 });
 
@@ -2115,7 +2222,7 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '结算页文案不应再提示点任意处重开');
     assert(src.includes("if (nearHome(HOME_START, tx, ty)) {") &&
            src.includes("if (app.netMode === 'net' && typeof devNet !== 'undefined' && devNet) devNet.connect();") &&
-           src.includes("app.setScreen('playing'); bgm.play(app.level);"),
+           src.includes("app.setScreen('playing'); bgm.play(app.level);") && src.includes("if (!_needRebuild) sfx.play('start');"),
         '首页仍须点「开始游戏」按钮进入（联机模式点开始才建连）');
     assert(src.includes("if (!wasRunActive && (MAP_SIZE !== 'small' || !gameMatchesView(app.game))) startLevelAsync(app.level);"),
         '中/大地图（或横竖屏切换后模板列数对不上）点「开始游戏」应走异步生成（先画地图生成中）');
