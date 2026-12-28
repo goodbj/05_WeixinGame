@@ -3593,11 +3593,38 @@ function wideViewCols(physW, physH, dpr) {
 /** 居中类 UI 相对 312 竖屏基准的中心偏移（竖屏 0，横屏宽视口为正）。 */
 function viewDx() { return (VIEW_W - BASE_VIEW_W) / 2; }
 /** 横屏首页/弹层拟合参数（老泡儿 2026-12-28）：横屏专属布局下 312×600 整页按 VIEW_H/600 等比缩进 312 高；
- *  竖屏返回 null（原样 1:1 不动）。返回 { k: 缩放, offX: 逻辑 x 偏移 } */
+ *  竖屏返回 null（原样 1:1 不动）。返回 { k: 缩放, offX: 逻辑 x 偏移 }。
+ *  2026-12-28 晚：首页已改全宽专属布局（见 homeLandLayout），homeFit 只给弹层（帮助/战绩/设置/好友榜）用。 */
 function homeFit() {
     if (!(HUD_TOP === 0 && VIEW_H < BASE_VIEW_H)) return null;
     const k = VIEW_H / BASE_VIEW_H;
     return { k, offX: VIEW_W / 2 - BASE_VIEW_W * k / 2 };
+}
+/** 横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：整屏铺满（含左右留白），
+ *  左半品牌区（MAZE HUNTER 小字 / 龙徽 / 蛟龙大战 / 副标题），右半按钮列竖排
+ *  （开始 → 我的最高分 → 新版本提醒 → 设置齿轮 + 好友榜）。坐标是全宽逻辑坐标（x 可负、可超 VIEW_W）；
+ *  竖屏（HUD_TOP!==0）或留白不足（sideLayout 为 null）返回 null。 */
+function homeLandLayout() {
+    if (HUD_TOP !== 0) return null;
+    const S = sideLayout();
+    if (!S) return null;
+    const fullLeft = -S.leftW;
+    const fullW = S.leftW + VIEW_W + S.rightW;
+    const cxB = fullLeft + fullW * 0.297; // 左品牌区中心
+    const cxR = fullLeft + fullW * 0.757; // 右按钮列中心
+    const emR = 46 * 1.13;                // 龙徽半径（drawDragonEmblem 基准 46 × 1.13）
+    return {
+        fullLeft, fullW, brandCx: cxB, colCx: cxR,
+        smallY: 68, emblemY: 136, emblemScale: 1.13, titleY: 222, subY: 272,
+        start: { x: cxR, y: 90, w: 190, h: 44 },
+        best: { x: cxR, y: 158, w: 186, h: 46 },
+        subscribe: { x: cxR, y: 208, w: 104, h: 28 },
+        settings: { x: cxR - 6, y: 250, w: 28, h: 28 },
+        friends: { x: cxR + 74, y: 250, w: 80, h: 28 },
+        help: { x: fullLeft + 24, y: 24, w: 28, h: 28 },
+        privacy: { x: fullLeft + fullW - 42, y: VIEW_H - 12, w: 68, h: 18 },
+        avatar: { x: cxB, y: 136, r: emR + 6 },
+    };
 }
 /** 横屏结算卡拟合参数：竖屏 318 高结算卡在 312 高横屏里按 k 收一点并把卡片视觉中心对到屏幕中心；
  *  竖屏返回 null（1:1 不动）。cardCy 为原竖屏基准卡中心 dy（相对 cy 的 +33：卡顶 cy-126、卡底 cy+192）。 */
@@ -7705,6 +7732,81 @@ function drawHome(ctx, app) {
     uiGlow(ctx, 'YouPick', cx, 586, 13, '#8fc8e8', 'rgba(94,200,255,0.2)', 'center', '700');
     text(ctx, t('privacyLink'), W - 12, 586, 9, 'rgba(150,200,230,0.66)', 'right', '600');
 }
+/** 横屏首页全宽专属绘制（老泡儿 2026-12-28 截图定稿）：左品牌区 + 右按钮列，左右留白一起铺满。
+ *  布局矩形全部来自 homeLandLayout()，与 handleTap 命中同一套坐标。 */
+function drawHomeLand(ctx, app) {
+    const L = homeLandLayout();
+    if (!L) return;
+    const H = VIEW_H;
+    const time = Date.now() / 1000;
+    // 全屏深空渐变（左右留白一起铺满）
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');
+    ctx.fillStyle = bg; ctx.fillRect(L.fullLeft, 0, L.fullW, H);
+    // 确定性星尘
+    for (let i = 0; i < 38; i++) {
+        const sx = L.fullLeft + ((i * 79 + 13) % L.fullW);
+        const sy = (i * 127 + 29) % H;
+        const tw = 0.25 + 0.75 * Math.abs(Math.sin(time * 1.2 + i * 1.7));
+        ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.36).toFixed(3) + ')';
+        ctx.fillRect(sx, sy, 2, 2);
+    }
+    // 左品牌区柔光圆晕（圆洞氛围）
+    const aura = ctx.createRadialGradient(L.brandCx, 150, 12, L.brandCx, 150, 136);
+    aura.addColorStop(0, 'rgba(49,226,200,0.20)'); aura.addColorStop(1, 'rgba(49,226,200,0)');
+    ctx.fillStyle = aura; ctx.fillRect(L.brandCx - 144, 0, 288, H);
+    // 左：MAZE HUNTER 小字 / 龙徽 / 标题 / 副标题
+    uiGlow(ctx, 'MAZE HUNTER', L.brandCx, L.smallY, 11, 'rgba(158,220,255,0.78)', 'rgba(94,200,255,0.35)', 'center', '800');
+    drawDragonEmblem(ctx, L.brandCx, L.emblemY, L.emblemScale);
+    drawHomeHearts(ctx, app); // 首页点头像的爱心上漂（老泡儿 2026-12-27）
+    const title = t('startTitle');
+    uiGlow(ctx, title, L.brandCx, L.titleY, 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(L.brandCx - 72, L.titleY + 28); ctx.lineTo(L.brandCx + 72, L.titleY + 28); ctx.stroke(); ctx.restore();
+    text(ctx, 'MAZE HUNTER · V1.1', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    // 右：开始按钮（青绿发光主按钮 + 播放三角）
+    const st = L.start;
+    uiGlass(ctx, st.x - st.w / 2, st.y - st.h / 2, st.w, st.h, 14, 0.82);
+    ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.9)'; ctx.lineWidth = 1.8;
+    ctx.shadowColor = 'rgba(49,226,200,0.45)'; ctx.shadowBlur = 14;
+    roundedRect(ctx, st.x - st.w / 2 + 0.5, st.y - st.h / 2 + 0.5, st.w - 1, st.h - 1, 14); ctx.stroke(); ctx.restore();
+    uiTransport(ctx, st.x - st.w / 2 + 30, st.y, 'play', UIK.teal);
+    const canResume = !!(app && app.runActive && !(app.game && app.game.phase === 'dead'));
+    text(ctx, canResume ? t('resume') : t('start'), st.x + 6, st.y, 16, '#eafffa', 'center', '800');
+    // 右：我的最高分卡（金色，点它进战绩）
+    const rec = (app && app.records) || loadRecords();
+    const b = L.best;
+    uiGlass(ctx, b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, 14, 0.64);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,213,77,0.45)'; ctx.lineWidth = 1;
+    roundedRect(ctx, b.x - b.w / 2 + 0.5, b.y - b.h / 2 + 0.5, b.w - 1, b.h - 1, 14); ctx.stroke(); ctx.restore();
+    text(ctx, '★ ' + t('myBest') + '  ' + ((app && app.hud && app.hud.best) || 0), b.x, b.y - 8, 13, '#ffe27a', 'center', '800');
+    text(ctx, t('totalGames') + ' ' + rec.totalGames + '   ·   ' + t('clearCount') + ' ' + rec.clearCount, b.x, b.y + 11, 9, '#9fc3d1', 'center');
+    // 右：新版本提醒（订阅消息；非微信/不支持时不画）
+    if (typeof globalThis.__mazeSubscribeAvailable === 'function' && globalThis.__mazeSubscribeAvailable()) {
+        const sb = L.subscribe;
+        const subOn = typeof globalThis.__mazeSubscribeAccepted === 'function' && globalThis.__mazeSubscribeAccepted();
+        uiGlass(ctx, sb.x - sb.w / 2, sb.y - sb.h / 2, sb.w, sb.h, 10, subOn ? 0.62 : 0.45);
+        ctx.save(); ctx.strokeStyle = subOn ? 'rgba(49,226,200,0.75)' : 'rgba(120,160,190,0.35)'; ctx.lineWidth = 1;
+        roundedRect(ctx, sb.x - sb.w / 2 + 0.5, sb.y - sb.h / 2 + 0.5, sb.w - 1, sb.h - 1, 10); ctx.stroke(); ctx.restore();
+        uiBell(ctx, sb.x - sb.w / 2 + 16, sb.y, 6, subOn ? 'rgba(157,255,228,0.95)' : 'rgba(255,213,77,0.9)');
+        text(ctx, t(subOn ? 'subscribedEntry' : 'subscribeEntry'), sb.x + 10, sb.y, 13, subOn ? '#9dffe4' : 'rgba(197,234,255,0.88)', 'center', '700');
+    }
+    // 右：设置齿轮 + 好友榜（底部并排）
+    const sg = L.settings;
+    uiGlass(ctx, sg.x - sg.w / 2, sg.y - sg.h / 2, sg.w, sg.h, 9, 0.45);
+    uiGear(ctx, sg.x, sg.y, 8, 'rgba(197,234,255,0.78)');
+    const fr = L.friends;
+    uiGlass(ctx, fr.x - fr.w / 2, fr.y - fr.h / 2, fr.w, fr.h, 10, 0.45);
+    uiTrophy(ctx, fr.x - fr.w / 2 + 16, fr.y, 7, 'rgba(255,213,77,0.88)');
+    text(ctx, t('friendsEntry'), fr.x - fr.w / 2 + 28, fr.y, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    // 左上帮助入口（小问号，不抢眼）+ 底部落款 / 隐私保护指引（小字）
+    const hp = L.help;
+    uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, 9, 0.45);
+    uiQuestion(ctx, hp.x, hp.y, 8, 'rgba(197,234,255,0.78)');
+    uiGlow(ctx, 'YouPick', L.fullLeft + 46, H - 10, 11, '#8fc8e8', 'rgba(94,200,255,0.2)', 'center', '700');
+    const pv = L.privacy;
+    text(ctx, t('privacyLink'), pv.x + pv.w / 2, pv.y, 9, 'rgba(150,200,230,0.66)', 'right', '600');
+}
 /* ==== 视觉主题：深空水晶舱 ==== */
 var UIK = {
     ink: '#eaf6ff', gold: '#ffd54d', gold2: '#f5a623',
@@ -7960,7 +8062,24 @@ const HOME_FRIENDS = { x: 252, y: 548, w: 96, h: 32 };
 const HOME_SUBSCRIBE = { x: 156, y: 498, w: 128, h: 32 };
 const HOME_PRIVACY = { x: 272, y: 586, w: 70, h: 20 };
 const HOME_AVATAR = { x: 156, y: 154, r: 56 }; // 首页龙头头像（drawDragonEmblem 圆心 156,154，半径 46*1.12≈52）：点头像弹爱心
-const nearHome = (b, x, y) => Math.abs(x - b.x) <= b.w / 2 + 4 && Math.abs(y - b.y) <= b.h / 2 + 4;
+/** 首页命中矩形：竖屏用上面 312×600 基准常量；横屏首页专属布局（homeLandLayout）下换成全宽专属矩形，
+ *  保证 handleTap 里 nearHome(HOME_*, tx, ty) 的写法横竖屏通用。 */
+const nearHome = (b, x, y) => {
+    const L = homeLandLayout();
+    let r = b;
+    if (L) {
+        if (b === HOME_START) r = L.start;
+        else if (b === HOME_BEST) r = L.best;
+        else if (b === HOME_HELP) r = L.help;
+        else if (b === HOME_SETTINGS) r = L.settings;
+        else if (b === HOME_FRIENDS) r = L.friends;
+        else if (b === HOME_SUBSCRIBE) r = L.subscribe;
+        else if (b === HOME_PRIVACY) r = L.privacy;
+    }
+    return Math.abs(x - r.x) <= r.w / 2 + 4 && Math.abs(y - r.y) <= r.h / 2 + 4;
+};
+/** 首页龙头头像圆心（竖屏 HOME_AVATAR；横屏首页专属布局用 homeLandLayout().avatar）。 */
+const homeAvatar = () => { const L = homeLandLayout(); return L ? L.avatar : HOME_AVATAR; };
 // ===== 帮助页：实机场景复刻（独立演示局，零新绘制轮子） =====
 const HELP_DEMO_SEED = 20261222;
 function helpDemoCreate(page) {
@@ -9341,8 +9460,11 @@ function drawFloatTexts(ctx, game, time, camX, camY) {
     }
     ctx.globalAlpha = 1;
 }
-/** 首页 + 弹层绘制（老泡儿 2026-12-28）：横屏专属布局下整页仍按竖屏 312×600 等比缩进 312 高居中显示
- *  （竖屏原样 1:1 不动）。整屏深空底先把左右留白一起铺满。 */
+/** 首页 + 弹层绘制（老泡儿 2026-12-28）：
+ *  - 竖屏：原样 1:1（drawHome + 弹层）；
+ *  - 横屏首页（无弹层）：全宽专属布局 drawHomeLand（左品牌区 + 右按钮列，左右留白铺满）；
+ *  - 横屏弹层（帮助/战绩/设置/好友榜）：仍按竖屏 312×600 等比缩进 312 高居中（homeFit），
+ *    以专属首页为底、整屏压暗再画弹层。 */
 function drawHomeAndPanel(ctx, app) {
     const fit = homeFit();
     if (!fit) {
@@ -9353,12 +9475,20 @@ function drawHomeAndPanel(ctx, app) {
         else if (app.homePanel === 'friends') drawFriendsPanel(ctx, app);
         return;
     }
-    const vw0 = VIEW_W, vh0 = VIEW_H;
-    const S = sideLayout();
-    const bx = S ? -S.leftW : 0, bw = S ? S.leftW + vw0 + S.rightW : vw0;
-    const bg = ctx.createLinearGradient(0, 0, 0, vh0);
-    bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');
-    ctx.fillStyle = bg; ctx.fillRect(bx, 0, bw, vh0);
+    const land = homeLandLayout();
+    if (land) {
+        drawHomeLand(ctx, app);
+        if (!app.homePanel) return;
+        ctx.save();
+        ctx.fillStyle = 'rgba(3,10,17,0.78)';
+        ctx.fillRect(land.fullLeft, 0, land.fullW, VIEW_H);
+        ctx.restore();
+    } else {
+        const vw0 = VIEW_W, vh0 = VIEW_H;
+        const bg = ctx.createLinearGradient(0, 0, 0, vh0);
+        bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, vw0, vh0);
+    }
     const savedW = VIEW_W, savedH = VIEW_H, savedLayout = globalThis.__wxLayout, savedTop = HUD_TOP, savedRows = MAP_ROWS;
     VIEW_W = BASE_VIEW_W;
     VIEW_H = BASE_VIEW_H;
@@ -9369,7 +9499,7 @@ function drawHomeAndPanel(ctx, app) {
     ctx.translate(fit.offX, 0);
     ctx.scale(fit.k, fit.k);
     try {
-        drawHome(ctx, app);
+        if (!land) drawHome(ctx, app);
         if (app.homePanel === 'help') drawHelpPage(ctx, app);
         else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);
         else if (app.homePanel === 'settings') drawSettingsPanel(ctx, app);
@@ -10092,12 +10222,14 @@ function boot() {
     const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 76 && y <= overlayCenterY() + 108;
     const handleTap = (x, y) => {
         // 横屏专属布局：中间整块是场景（HUD_TOP=0、13 行，VIEW_H=312）；居中类 UI 仍按 312 基准布局，
-        // 命中前先减 viewDx() 折回基准坐标；首页/弹层整页按 homeFit() 拟合缩放反算（竖屏原样 1:1）。
+        // 命中前先减 viewDx() 折回基准坐标；弹层按 homeFit() 拟合缩放反算（竖屏原样 1:1）；
+        // 横屏首页（没开弹层）走全宽专属布局 homeLandLayout，直接用全宽逻辑坐标（x 可负、可超 VIEW_W）。
         const hdx = viewDx();
         const hx = x - hdx;
         const _hf = homeFit();
-        const tx = _hf ? (x - _hf.offX) / _hf.k : hx; // 首页/弹层命中 x（竖屏 = x）
-        const ty = _hf ? y / _hf.k : y;               // 首页/弹层命中 y（竖屏 = y）
+        const _landHome = !app.homePanel && app.screen === 'home' && !!homeLandLayout();
+        const tx = _landHome ? x : (_hf ? (x - _hf.offX) / _hf.k : hx); // 首页/弹层命中 x（竖屏 = x）
+        const ty = _landHome ? y : (_hf ? y / _hf.k : y);               // 首页/弹层命中 y（竖屏 = y）
         // 暂停卡中心随视口实时算：命中 y 用 vy 折回竖屏基准（竖屏 268，横屏 156）
         const vy = y - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);
         // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个
@@ -10222,7 +10354,8 @@ function boot() {
             }
             if (nearHome(HOME_PRIVACY, tx, ty)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }
             // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）
-            if (Math.hypot(tx - HOME_AVATAR.x, ty - HOME_AVATAR.y) <= HOME_AVATAR.r) {
+            const _av = homeAvatar();
+            if (Math.hypot(tx - _av.x, ty - _av.y) <= _av.r) {
                 if (!app.homeHearts) app.homeHearts = [];
                 if (app.homeHearts.length > 16) app.homeHearts.shift(); // 连点封顶，别无限堆
                 app.homeHearts.push({
@@ -11085,6 +11218,8 @@ globalThis.__mazeTest.WIDE_MIN_GUTTER_CSS = WIDE_MIN_GUTTER_CSS;
 globalThis.__mazeTest.wideViewCols = wideViewCols;
 globalThis.__mazeTest.viewDx = viewDx;
 globalThis.__mazeTest.homeFit = homeFit;
+globalThis.__mazeTest.homeLandLayout = homeLandLayout;
+globalThis.__mazeTest.drawHomeLand = drawHomeLand;
 globalThis.__mazeTest.overlayFit = overlayFit;
 Object.defineProperty(globalThis.__mazeTest, 'VIEW_H', { get: () => VIEW_H, enumerable: true, configurable: true });
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;

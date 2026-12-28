@@ -3973,13 +3973,16 @@ ok('窗口尺寸变化重排：onWindowResize / onDeviceOrientationChange 重算
     assert(Math.abs(L.scale - 750 / 312) < 1e-6, '横屏缩放应等于竖屏缩放 750/312=2.403846，实为 ' + L.scale);
     assert(Math.abs(L.ox - (1624 - 408 * (750 / 312)) / 2) < 0.001 && Math.abs(L.oy) < 0.001,
         '横屏布局应重算留白偏移 ox=321.615 oy=0，实为 ox=' + L.ox + ' oy=' + L.oy);
-    // 触摸逆变换跟着新布局：横屏首页整页按 homeFit() 缩进 312 高，点拟合后的设置齿轮仍应命中
+    // 触摸逆变换跟着新布局：横屏首页走全宽专属布局（homeLandLayout），点专属设置齿轮应命中
     env.app.setScreen('home');
     const hf = env.T.homeFit();
     assert(hf && Math.abs(hf.k - 0.52) < 1e-9 && Math.abs(hf.offX - 122.88) < 0.01,
-        '横屏首页拟合参数应为 k=0.52、offX=122.88，实为 ' + JSON.stringify(hf));
-    env.tap(hf.offX + env.T.HOME_SETTINGS.x * hf.k, env.T.HOME_SETTINGS.y * hf.k);
-    assert(env.app.homePanel === 'settings', '横屏后触摸逆变换应仍能点中拟合后的首页设置齿轮，实为 ' + env.app.homePanel);
+        '横屏弹层拟合参数应为 k=0.52、offX=122.88，实为 ' + JSON.stringify(hf));
+    const hLand = env.T.homeLandLayout();
+    assert(hLand && Math.abs(hLand.settings.x - env.T.HOME_SETTINGS.x) > 1,
+        '横屏首页应为全宽专属布局（homeLandLayout），实为 ' + JSON.stringify(hLand && hLand.settings));
+    env.tap(hLand.settings.x, hLand.settings.y);
+    assert(env.app.homePanel === 'settings', '横屏后触摸逆变换应仍能点中首页专属设置齿轮，实为 ' + env.app.homePanel);
     env.app.closeHomePanel();
     const cL = env.T.ctrlLayout();
     assert(cL.wide && cL.stick.x < 0 && cL.fire.x > env.T.VIEW_W, '横屏下控制键应外移到留白，实为 ' + JSON.stringify(cL));
@@ -4054,14 +4057,20 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
     assert(hudTexts.some((a) => String(a[0]) === T.t('shortTitle')), '横屏左留白 HUD 应含标题文字');
     assert(hudRects.some((r) => r[0] < 0 && r[1] === 0 && r[2] >= 100 && r[3] === T.VIEW_H), '应铺左留白深空底（高=VIEW_H=312）');
     assert(hudRects.some((r) => r[0] >= T.VIEW_W - 0.01 && r[1] === 0 && r[2] >= 100 && r[3] === T.VIEW_H), '应铺右留白深空底');
-    // 首页/弹层：整页 312×600 按 homeFit() 缩进 312 高（k=0.52）居中，点击按拟合反算
+    // 首页：全宽专属布局 homeLandLayout（左品牌区 + 右按钮列）；弹层仍按 homeFit() 缩进 312 高（k=0.52）居中，点击按拟合反算
     const hf = T.homeFit();
     assert(hf && Math.abs(hf.k - 0.52) < 1e-9 && Math.abs(hf.offX - 122.88) < 0.01,
-        '横屏首页拟合应为 k=0.52、offX=122.88，实为 ' + JSON.stringify(hf));
+        '横屏弹层拟合应为 k=0.52、offX=122.88，实为 ' + JSON.stringify(hf));
+    const HL = T.homeLandLayout();
+    assert(HL && HL.start.x > HL.brandCx && HL.best.y > HL.start.y && HL.subscribe.y > HL.best.y && HL.settings.y > HL.subscribe.y
+        && HL.friends.x > HL.settings.x && Math.abs(HL.friends.y - HL.settings.y) < 0.01,
+        '横屏首页专属布局应左品牌右按钮列（开始→最高分→提醒→设置+好友），实为 ' + JSON.stringify(HL));
+    assert(HL.fullLeft < 0 && HL.fullLeft + HL.fullW > T.VIEW_W,
+        '横屏首页应铺满全宽（含左右留白），实为 ' + JSON.stringify([HL.fullLeft, HL.fullW]));
     const homeTap = (hx, hy) => env.tap(hf.offX + hx * hf.k, hy * hf.k);
     app.setScreen('home');
-    homeTap(156, 548); // 设置齿轮
-    assert(app.homePanel === 'settings', '横屏首页点拟合后的设置齿轮应打开设置页');
+    env.tap(HL.settings.x, HL.settings.y); // 设置齿轮（横屏专属布局）
+    assert(app.homePanel === 'settings', '横屏首页点专属设置齿轮应打开设置页');
     // 设置页地图三键：点「中」切中图，再点「小」切回小图（首页 idle 局随之按新档位重建）
     homeTap(196, 422);
     assert(T.getMapSize() === 'medium' && JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 26, rows: 34 }),
@@ -4076,8 +4085,8 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
     const camM = T.cameraOf(gM);
     assert(camM.x >= 0 && camM.x <= 26 * 24 - T.VIEW_W + 0.01 && camM.y >= 0 && camM.y <= 34 * 24 - T.MAP_ROWS * 24 + 0.01,
         '中图横屏应由相机跟随玩家（夹在可滚动范围），实为 ' + camM.x + ',' + camM.y);
-    // 横屏点开始：首页 17×13 模板与视口吻合 → 直接进局，不闪「生成中」
-    homeTap(156, 357);
+    // 横屏点开始（专属布局开始按钮）：首页 17×13 模板与视口吻合 → 直接进局，不闪「生成中」
+    env.tap(HL.start.x, HL.start.y);
     assert(app.started === true && app.screen === 'playing' && app.generating === false,
         '横屏小图 17×13 点开始应直接进局（不闪生成中），实为 screen=' + app.screen + ' generating=' + app.generating);
     assert(app.game.maze.cols === 17 && app.game.maze.rows === 13,
@@ -4117,7 +4126,7 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
     env.tap(T.VIEW_W / 2, 349 - 112);
     assert(app.screen === 'home' && app.started === false, '横屏暂停卡点重玩游戏应回首页，实为 ' + app.screen);
     // 横屏结算卡：318 高卡在 312 高视野里按 overlayFit() 收一点居中（k=304/318），主按钮命中走逆变换
-    homeTap(156, 357);
+    env.tap(HL.start.x, HL.start.y);
     app.game.phase = 'dead';
     const of = T.overlayFit();
     assert(of && Math.abs(of.k - 304 / 318) < 1e-9, '横屏结算卡拟合缩放应为 k=304/318，实为 ' + JSON.stringify(of));
@@ -4139,8 +4148,9 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
     });
     assert(env2.T.VIEW_W === 408 && env2.T.VIEW_H === 312 && env2.T.HUD_TOP === 0 && env2.T.MAP_ROWS === 13,
         '横屏环境启动应为 408 宽、312 高、HUD_TOP=0、13 行，实为 ' + env2.T.VIEW_W + '/' + env2.T.VIEW_H + '/' + env2.T.HUD_TOP + '/' + env2.T.MAP_ROWS);
-    const hf2 = env2.T.homeFit();
-    env2.tap(hf2.offX + 156 * hf2.k, 357 * hf2.k);
+    const hl2 = env2.T.homeLandLayout();
+    assert(hl2, '横屏环境应有全宽首页专属布局');
+    env2.tap(hl2.start.x, hl2.start.y);
     assert(env2.app.screen === 'playing' && env2.app.generating === false && env2.app.game.maze.cols === 17 && env2.app.game.maze.rows === 13,
         '横屏环境点开始应直接进局 17×13，实为 ' + env2.app.screen + '/' + env2.app.generating + ' ' + env2.app.game.maze.cols + '×' + env2.app.game.maze.rows);
     win.windowWidth = 375; win.windowHeight = 812;
@@ -4148,6 +4158,72 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
     assert(env2.T.VIEW_W === 312 && env2.T.VIEW_H === 600 && env2.T.HUD_TOP === 64 && env2.T.MAP_ROWS === 17,
         '转回竖屏后应恢复 312×600、HUD_TOP=64、17 行，实为 ' + env2.T.VIEW_W + '/' + env2.T.VIEW_H + '/' + env2.T.HUD_TOP + '/' + env2.T.MAP_ROWS);
     assert(env2.app.generating === true, '进行中的横屏宽图局转回竖屏应触发按新视口重建（generating=true），实为 ' + env2.app.generating);
+});
+
+ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左品牌区 + 右按钮列（开始/最高分/提醒/设置+好友），绘制与命中同口径', () => {
+    const env = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 812, windowHeight: 375, pixelRatio: 2 }) });
+    const T = env.T, app = env.app, L = env.sb.__wxLayout;
+    const HL = T.homeLandLayout();
+    assert(HL && T.VIEW_H === 312 && T.HUD_TOP === 0, '横屏应启用全宽首页专属布局');
+    // 全宽铺满：fullLeft..fullLeft+fullW 正好盖住整个物理屏幕（含左右留白）
+    const fullLeft = -L.ox / L.scale, fullRight = fullLeft + L.physW / L.scale;
+    assert(Math.abs(HL.fullLeft - fullLeft) < 0.01 && Math.abs(HL.fullLeft + HL.fullW - fullRight) < 0.01,
+        '横屏首页专属布局应铺满全宽（含左右留白），实为 ' + HL.fullLeft + '..' + (HL.fullLeft + HL.fullW) + ' 屏 ' + fullLeft + '..' + fullRight);
+    // 左品牌区在左半、按钮列在右半；按钮从上到下：开始 → 最高分 → 提醒 → 设置+好友
+    assert(HL.brandCx < HL.fullLeft + HL.fullW * 0.4 && HL.colCx > HL.fullLeft + HL.fullW * 0.65,
+        '品牌区应在左半、按钮列应在右半，实为 ' + HL.brandCx + '/' + HL.colCx);
+    assert(HL.start.y < HL.best.y && HL.best.y < HL.subscribe.y && HL.subscribe.y < HL.settings.y
+        && Math.abs(HL.settings.y - HL.friends.y) < 0.01 && HL.friends.x > HL.settings.x,
+        '按钮列应竖排：开始→最高分→提醒→设置+好友，实为 ' + JSON.stringify([HL.start.y, HL.best.y, HL.subscribe.y, HL.settings.y]));
+    assert(HL.start.w > HL.best.w && HL.best.w > HL.subscribe.w && HL.start.x - HL.start.w / 2 >= HL.fullLeft
+        && HL.friends.x + HL.friends.w / 2 <= HL.fullLeft + HL.fullW,
+        '按钮尺寸应递减且全落在屏幕内，实为 ' + JSON.stringify([HL.start, HL.best, HL.subscribe, HL.friends]));
+    // 竖屏定稿不动：竖屏下没有横屏首页专属布局
+    assert(sandbox.__mazeTest.homeLandLayout() === null, '竖屏不应启用横屏首页专属布局');
+    // 绘制冒烟：drawHomeLand 画出品牌标题 + 开始 + 最高分，文字全部落在全宽内
+    const texts = [];
+    const rec = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'fillText') return (...a) => { texts.push(a); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    app.setScreen('home');
+    T.drawHomeLand(rec, app);
+    assert(texts.some((a) => String(a[0]) === T.t('startTitle')), '横屏首页应画品牌大标题');
+    assert(texts.some((a) => String(a[0]) === T.t('start')), '横屏首页应画「开始」');
+    assert(texts.some((a) => String(a[0]).indexOf('★') === 0), '横屏首页应画最高分卡');
+    assert(texts.every((a) => a[1] >= HL.fullLeft - 1 && a[1] <= HL.fullLeft + HL.fullW + 1),
+        '横屏首页文字应全部落在全宽内，实为 ' + JSON.stringify(texts.map((a) => a[1])));
+    // 点击命中：最高分 → 战绩；好友榜 → 好友榜；问号 → 帮助（弹层仍按 homeFit 空间命中）
+    const hf = T.homeFit();
+    const panelTap = (hx, hy) => env.tap(hf.offX + hx * hf.k, hy * hf.k);
+    env.tap(HL.best.x, HL.best.y);
+    assert(app.homePanel === 'records', '横屏首页点最高分卡应进战绩，实为 ' + app.homePanel);
+    panelTap(156, 470);
+    assert(app.homePanel === null, '战绩面板关闭键应能关闭');
+    env.tap(HL.friends.x, HL.friends.y);
+    assert(app.homePanel === 'friends', '横屏首页点好友榜应进好友榜，实为 ' + app.homePanel);
+    panelTap(156, 470);
+    assert(app.homePanel === null, '好友榜关闭键应能关闭');
+    env.tap(HL.help.x, HL.help.y);
+    assert(app.homePanel === 'help', '横屏首页点问号应进帮助页，实为 ' + app.homePanel);
+    panelTap(98, 441);
+    assert(app.homePanel === null, '帮助页关闭键应能关闭');
+    // 点龙徽弹爱心（横屏头像圆心走 homeAvatar 专属坐标）
+    app.homeHearts = [];
+    env.tap(HL.avatar.x, HL.avatar.y);
+    assert(app.homeHearts.length === 1, '横屏首页点龙徽应弹 1 颗爱心，实为 ' + app.homeHearts.length);
+    app.homeHearts = [];
+    // 弹层开着时点击走 homeFit 空间，不会误触首页专属热区
+    env.tap(HL.settings.x, HL.settings.y);
+    assert(app.homePanel === 'settings', '横屏首页点设置齿轮应开设置页');
+    env.tap(HL.start.x, HL.start.y);
+    assert(app.screen === 'home' && app.homePanel === 'settings', '设置页开着时点首页开始区不应开跑（弹层吞掉点击）');
+    app.closeHomePanel();
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL ===');
