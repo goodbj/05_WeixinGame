@@ -4096,6 +4096,15 @@ function createSfx() {
                     if (!okNoise) blip(660, 0.09, 'sine', 0.07, 990);          // 无噪声节点环境回退
                     break;
                 }
+                case 'enemyShoot': {
+                    // NPC 发射子弹音：与玩家同款「经典啵泡泡」，但音量降 70%（所有 gain ×0.3）。
+                    // 老泡儿 2026-12-28：NPC 开火声太响、和玩家发射声混在一起分不清谁在打，降一档让玩家声为主。
+                    blip(420, 0.13, 'sine', 0.27, 1350);                         // 泡泡上滑 ×0.3
+                    const okNoise = noiseBurst(0.006, 0.075, 'highpass', 3000);  // 高频击点 ×0.3
+                    noiseBurst(0.07, 0.048, 'bandpass', 1200, 0.8, 350);        // 轻气声 ×0.3
+                    if (!okNoise) blip(660, 0.09, 'sine', 0.021, 990);          // 无噪声节点环境回退 ×0.3
+                    break;
+                }
                 case 'hitEnemy': {
                     // 玩家打掉敌人尾巴（老泡儿 2026-12-28 选定 fire/08 啵唧弹射）：
                     // 快速上滑泡泡 520→1900 + 弹射气流噪声 + 高频击点 + 低频弹射感。
@@ -5303,6 +5312,7 @@ class Game {
         this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）
         this.lastScorePos = null; // 最近一次得分位置（爆头/对撞/吃果/自爆）：奖励命 1UP 标志落在这里
         this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失
+        this.tailGhosts = []; // 尾部残影：被打掉的一节尾巴留原色→渐灰1秒→灰3秒→消失1秒（老泡儿 2026-12-28）
         this.phase = 'playing';
         this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）
         this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）
@@ -5623,6 +5633,7 @@ class Game {
             this.updateFloatTexts(dt);
             this.updateEnemyColors();
             this.updateCorpses(dt);
+            this.updateTailGhosts(dt); // 尾部残影动画（老泡儿 2026-12-28）
             // 吃果子在 updateFruits 里已处理（玩家分+1/长一节），无需重复。
             if (this.victoryDelayTimer <= 0) {
                 this.phase = 'victory';
@@ -5753,7 +5764,7 @@ class Game {
         if (e.warning > 0) { this.enemiesRemaining--; return; } // 预警中死亡同样算死亡，计数减 1（不记击杀/得分）
         this.kills++;
         this.enemiesRemaining--; // NPC 总数减 1，剩 0 时胜利
-        this.score += cause === 'deadend' ? 5 : 10;
+        this.score += cause === 'deadend' ? 0 : 10; // 死路自爆不给玩家加分（老泡儿 2026-12-28）
         if (headAt) this.lastScorePos = { x: headAt.x, y: headAt.y };
         this.spawnCooldown = 0.6;
         if (this.events && this.events.onKill) this.events.onKill(e, this.getLocalPlayer());
@@ -6411,8 +6422,23 @@ class Game {
                         }
                     }
                     else {
+                        const tailCut = p.cells[p.cells.length - 1]; // 先记下被削掉的尾节位置（玩家残影）
+                        const tailPrev = p.cells[p.cells.length - 2] || tailCut;
+                        const bdx = tailCut.x - tailPrev.x, bdy = tailCut.y - tailPrev.y;
+                        const bl = Math.hypot(bdx, bdy);
                         p.cells.length -= 1;
                         this.syncTrail(p);
+                        if (tailCut) {
+                            this.tailGhosts.push({
+                                cells: [tailCut],
+                                dir: { x: p.dir.x, y: p.dir.y },
+                                // 刚出生叠格时尾节与前一节同格 → 零向量，兜底用 -dir（尾巴朝身后）
+                                tailDir: bl > 0 ? { x: bdx / bl, y: bdy / bl } : { x: -p.dir.x, y: -p.dir.y },
+                                color: p.color || '#ffffff',
+                                accent: p.accent || '#ffffff',
+                                age: 0,
+                            });
+                        }
                         if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p, 'player'); // 敌人打掉玩家尾巴 → 悠悠气泡
                     }
@@ -6491,7 +6517,7 @@ class Game {
             dir, owner: 'enemy', life: TUNING.bulletLifeTiles / TUNING.bulletSpeed,
         });
         e.shootFlash = 0.18; // 敌人吐弹张嘴
-        (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
+        (_b = (_a = this.events).onEnemyShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
     }
     /** NPC 按尾巴长度对范围内最近玩家的关系动态变色：比最近玩家长=红，一样长=黄，比最近玩家短=绿。 */
     updateEnemyColors() {
@@ -6555,8 +6581,28 @@ class Game {
             }
             return;
         }
+        // 尾部残影：存被削掉的尾巴节段数组，画时用真实尾巴形状（老泡儿 2026-12-28）
+        const cutCells = [];
+        for (let i = 0; i < amount; i++) {
+            const ghostIdx = c.cells.length - amount + i;
+            cutCells.push(c.cells[ghostIdx] || { x: 0, y: 0 });
+        }
+        const bodyPrev = c.cells[c.cells.length - amount - 1] || cutCells[0];
+        const tip = cutCells[cutCells.length - 1];
+        const tipPrev = cutCells.length >= 2 ? cutCells[cutCells.length - 2] : bodyPrev;
+        const bdx = tip.x - tipPrev.x, bdy = tip.y - tipPrev.y;
+        const bl = Math.hypot(bdx, bdy);
         c.cells.length -= amount;
         this.syncTrail(c);
+        this.tailGhosts.push({
+            cells: cutCells,
+            dir: { x: c.dir.x, y: c.dir.y },
+            // 叠格出生时尾节与前一节同格 → 零向量，兜底用 -dir（尾巴朝身后）
+            tailDir: bl > 0 ? { x: bdx / bl, y: bdy / bl } : { x: -c.dir.x, y: -c.dir.y },
+            color: c.color || '#ffffff',
+            accent: c.accent || '#ffffff',
+            age: 0,
+        });
         if (c.kind === 'player') if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
         if (c.kind !== 'player') this.score += TUNING.tailHitScore; // 打掉一节尾巴
     }
@@ -6746,6 +6792,13 @@ class Game {
         for (let i = this.corpses.length - 1; i >= 0; i--) {
             this.corpses[i].age += dt;
             if (this.corpses[i].age >= 2) this.corpses.splice(i, 1);
+        }
+    }
+    /** 推进尾部残影动画：原色→渐灰1秒→灰3秒→消失1秒（老泡儿 2026-12-28）。 */
+    updateTailGhosts(dt) {
+        for (let i = this.tailGhosts.length - 1; i >= 0; i--) {
+            this.tailGhosts[i].age += dt;
+            if (this.tailGhosts[i].age >= 5) this.tailGhosts.splice(i, 1);
         }
     }
     /** 自爆动画：身体从头部开始逐节炸开消失，每节延迟 0.16 秒；残骸留得更久。 */
@@ -7536,6 +7589,66 @@ function drawCorpse(ctx, corpse) {
         ctx.restore();
     }
 }
+/** 尾部残影 5 秒腐败渐隐：0~1s 原色→深灰（×0.35）；1~4s 灰保持；4~5s 灰→透明（老泡儿 2026-12-28）。 */
+function tailGhostColor(hex, age) {
+    const src = hexRgb(hex);
+    let col, alpha;
+    if (age < 1) {
+        const k = age / 1; // 0~1s 原色→深灰（每通道 ×0.35 是最终灰值）
+        col = [src[0] * (1 - k * 0.65), src[1] * (1 - k * 0.65), src[2] * (1 - k * 0.65)];
+        alpha = 1;
+    } else if (age < 4) {
+        col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35]; // 1~4s 灰保持
+        alpha = 1;
+    } else {
+        const k = Math.min(1, (age - 4) / 1); // 4~5s 灰→透明
+        col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35];
+        alpha = 1 - k;
+    }
+    return { color: rgbStr(col, 1), alpha: alpha };
+}
+/** 画尾部残影：真实尾巴节段（activeDragonSkin.segment/tail，同 drawCorpse 画法），按阶段渐灰渐隐（老泡儿 2026-12-28）。 */
+function drawTailGhosts(ctx, ghosts) {
+    for (const g of ghosts) {
+        const cells = g.cells;
+        const n = cells.length;
+        if (!n) continue;
+        const fx = tailGhostColor(g.color, g.age);
+        const ac = tailGhostColor(g.accent || g.color, g.age);
+        const pts = [];
+        for (let i = 0; i < n; i++) {
+            pts.push({ x: (cells[i].x + 0.5) * CELL, y: HUD_TOP + (cells[i].y + 0.5) * CELL });
+        }
+        const tailEnd = pts[n - 1];
+        let backX, backY;
+        if (n >= 2) {
+            const tailPrev = pts[n - 2];
+            let tx = tailPrev.x - tailEnd.x, ty = tailPrev.y - tailEnd.y;
+            const tl = Math.hypot(tx, ty) || 1;
+            backX = -tx / tl; backY = -ty / tl;
+        } else {
+            // 单节残影：没有前一点，用生成时记下的背离方向（否则三叉尾零长度画不出来）
+            backX = (g.tailDir && g.tailDir.x) || 0;
+            backY = (g.tailDir && g.tailDir.y) || 0;
+        }
+        const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
+        ctx.save();
+        activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);
+        ctx.restore();
+        for (let i = n - 1; i >= 0; i--) {
+            const p = pts[i];
+            const nx = i > 0 ? pts[i - 1] : { x: p.x + g.dir.x * CELL, y: p.y + g.dir.y * CELL };
+            const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
+            const size = CELL * 0.34 * (1 - i / (n * 6));
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(angle + Math.PI / 2);
+            const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
+            activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
+            ctx.restore();
+        }
+    }
+}
 function drawMaze(ctx, maze, time, level) {
     const pal = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level - 1))].palette;
     // 地图实际尺寸（网络版大地图随服务器下发；单机 13×17 时与视口相等）
@@ -8252,7 +8365,7 @@ function helpDemoNpc(game, cell, dir, len, color, accent) {
 }
 function helpDemoClear(game) {
     game.enemies = [];
-    game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = [];
+    game.bullets = []; game.fruits = []; game.particles = []; game.corpses = []; game.floatTexts = []; game.tailGhosts = [];
     game.phase = 'playing'; game.kills = 0;
 }
 /** 帮助页演示专用：迷宫 BFS 求下一步方向（沿真道路走，不穿墙）。 */
@@ -8359,8 +8472,9 @@ function helpDemoStep(app, dt) {
             // 击杀后玩家继续往死端走，顶到尽头格 x=11（x=12 实墙）才停住，等尸体渐隐完自动重播
             if (p.cells[0].x < 11) g.advance(p, dt, speedForLength(p.cells.length) * TUNING.playerSpeedBonus * 0.45);
             g.updateCorpses(dt);
+            g.updateTailGhosts(dt); // 尾部残影动画（老泡儿 2026-12-28）
         }
-        g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt);
+        g.updateBullets(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateCorpses(dt); g.updateTailGhosts(dt);
         g.player.shootFlash = Math.max(0, (g.player.shootFlash || 0) - dt);
         g.shootCooldown = Math.max(0, (g.shootCooldown || 0) - dt);
         d.hud.bannerTimer = Math.max(0, (d.hud.bannerTimer || 0) - dt);
@@ -8394,7 +8508,7 @@ function helpDemoStep(app, dt) {
             // 只推玩家与演示 NPC，走的是真 advance + 真 resolveHeadCollisions（长胜短死，同长玩家赢）
             if (p.alive) g.advance(p, dt, d.spd);
             if (d.e && d.e.alive) g.advance(d.e, dt, d.eSpd);
-            g.resolveHeadCollisions(); g.updateCorpses(dt); g.updateParticles(dt);
+            g.resolveHeadCollisions(); g.updateCorpses(dt); g.updateParticles(dt); g.updateTailGhosts(dt);
             if (g.corpses.length) {
                 d.step = 2;
                 // 对撞演示干净收场：撞完只剩尸体与撞散粒子，不留子弹/加分浮字/计分/击杀数，
@@ -8424,7 +8538,7 @@ function helpDemoStep(app, dt) {
             // 撞红龙：红龙先沿真道路下拐到 y=10 长通道，再一路向左跑到底
             if (d.e && d.e.alive) drive(d.e, [[3, 10], [0, 10]], 'eRoute', d.eSpd);
             // 撞散粒子和尸体必须一起自然淡出，否则粒子冻在原地像「子弹一直没消失」
-            g.updateCorpses(dt); g.updateParticles(dt); g.updateFloatTexts(dt);
+            g.updateCorpses(dt); g.updateParticles(dt); g.updateFloatTexts(dt); g.updateTailGhosts(dt);
         }
     }
     d.hud.score = g.score; d.hud.length = p.cells.length; d.hud.kills = g.kills;
@@ -8472,6 +8586,7 @@ function drawDemoScene(ctx, d) {
     ctx.globalAlpha = 1;
     clearShadow(ctx);
     for (const corpse of g.corpses) drawCorpse(ctx, corpse);
+    drawTailGhosts(ctx, g.tailGhosts); // 尾部残影（老泡儿 2026-12-28）
     for (const e of g.enemies) drawCreature(ctx, e, g.elapsed, false);
     for (const rp of g.getPlayers()) if (rp !== g.player) drawCreature(ctx, rp, g.elapsed, false);
     drawCreature(ctx, g.player, g.elapsed, false);
@@ -8541,7 +8656,7 @@ function tapHelpCreate() {
     const d = helpDemoCreate(0);
     d.page = 0;
     d.game.maze = maze;
-    d.game.fruits = []; d.game.bullets = []; d.game.particles = []; d.game.corpses = []; d.game.floatTexts = [];
+    d.game.fruits = []; d.game.bullets = []; d.game.particles = []; d.game.corpses = []; d.game.floatTexts = []; d.game.tailGhosts = [];
     d.game.enemies = [];
     d.game.player.cells = Array.from({ length: 3 }, () => ({ x: from.x, y: from.y }));
     d.game.syncTrail(d.game.player);
@@ -9697,6 +9812,7 @@ function render(ctx, app, options = {}) {
     clearShadow(ctx);
     for (const corpse of game.corpses)
         drawCorpse(ctx, corpse);
+    drawTailGhosts(ctx, game.tailGhosts); // 尾部残影（老泡儿 2026-12-28）：主场景渲染
     for (const e of game.enemies)
         drawCreature(ctx, e, time, (_a = options.debug) !== null && _a !== void 0 ? _a : false);
     drawCreature(ctx, game.player, time, (_b = options.debug) !== null && _b !== void 0 ? _b : false);
@@ -10055,6 +10171,7 @@ function boot() {
     let lastDeflateAt = 0; // NPC 死端漏气音限流时间戳
     const makeGame = () => createGame(currentTemplate, Date.now(), {
         onShoot: () => sfx.play('shoot'),
+        onEnemyShoot: () => sfx.play('enemyShoot'), // NPC 发射子弹音（降 70% 音量，老泡儿 2026-12-28）
         onWallHit: () => sfx.play('wall'), // 子弹打金属墙（老泡儿 2026-12-28 换成 NO.02 咔嚓折断）
         onCrashWin: () => { sfx.play('crashWin'); }, // 撞 NPC 玩家赢（老泡儿 2026-12-28 选定 NO.08 连环闷爆）
         onKill: (victim, _p, isHead) => {
@@ -10716,6 +10833,7 @@ function boot() {
         }
         // 尸体动画独立推进：玩家对撞死亡后 phase=dead，仍要把 2 秒灰化渐隐走完
         app.game.updateCorpses(dt);
+        app.game.updateTailGhosts(dt); // 尾部残影 5 秒计时（老泡儿 2026-12-28：必须每帧走，否则残影永不消失）
         if (generating) {
             hud.banner = t('generating');
             hud.bannerTimer = 3;
@@ -11315,7 +11433,7 @@ if (isBrowser || isWechat)
     boot();
 
 // 逻辑自测钩子（不影响玩法；Node VM 里无 document/wx 时不 boot，用此句柄验证规则）
-globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, I18N, t, cameraOf, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };
+globalThis.__mazeTest = { Game, Maze, generateMaze, buildLevel5Maze, TUNING, LEVELS, applyLevel, speedForLength, loopify, createGame, createSfx, drawCreature, drawCorpse, corpseColor, drawTailGhosts, tailGhostColor, I18N, t, cameraOf, setLang, __clearShadowProbe: clearShadow, setDragonSkin, DRAGON_SKINS };
 globalThis.__mazeTest.fruitLengthScale = fruitLengthScale;
 globalThis.__mazeTest.drawHelpPage = drawHelpPage;
 globalThis.__mazeTest.createBgm = createBgm;
