@@ -79,6 +79,9 @@ server/
      用 `wx.getFriendCloudStorage` 拉好友 `maze_hunter_score` 按分降序画到 `sharedCanvas`；
      主域 `drawFriendsPanel` 定 2 倍稿 472×520、打开面板 `postMessage({type:'show',lang})` 每帧 `drawImage` 上屏；
      主域在最高分变化时 `wx.setUserCloudStorage` 上报（值必须是字符串）。
+     微信文档：`wx.getFriendCloudStorage` 需要用户授权 `scope.WxFriendInteraction`（使用你的微信朋友信息）——
+     点首页「好友榜」时在点击手势里先 `wx.authorize({ scope: 'scope.WxFriendInteraction' })`，允许才开面板，拒绝弹提示（`friendsNeedAuth`）；
+     好友榜只列「玩过并上报过分数」的微信好友，没有好友数据时显示空态「还没有好友数据」，调用失败才显示「好友榜暂时不可用」。
    - **小体验**：局内 `wx.setKeepScreenOn(true)`（回首页关）、扣命 `wx.vibrateShort({type:'medium'})`、
      热启动 `wx.onShow(res)` 读 query 记分享来源 `maze-hunter-launch-from`。
 9. **分享复活（老泡儿 2026-12-28）**：流量主还没开通，阵亡页「看广告续命」先停用（`__mazeAd` 代码原样留在 wxCommon），

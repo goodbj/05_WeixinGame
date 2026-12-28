@@ -7,7 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const GAME_JS = path.join(__dirname, '..', 'game.js');
+// 默认测项目内明文 game.js；加固验证时可用 MAZE_GAME_JS 指到加固产物（fortify_output/.../game.js）
+const GAME_JS = process.env.MAZE_GAME_JS ? path.resolve(process.env.MAZE_GAME_JS) : path.join(__dirname, '..', 'game.js');
 const src = fs.readFileSync(GAME_JS, 'utf8');
 // 从 tuning.env 读数值配置（缺省用默认值）：断言跟着配置走，改 tuning.env 不用同步改测试
 const TUNING_ENV_FILE = path.join(__dirname, '..', 'tuning.env');
@@ -3540,6 +3541,26 @@ ok('开放数据域脚本：拉好友最高分、按分降序绘制、空/失败
     calls.texts.length = 0;
     friendOpt.fail({ errMsg: 'getFriendCloudStorage:fail' });
     assert(calls.texts.some((c) => c.s === 'Leaderboard unavailable'), '失败应画不可用文案，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
+});
+
+ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，允许才开面板、拒绝给提示', () => {
+    const auth = { calls: [] };
+    let grant = true;
+    const env = makeWxEnv({
+        authorize: (o) => { auth.calls.push(o.scope); if (grant) { if (o.success) o.success(); } else if (o.fail) o.fail({ errMsg: "authorize:fail auth deny" }); },
+        getOpenDataContext: () => ({ canvas: { width: 0, height: 0 }, postMessage: () => {} }),
+    });
+    const T = env.T, app = env.app;
+    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    assert(auth.calls.length === 1 && auth.calls[0] === 'scope.WxFriendInteraction', '点好友榜应先 wx.authorize(scope.WxFriendInteraction)，实为 ' + JSON.stringify(auth.calls));
+    assert(app.homePanel === 'friends', '授权成功应打开好友榜弹层，实为 ' + app.homePanel);
+    env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
+    assert(app.homePanel === null, '关闭应回首页，实为 ' + app.homePanel);
+    // 拒绝授权：不硬开面板，弹提示横幅
+    grant = false;
+    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    assert(app.homePanel === null, '拒绝授权不应硬开面板，实为 ' + app.homePanel);
+    assert(app.hud && app.hud.banner && app.hud.banner.indexOf('朋友信息') >= 0, '拒绝授权应弹提示横幅，实为 ' + (app.hud && app.hud.banner));
 });
 
 ok('屏幕常亮 / 扣命震动 / 热启动分享来源记账', () => {

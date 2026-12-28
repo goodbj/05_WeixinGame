@@ -3309,7 +3309,7 @@ const I18N = {
         helpGold1: '两条龙头迎面撞：一样长也算你赢', helpGold2: '撞黄龙：同长，黄龙出局、玩家赢',
         tipRight: '左下摇杆移动 / 顶栏开始暂停 / 右下开火', tipLeft: '右下摇杆移动 / 顶栏开始暂停 / 左下开火',
         keyMove: 'WASD', keyFire: '空格', keyPause: 'P / Esc',
-        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', privacyLink: '隐私保护指引', replayShare: '分享回放',
+        friendsEntry: '好友榜', friendsTitle: '好友榜', friendsNeedWechat: '好友榜仅在微信小游戏里显示', friendsNeedAuth: '需允许使用微信朋友信息才能看好友榜', privacyLink: '隐私保护指引', replayShare: '分享回放',
         subscribeEntry: '新版本提醒', subscribedEntry: '已订阅更新', subscribeOk: '订阅成功，有新版本会提醒您', subscribeDeclined: '已取消订阅', subscribeFail: '订阅未成功，稍后再试',
     },
     en: {
@@ -3359,7 +3359,7 @@ const I18N = {
         helpGold1: 'Head-on crash: tie goes to you', helpGold2: 'Gold dragon is your length — you win',
         tipRight: 'Left stick to move / top bar pause / bottom-right FIRE', tipLeft: 'Right stick to move / top bar pause / bottom-left FIRE',
         keyMove: 'WASD', keyFire: 'SPACE', keyPause: 'P / Esc',
-        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',
+        friendsEntry: 'Friends', friendsTitle: 'Friend Ranking', friendsNeedWechat: 'Friend ranking is available in WeChat only', friendsNeedAuth: 'Allow friend info access to see the friend ranking', privacyLink: 'Privacy Guide', replayShare: 'Share Replay',
         subscribeEntry: 'Update Alerts', subscribedEntry: 'Subscribed', subscribeOk: 'Subscribed! We will alert you on new versions', subscribeDeclined: 'Subscription declined', subscribeFail: 'Subscription failed, try again later',
     },
 };
@@ -10001,6 +10001,22 @@ function boot() {
         if (panel === 'help') { app.helpPage = 0; app.helpAnim = 0; app.helpDemo = null; app.tapHelpDemo = null; }
     };
     const closeHomePanel = () => openHomePanel(null);
+    // 好友榜入口（老泡儿 2026-12-29）：开放数据域 wx.getFriendCloudStorage 微信文档要求先授权 scope.WxFriendInteraction
+    // （使用你的微信朋友信息）。授权必须在用户点击手势里发起：已授权直接 success 不弹窗；拒绝/失败给提示、不硬开面板。
+    const openFriendsPanel = () => {
+        if (app.screen !== 'home') return;
+        if (typeof wx !== 'undefined' && typeof wx.authorize === 'function') {
+            try {
+                wx.authorize({
+                    scope: 'scope.WxFriendInteraction',
+                    success: () => openHomePanel('friends'),
+                    fail: () => { if (typeof app.setBanner === 'function') app.setBanner(t('friendsNeedAuth')); },
+                });
+                return;
+            } catch (e) {}
+        }
+        openHomePanel('friends');
+    };
     let shake = 0;
     let resultSaved = false;
     let reviveUsed = 0; // 本轮已用续命次数（每轮上限 TUNING.reviveMaxPerRun；restart 清零）
@@ -10583,7 +10599,7 @@ function boot() {
             if (nearHome(HOME_BEST, tx, ty)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, tx, ty)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, tx, ty)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
-            if (nearHome(HOME_FRIENDS, tx, ty)) { openHomePanel('friends'); return true; }
+            if (nearHome(HOME_FRIENDS, tx, ty)) { openFriendsPanel(); return true; }
             if (nearHome(HOME_SUBSCRIBE, tx, ty)) {
                 // 订阅消息必须在用户点击手势里申请（老泡儿 2026-12-28）：点一次拿一次一次性订阅额度
                 if (typeof globalThis.__mazeSubscribe === 'function') {
