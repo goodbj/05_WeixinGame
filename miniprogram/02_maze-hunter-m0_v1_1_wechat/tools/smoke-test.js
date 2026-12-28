@@ -4063,8 +4063,8 @@ ok('横屏专属三栏布局（缩放同竖屏/竖向13格/留白150）：中区
         '横屏弹层拟合应为 k=0.52、offX=122.88，实为 ' + JSON.stringify(hf));
     const HL = T.homeLandLayout();
     assert(HL && HL.start.x > HL.brandCx && HL.best.y > HL.start.y && HL.subscribe.y > HL.best.y && HL.settings.y > HL.subscribe.y
-        && HL.friends.x > HL.settings.x && Math.abs(HL.friends.y - HL.settings.y) < 0.01,
-        '横屏首页专属布局应左品牌右按钮列（开始→最高分→提醒→设置+好友），实为 ' + JSON.stringify(HL));
+        && HL.settings.x > HL.friends.x && Math.abs(HL.friends.y - HL.settings.y) < 0.01,
+        '横屏首页专属布局应左品牌右按钮列（开始→最高分→提醒→好友榜+设置），实为 ' + JSON.stringify(HL));
     assert(HL.fullLeft < 0 && HL.fullLeft + HL.fullW > T.VIEW_W,
         '横屏首页应铺满全宽（含左右留白），实为 ' + JSON.stringify([HL.fullLeft, HL.fullW]));
     const homeTap = (hx, hy) => env.tap(hf.offX + hx * hf.k, hy * hf.k);
@@ -4173,8 +4173,9 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     assert(HL.brandCx < HL.fullLeft + HL.fullW * 0.4 && HL.colCx > HL.fullLeft + HL.fullW * 0.65,
         '品牌区应在左半、按钮列应在右半，实为 ' + HL.brandCx + '/' + HL.colCx);
     assert(HL.start.y < HL.best.y && HL.best.y < HL.subscribe.y && HL.subscribe.y < HL.settings.y
-        && Math.abs(HL.settings.y - HL.friends.y) < 0.01 && HL.friends.x > HL.settings.x,
-        '按钮列应竖排：开始→最高分→提醒→设置+好友，实为 ' + JSON.stringify([HL.start.y, HL.best.y, HL.subscribe.y, HL.settings.y]));
+        && Math.abs(HL.settings.y - HL.friends.y) < 0.01 && HL.settings.x > HL.friends.x
+        && Math.abs(HL.friends.x - HL.colCx) < 0.01,
+        '按钮列应竖排：开始→最高分→提醒→好友榜(与列居中对齐)+设置(在好友榜右边)，实为 ' + JSON.stringify([HL.start.y, HL.best.y, HL.subscribe.y, HL.friends.y, HL.friends.x, HL.settings.x]));
     assert(HL.start.w > HL.best.w && HL.best.w > HL.subscribe.w && HL.start.x - HL.start.w / 2 >= HL.fullLeft
         && HL.friends.x + HL.friends.w / 2 <= HL.fullLeft + HL.fullW,
         '按钮尺寸应递减且全落在屏幕内，实为 ' + JSON.stringify([HL.start, HL.best, HL.subscribe, HL.friends]));

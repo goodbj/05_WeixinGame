@@ -3619,8 +3619,8 @@ function homeLandLayout() {
         start: { x: cxR, y: 90, w: 190, h: 44 },
         best: { x: cxR, y: 158, w: 186, h: 46 },
         subscribe: { x: cxR, y: 208, w: 104, h: 28 },
-        settings: { x: cxR - 6, y: 250, w: 28, h: 28 },
-        friends: { x: cxR + 74, y: 250, w: 80, h: 28 },
+        settings: { x: cxR + 64, y: 250, w: 28, h: 28 },   // 设置齿轮：在好友榜右边
+        friends: { x: cxR, y: 250, w: 80, h: 28 },         // 好友榜：与上面按钮列居中对齐
         help: { x: fullLeft + 24, y: 24, w: 28, h: 28 },
         privacy: { x: fullLeft + fullW - 42, y: VIEW_H - 12, w: 68, h: 18 },
         avatar: { x: cxB, y: 136, r: emR + 6 },
