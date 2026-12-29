@@ -86,7 +86,10 @@ global.wx = {
   onTouchStart: (cb) => { global.__touchStart = cb; },
   // 真机 getWindowInfo：windowWidth/Height 是 CSS 像素，pixelRatio 是屏幕 DPR
   getWindowInfo: () => ({ windowWidth: global.windowWidth, windowHeight: global.windowHeight, pixelRatio: DPR }),
-  onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop,
+  // 订阅申请只能在 touchend 同步栈里调，桩要真派发 touchend 才测得到
+  onTouchEnd: (cb) => { global.__touchEnd = cb; },
+  onTouchCancel: (cb) => { global.__touchCancel = cb; },
+  onTouchMove: noop,
   createWebAudioContext: undefined,
   createInnerAudioContext: makeAudio,
   showShareMenu: noop,
@@ -150,7 +153,12 @@ try {
   var cs = Math.min(pw / 1280, ph / 720), cox = (pw - 1280 * cs) / 2, coy = (ph - 720 * cs) / 2;
   var cbg = Math.max(pw / 1280, ph / 720);
   function toClient(lx, ly) { return [(cox + lx * cs) / DPR, (coy + ly * cs) / DPR]; }
-  function tapAt(lx, ly) { var c = toClient(lx, ly); global.__touchStart({ touches: [{ clientX: c[0], clientY: c[1] }] }); }
+  function fireTouch(clientX, clientY) {
+    if (global.__touchStart) global.__touchStart({ touches: [{ clientX: clientX, clientY: clientY }] });
+    // 真机点一下 = touchstart + touchend；game.js 的订阅申请挂在 touchend 同步栈里
+    if (global.__touchEnd) global.__touchEnd({});
+  }
+  function tapAt(lx, ly) { var c = toClient(lx, ly); fireTouch(c[0], c[1]); }
   // 断言：画布后备缓冲 = CSS × DPR（不再糊）；内容等比居中（不再拉伸）；背景 cover 铺满
   const v = dbg.view;
   const dprOK = canvas.width === pw && canvas.height === ph && v.dpr === DPR;
@@ -161,20 +169,30 @@ try {
   const sceneNormal = st.fromSubscribe === false && st.launchScene === 1001;
   onShowCb({ scene: 1014, query: { from: 'subscribe' } });
   const sceneBack = st.fromSubscribe === true && st.launchScene === 1014 && !!st.subscribeEntryQuery;
-  // ① 订阅消息：模板没配 → 只提示不调接口；配好 → 点击触发 requestSubscribeMessage 并记回执
+  // ① 订阅消息：模板没配 → 只提示不调接口；配好 → touchstart 只 arm，touchend 同步栈才发 requestSubscribeMessage
+  var realTmpl = dbg.subscribeTmpl.newLevel;
+  dbg.subscribeTmpl.newLevel = ''; dbg.subscribeTmpl.event = ''; dbg.subscribeTmpl.stamina = '';
   tapAt(414, 618); // 菜单「订阅上新」按钮
   const subEmptyToast = /暂未开放/.test(st.toast || '') && SUBSCRIBE_CALLS.length === 0;
-  dbg.subscribeTmpl.newLevel = 'tmpl_new_level_demo';
+  // 回填真模板 + 两个占位模板，验证 arm/flush 分栈
+  dbg.subscribeTmpl.newLevel = realTmpl;
   dbg.subscribeTmpl.event = 'tmpl_event_demo';
   dbg.subscribeTmpl.stamina = 'tmpl_stamina_demo';
-  tapAt(414, 618);
+  var subC = toClient(414, 618);
+  global.__touchStart({ touches: [{ clientX: subC[0], clientY: subC[1] }] });
+  const subNotOnStart = SUBSCRIBE_CALLS.length === 0;
+  global.__touchEnd({});
   const subCall = SUBSCRIBE_CALLS[0];
-  const subOK = SUBSCRIBE_CALLS.length === 1 && !!subCall && subCall.tmplIds.length === 3 &&
-    subCall.tmplIds.indexOf('tmpl_new_level_demo') >= 0 && !!st.subscribeLog.menu && st.subscribeLog.menu.accepted === 1 &&
+  const subOnEndOK = subNotOnStart && SUBSCRIBE_CALLS.length === 1 && !!subCall && subCall.tmplIds.length === 3 &&
+    subCall.tmplIds.indexOf(realTmpl) >= 0;
+  const subOK = subOnEndOK && !!st.subscribeLog.menu && st.subscribeLog.menu.accepted === 1 &&
     /订阅成功/.test(st.toast || '');
+  // 模板 ID 真回填（不是空串/占位符）：真模板形如 30+ 位 [A-Za-z0-9_-]
+  const tmplConfiguredOK = /^[A-Za-z0-9_-]{30,}$/.test(realTmpl);
+  dbg.subscribeTmpl.event = ''; dbg.subscribeTmpl.stamina = ''; // 复位，别让后面无关点击顺手弹订阅窗
   var mc = toClient(640, 450), menuX = mc[0], menuY = mc[1];
   // 微信小游戏触摸对象用 clientX/clientY（不是 DOM 的 x/y），这里模拟真机行为
-  global.__touchStart({ touches: [{ clientX: menuX, clientY: menuY }] });
+  fireTouch(menuX, menuY);
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st2 = global.GameGlobal.__multiplicationKing.state;
   // ③ 隐私：开局点击触发官方授权弹窗；上面桩按「拒绝」返回，玩法必须照常开始（不拦截）
@@ -193,14 +211,14 @@ try {
   // 触摸坐标 = 内容层等比映射（物理 = ox + s×逻辑，再 /DPR 回 CSS 像素）
   const hitC = b ? toClient(b.x + b.size/2, b.y + b.size/2) : [0, 0];
   const hitX = hitC[0], hitY = hitC[1];
-  if (b) global.__touchStart({ touches: [{ clientX: hitX, clientY: hitY }] });
+  if (b) fireTouch(hitX, hitY);
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
 
   // ---- 答错：必须触发童声口诀，把本题正确答案按九九口诀喊出来 ----
   // （上面答对后 nextQuestion 已换新题，这里挑一个错误方块点下去，走 revealAnswer 分支）
   const qWrong = st2.q ? { a: st2.q.a, b: st2.q.b } : null; // 点错前先记下本题，点错后 q 会被 nextQuestion 换掉
   const wb = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
-  if (wb) { var wc = toClient(wb.x + wb.size / 2, wb.y + wb.size / 2); global.__touchStart({ touches: [{ clientX: wc[0], clientY: wc[1] }] }); }
+  if (wb) { var wc = toClient(wb.x + wb.size / 2, wb.y + wb.size / 2); fireTouch(wc[0], wc[1]); }
   for (let i = 0; i < 6; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const expectKey = qWrong ? (Math.min(qWrong.a, qWrong.b) + 'x' + Math.max(qWrong.a, qWrong.b)) : null;
   const expectVoice = expectKey ? ('audio/p' + expectKey + '.mp3') : null;
@@ -309,7 +327,7 @@ try {
 
   const renderErr = st.renderErr || '';
   const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
-    launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK &&
+    launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOnEndOK && subOK && tmplConfiguredOK && gameClubOK && privacyOK &&
     posterOK && perLevelResetOK && homeStatsOK && shareBtnOK && dprOK && uniformOK;
   console.log(JSON.stringify({
     ok,
@@ -344,7 +362,7 @@ try {
     },
     issue3: {
       launchFromSub, sceneNormal, sceneBack,
-      subscribe: { subEmptyToast, subOK, calls: SUBSCRIBE_CALLS.length, tmplIds: subCall ? subCall.tmplIds : null, log: st.subscribeLog },
+      subscribe: { subEmptyToast, subOnEndOK, subOK, tmplConfiguredOK, tmplNewLevel: realTmpl, calls: SUBSCRIBE_CALLS.length, tmplIds: subCall ? subCall.tmplIds : null, log: st.subscribeLog },
       gameClub: { gameClubOK, calls: GAMECLUB.calls.length, shown: GAMECLUB.shown, opts: gc0 || null },
       privacy: { privacyInitOK, privacyNonBlock, privacyReask, privacyAgree, privacyOpen, privacyOK,
         state: dbg.privacy, getCalls: PRIVACY.getCalls, requireCalls: PRIVACY.requireCalls, openCalls: PRIVACY.openCalls }

@@ -60,9 +60,10 @@
   // 订阅消息模板 ID：微信公众平台 → 功能 → 订阅消息 → 公共模板库（小游戏类目）申请后回填。
   // 留空 = 该场景不请求订阅，按钮点击只提示「暂未开放」，不影响玩法。
   var SUBSCRIBE_TMPL = {
-    newLevel: '', // 新关卡/新内容上线提醒（菜单「订阅上新」+ 胜利页「下关提醒」）
-    event: '',    // 限时活动提醒（菜单「订阅上新」）
-    stamina: ''   // 体力恢复提醒（菜单「订阅上新」）
+    // 新关卡/新内容/版本更新上线提醒（菜单「订阅上新」+ 胜利页「下关提醒」）—— 老泡儿 2026-12-30 后台申请回填
+    newLevel: 'WPfTNwCPTlCBpHxi5WXVlWVHke_D-EsXonoyZrTNkB8',
+    event: '',    // 限时活动提醒（菜单「订阅上新」，暂未申请模板）
+    stamina: ''   // 体力恢复提醒（菜单「订阅上新」，暂未申请模板）
   };
   // 可选：订阅成功后上报到自有后端（POST JSON { code, scene, launchScene, tmplIds, accepts }），空 = 不上报
   var SUBSCRIBE_REPORT_URL = '';
@@ -75,8 +76,11 @@
     if (t) onTap(t);
   });
   wx.onTouchMove(function (e) { touches = e.touches || []; });
-  wx.onTouchEnd(function () { touches = []; });
-  wx.onTouchCancel(function () { touches = []; });
+  wx.onTouchEnd(function () {
+    touches = [];
+    flushSubscribe(); // ★ 订阅申请必须在 touchend 同步栈里调（touchstart 里调真机报 require user interaction）
+  });
+  wx.onTouchCancel(function () { touches = []; pendingSubscribe = null; });
   if (typeof wx.onResize === 'function') wx.onResize(layout);
 
   // 音频（微信小游戏无 DOM AudioContext 时用 wx.createWebAudioContext 兜底）
@@ -257,10 +261,25 @@
       });
     } catch (e) {}
   }
+  // 订阅手势桥（老泡儿 2026-12-29 蛟龙真机踩坑）：小游戏端 wx.requestSubscribeMessage 只认「用户点击的
+  // touchend 同步栈」，在 touchstart 里调会被微信直接拒：requestSubscribeMessage:fail require user interaction。
+  // 所以 touchstart 命中订阅按钮时只 arm 记一笔（tapSubscribe），真正的 requestSubscribeMessage 在
+  // wx.onTouchEnd 里同步 flush（flushSubscribe）。
+  var pendingSubscribe = null; // { scene: 'menu' | 'nextLevel', at: ms }
   function tapSubscribe(sceneKey) {
     var ids = subscribeIds();
     if (!ids.length) { showToast('订阅提醒暂未开放，敬请期待', 2.2); return; }
     if (typeof wx.requestSubscribeMessage !== 'function') { showToast('当前微信版本不支持订阅提醒', 2.2); return; }
+    pendingSubscribe = { scene: sceneKey, at: Date.now() };
+  }
+  function flushSubscribe() {
+    var p = pendingSubscribe;
+    pendingSubscribe = null;
+    if (!p) return;
+    if (Date.now() - p.at > 5000) return; // 按住太久当过期，别在之后的无关点击里误弹订阅窗
+    var ids = subscribeIds();
+    if (!ids.length || typeof wx.requestSubscribeMessage !== 'function') return;
+    var sceneKey = p.scene;
     try {
       wx.requestSubscribeMessage({
         tmplIds: ids,
@@ -268,7 +287,7 @@
           var accepted = 0;
           for (var i = 0; i < ids.length; i++) if (res && res[ids[i]] === 'accept') accepted++;
           state.subscribeLog[sceneKey] = { accepted: accepted, total: ids.length, ts: Date.now() };
-          showToast(accepted > 0 ? '订阅成功，上新/活动会第一时间提醒你' : '已取消订阅', 2.6);
+          showToast(accepted > 0 ? '订阅成功，新内容上线会第一时间提醒你' : '已取消订阅', 2.6);
           reportSubscribe(sceneKey, ids, res);
         },
         fail: function (err) {
