@@ -3241,13 +3241,24 @@ if (!js.includes('function buildOpenMaze()')) die('全空彩蛋模板注入失�
     } else if (!js.includes('// 胜利结算 = 泡泡凯旋号')) die('胜利音乐：victory case 锚点未找到');
 
     // 只在「敌龙清零、进入自由活动等待」那一刻播一次；结算界面 onVictory 不再重复播（老泡儿 2026-12-23 第②条）。
+    // 2026-12-30：网页真源 V1.1 已同步这两处（onVictoryDelay 播、onVictory 不播），真源自带就跳过，避免锚点对不上。
+    const vdPlayedLf = "onVictoryDelay: () => {\n            sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间";
     const vdAnchor = '        onVictoryDelay: () => {\r\n            // 全清自由活动这 5 秒先别闲着';
-    if (!js.includes(vdAnchor) && !js.includes(vdAnchor.replace(/\r\n/g, '\n'))) die('胜利音乐：onVictoryDelay 锚点未找到');
-    js = js.replace(vdAnchor, '        onVictoryDelay: () => {\r\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\r\n            // 全清自由活动这 5 秒先别闲着')
-        .replace(vdAnchor.replace(/\r\n/g, '\n'), '        onVictoryDelay: () => {\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\n            // 全清自由活动这 5 秒先别闲着');
-    const ovAnchor = "        onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },";
-    if (!js.includes(ovAnchor)) die('胜利音乐：onVictory 锚点未找到');
-    js = js.replace(ovAnchor, "        onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播");
+    const vdAnchorLf = vdAnchor.replace(/\r\n/g, '\n');
+    if (js.includes(vdPlayedLf) || js.includes(vdPlayedLf.replace(/\n/g, '\r\n'))) {
+        // 网页真源已自带：不用补
+    } else if (js.includes(vdAnchor) || js.includes(vdAnchorLf)) {
+        js = js.replace(vdAnchor, '        onVictoryDelay: () => {\r\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\r\n            // 全清自由活动这 5 秒先别闲着')
+            .replace(vdAnchorLf, '        onVictoryDelay: () => {\n            sfx.play(\'victory\'); // 清场即播，旋律铺满整段等待下一关生图时间\n            // 全清自由活动这 5 秒先别闲着');
+    } else die('胜利音乐：onVictoryDelay 锚点未找到');
+    const ovNew = "        onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播";
+    const ovAnchorOld = "        onVictory: () => { sfx.play('victory'); setBanner(t('victoryBanner')); },";
+    const ovAnchorSynced = "        onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播";
+    if (!js.includes(ovNew)) {
+        if (js.includes(ovAnchorOld)) js = js.replace(ovAnchorOld, ovNew);
+        else if (js.includes(ovAnchorSynced)) js = js.replace(ovAnchorSynced, ovNew);
+        else die('胜利音乐：onVictory 锚点未找到');
+    }
 
     // 4c6. NPC 边道绕圈降频（老泡儿实测后二次收紧）：
     //      四周通路（x<=2 / x>=COLS-3 / y<=2 / y>=ROWS-3）只准沿环行进，
@@ -6327,7 +6338,6 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     {"old":"globalThis.__mazeTest.drawMiniMap = drawMiniMap;\nglobalThis.__mazeTest.HUD_TOP = HUD_TOP;\nglobalThis.__mazeTest.CELL = CELL;\nglobalThis.__mazeTest.VIEW_W = VIEW_W;\nglobalThis.__mazeTest.VIEW_H = VIEW_H;\nglobalThis.__mazeTest.tapHelpStep = tapHelpStep;\n","new":"globalThis.__mazeTest.drawMiniMap = drawMiniMap;\nglobalThis.__mazeTest.CELL = CELL;\n// 横屏专属布局：HUD_TOP / MAP_ROWS 随视口动态变化，导出 getter 供测试读实时值\nObject.defineProperty(globalThis.__mazeTest, 'HUD_TOP', { get: () => HUD_TOP, enumerable: true, configurable: true });\nObject.defineProperty(globalThis.__mazeTest, 'MAP_ROWS', { get: () => MAP_ROWS, enumerable: true, configurable: true });\nglobalThis.__mazeTest.BASE_HUD_TOP = BASE_HUD_TOP;\nglobalThis.__mazeTest.BASE_MAP_ROWS = BASE_MAP_ROWS;\nglobalThis.__mazeTest.sideLayout = sideLayout;\nglobalThis.__mazeTest.landHudLayout = landHudLayout;\n// 横屏 C 档：VIEW_W 随视口动态变化，导出 getter 供测试读实时值；BASE_VIEW_W 为竖屏基准 312\nObject.defineProperty(globalThis.__mazeTest, 'VIEW_W', { get: () => VIEW_W, enumerable: true, configurable: true });\nglobalThis.__mazeTest.BASE_VIEW_W = BASE_VIEW_W;\nglobalThis.__mazeTest.BASE_VIEW_H = BASE_VIEW_H;\nglobalThis.__mazeTest.LAND_MAP_ROWS = LAND_MAP_ROWS;\nglobalThis.__mazeTest.LAND_VIEW_H = LAND_VIEW_H;\nglobalThis.__mazeTest.WIDE_GUTTER = WIDE_GUTTER;\nglobalThis.__mazeTest.WIDE_MIN_GUTTER_CSS = WIDE_MIN_GUTTER_CSS;\nglobalThis.__mazeTest.wideViewCols = wideViewCols;\nglobalThis.__mazeTest.viewDx = viewDx;\nglobalThis.__mazeTest.homeFit = homeFit;\nglobalThis.__mazeTest.homeLandLayout = homeLandLayout;\nglobalThis.__mazeTest.drawHomeLand = drawHomeLand;\nglobalThis.__mazeTest.overlayFit = overlayFit;\nObject.defineProperty(globalThis.__mazeTest, 'VIEW_H', { get: () => VIEW_H, enumerable: true, configurable: true });\nglobalThis.__mazeTest.tapHelpStep = tapHelpStep;\n"},
     {"old":"globalThis.__mazeTest.drawOverlay = drawOverlay;\nglobalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\n","new":"globalThis.__mazeTest.drawOverlay = drawOverlay;\nglobalThis.__mazeTest.drawPauseOverlay = drawPauseOverlay;\nglobalThis.__mazeTest.drawKeyHint = drawKeyHint;\nglobalThis.__mazeTest.getShowKeyHints = () => SHOW_KEY_HINTS;\nglobalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;\n"},
     // 音效 v6（老泡儿 2026-12-28 选定清单）：微信版胜利曲等待时长按 TUNING.timeScale 折算（手机端 0.6 倍速）
-    {"old":"                    const span = Math.max(2.5, (this.victoryDelayTimer || 5) - 0.15);","new":"                    const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);"},
     // 尾部残影 / NPC 开火音效 / 死端不给分（老泡儿 2026-12-28 要求；05_01 直改 game.js 后 2026-12-29 回填构建脚本）
     {"old":"                    if (!okNoise) blip(660, 0.09, 'sine', 0.07, 990);          // 无噪声节点环境回退\n                    break;\n                }\n                case 'hitEnemy': {\n                    // 玩家打掉敌人尾巴（老泡儿 2026-12-28 选定 fire/08 啵唧弹射）：\n                    // 快速上滑泡泡 520→1900 + 弹射气流噪声 + 高频击点 + 低频弹射感。\n","new":"                    if (!okNoise) blip(660, 0.09, 'sine', 0.07, 990);          // 无噪声节点环境回退\n                    break;\n                }\n                case 'enemyShoot': {\n                    // NPC 发射子弹音：与玩家同款「经典啵泡泡」，但音量降 70%（所有 gain ×0.3）。\n                    // 老泡儿 2026-12-28：NPC 开火声太响、和玩家发射声混在一起分不清谁在打，降一档让玩家声为主。\n                    blip(420, 0.13, 'sine', 0.27, 1350);                         // 泡泡上滑 ×0.3\n                    const okNoise = noiseBurst(0.006, 0.075, 'highpass', 3000);  // 高频击点 ×0.3\n                    noiseBurst(0.07, 0.048, 'bandpass', 1200, 0.8, 350);        // 轻气声 ×0.3\n                    if (!okNoise) blip(660, 0.09, 'sine', 0.021, 990);          // 无噪声节点环境回退 ×0.3\n                    break;\n                }\n                case 'hitEnemy': {\n                    // 玩家打掉敌人尾巴（老泡儿 2026-12-28 选定 fire/08 啵唧弹射）：\n                    // 快速上滑泡泡 520→1900 + 弹射气流噪声 + 高频击点 + 低频弹射感。\n"},
     {"old":"        this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）\n        this.lastScorePos = null; // 最近一次得分位置（爆头/对撞/吃果/自爆）：奖励命 1UP 标志落在这里\n        this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失\n        this.phase = 'playing';\n        this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）\n        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）\n","new":"        this.floatTexts = []; // 爆头/对撞得分浮字（显示在头消失处）\n        this.lastScorePos = null; // 最近一次得分位置（爆头/对撞/吃果/自爆）：奖励命 1UP 标志落在这里\n        this.corpses = []; // 头头对撞失败方尸体：原色→深灰→透明，2 秒后消失\n        this.tailGhosts = []; // 尾部残影：被打掉的一节尾巴留原色→渐灰1秒→灰3秒→消失1秒（老泡儿 2026-12-28）\n        this.phase = 'playing';\n        this.victoryDelayTimer = 0; // 全清后自由活动倒计时（秒）\n        this.rageCheckTimer = 10; // 最后一只 NPC 狂暴检定倒计时（每 10 秒一次，30% 概率）\n"},

@@ -582,7 +582,16 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     assert(oscCount - b0 === 2 && noiseCount - n0 === 1, 'spawn 应新增 2 osc + 1 noise（泡泡落地咚），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
     b0 = oscCount; n0 = noiseCount;
     sfx.play('victory');
-    assert(oscCount - b0 === 18 && noiseCount - n0 === 5, 'victory 应新增 18 osc + 5 noise（凯旋号四音+和弦+长等待补和弦），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+    {
+        // 凯旋号四音+和弦+余韵 18 osc；之后每 1.1s 一组「凯旋回响」8 osc，铺满整段等待（老泡儿 2026-12-30）
+        const ts = sb3.__mazeTest.TUNING.timeScale || 1;
+        const span = Math.max(2.5, 5 * ts - 0.15);
+        let echoes = 0;
+        for (let at = 2.90, k = 0; at + 0.80 < span; at += 1.10, k++) { if (0.26 - k * 0.03 <= 0.06) break; echoes++; }
+        const expOsc = 18 + echoes * 8;
+        assert(oscCount - b0 === expOsc && noiseCount - n0 === 5, 'victory 应新增 ' + expOsc + ' osc（凯旋号四音+和弦+余韵+凯旋回响×' + echoes + '）+ 5 noise，实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+        assert(echoes >= 1, '等待期（span=' + span.toFixed(2) + 's）应至少补 1 组凯旋回响，实为 ' + echoes);
+    }
     b0 = oscCount; n0 = noiseCount;
     sfx.play('death');
     assert(oscCount - b0 === 9 && noiseCount - n0 === 1, 'death 应新增 9 osc + 1 noise（泄气泡泡四连+LFO+低音收尾），实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
@@ -1144,9 +1153,11 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     // ⑤ 胜利音乐：blip 支持延时排程 + victory case 4 秒旋律 + 清场即播。
     assert(src.indexOf('const blip = (freq, dur, type, gain, slideTo, delay) =>') >= 0, 'blip 应支持第6参 delay 排程');
     assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
-    assert(src.indexOf('// 胜利结算 = 泡泡凯旋号') >= 0 && src.indexOf('// 保留老泡儿 2026-12-23「胜利曲要铺满等待时长」思路') >= 0, 'victory 应为泡泡凯旋号并保留铺满等待时长思路');
-    assert(src.indexOf("const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);") >= 0 && src.indexOf('if (span > 2.4) {') >= 0,
+    assert(src.indexOf('// 胜利结算 = 泡泡凯旋号') >= 0 && src.indexOf('// 凯旋回响：每 1.1 秒一组') >= 0, 'victory 应为泡泡凯旋号 + 凯旋回响铺满等待时长');
+    assert(src.indexOf("const span = Math.max(2.5, 5 * (TUNING.timeScale || 1) - 0.15);") >= 0 && src.indexOf('if (span > 2.4) {') >= 0,
         'victory 长等待（span>2.4s）应补柔和 C 和弦余韵');
+    assert(src.indexOf('for (let at = 2.90, k = 0; at + 0.80 < span; at += 1.10, k++) {') >= 0,
+        'victory 应按等待整段时长（span）循环补凯旋回响，不能 2.5 秒就完事（老泡儿 2026-12-30）');
     assert(src.indexOf("blip(1046.5, 0.60, 'sine', 0.42, undefined, 0.48)") >= 0 && src.indexOf("blip(523.25, 0.66, 'sine', 0.30, undefined, 0.48)") >= 0,
         'victory 应含凯旋号和弦（C6/E6/G6/C7 + 低音 C5）');
     assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间") >= 0, '敌龙清零那一刻应播胜利音乐');
@@ -1372,8 +1383,8 @@ ok('BGM 真机路径：wx.createInnerAudioContext 循环播包内新 mp3（试�
 ok('四项核查：胜利曲铺满等待+结算不重播、NPC边道降频、全空地图设定本就不存在', () => {
     const t = sandbox.__mazeTest;
     // ① 胜利曲动态铺满等待时长（victoryDelayTimer），且只有 onVictoryDelay 播一次
-    assert(src.indexOf('const span = Math.max(2.5, (this.victoryDelayTimer || 5 * (TUNING.timeScale || 1)) - 0.15);') >= 0,
-        '胜利曲应按 victoryDelayTimer 动态铺满整段等待');
+    assert(src.indexOf('const span = Math.max(2.5, 5 * (TUNING.timeScale || 1) - 0.15);') >= 0,
+        '胜利曲应按等待时长（5×timeScale）动态铺满整段等待');
     assert((src.match(/sfx\.play\('victory'\)/g) || []).length === 1, '胜利音乐全局只应播 1 次');
     assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }") >= 0, '结算界面不应重复播胜利曲');
     // 胜利音乐期间玩家可自由活动：handleTap 不再拦截 victory_delay，主循环照常 advance + updateFruits
@@ -4823,6 +4834,56 @@ ok('玩家打 NPC 尾巴照旧（老泡儿 2026-12-30：NPC 出生/无敌不挡�
     game.bullets.push({ id: 9201, owner: 'player', x: cell.x - 1.0, y: cell.y, dir: { x: 1, y: 0 }, life: 100 });
     for (let i = 0; i < 40 && game.bullets.length; i++) game.updateBullets(0.02);
     assert(e.cells.length === 8 - t.TUNING.hitShrink, '玩家子弹打中 NPC 尾巴应消尾（e.invincible=0.6 不挡），实为 ' + e.cells.length + ' 节');
+});
+
+ok('过关胜利音乐铺满自由活动等待时长（老泡儿 2026-12-30：清完 NPC 等下一关时听不到胜利感、太短）', () => {
+    // 泡泡凯旋号本体 ~2.5s，清场后自由活动要等 5×timeScale（1-1≈8.3s）→ 后半段静音。
+    // 现在 1.9s 余韵之后每 1.1s 补一组「凯旋回响」，一直铺到等待结束前。
+    const starts = [];
+    let maxEnd = 0;
+    const stub = {
+        state: 'running', currentTime: 0, sampleRate: 44100, destination: {},
+        createOscillator() {
+            return {
+                frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                connect() {},
+                start(t) { starts.push(t); },
+                stop(t) { if (t > maxEnd) maxEnd = t; },
+            };
+        },
+        createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; },
+        createBuffer(ch, len, sr) { return { sampleRate: sr, getChannelData: () => new Float32Array(len) }; },
+        createBufferSource() { return { buffer: null, connect() {}, start() {}, stop() {} }; },
+        createBiquadFilter() { return { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: { setValueAtTime() {} }, connect() {} }; },
+    };
+    const sb = {
+        // 独立存储：前面「设置页点音效」测试把共享 wxStub._store 的音效开关关掉了，这里要强制音效开
+        wx: Object.assign({}, wxStub, { createWebAudioContext: () => stub, getStorageSync: (k) => (k === 'maze-hunter-sfx' ? 'on' : '') }),
+        console, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
+        atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+    };
+    sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(src, sb, { filename: 'game.js(victory-span)' });
+    const T = sb.__mazeTest;
+    T.applyLevel(1, 1);
+    const wait = 5 * (T.TUNING.timeScale || 1);
+    starts.length = 0; maxEnd = 0;
+    const sfx = T.createSfx();
+    sfx.play('victory');
+    assert(maxEnd > 2.5, '胜利音乐应超过原 2.5 秒（实为 ' + maxEnd.toFixed(2) + 's）');
+    assert(maxEnd >= wait - 1.2 && maxEnd <= wait + 0.05, '胜利音乐应铺满整段等待（wait=' + wait.toFixed(2) + 's，实为铺到 ' + maxEnd.toFixed(2) + 's）');
+    const late = starts.filter((t) => t >= 2.9);
+    assert(late.length >= 8, '2.9s 之后应有凯旋回响起音（≥8 个），实为 ' + late.length);
+    const lastStart = Math.max.apply(null, starts);
+    assert(lastStart >= wait - 1.6, '最后一个起音应在等待后段（≥' + (wait - 1.6).toFixed(2) + 's），实为 ' + lastStart.toFixed(2) + 's');
+    // 高轮次等待变短（timeScale 变小）时回响组数随之减少，但不至于溢出等待
+    T.applyLevel(1, 5);
+    const wait5 = 5 * (T.TUNING.timeScale || 1);
+    starts.length = 0; maxEnd = 0;
+    sfx.play('victory');
+    assert(maxEnd <= wait5 + 0.05, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利音乐不应拖尾（实为 ' + maxEnd.toFixed(2) + 's）');
+    assert(maxEnd >= wait5 - 1.2, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利音乐也要铺满（实为 ' + maxEnd.toFixed(2) + 's）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
