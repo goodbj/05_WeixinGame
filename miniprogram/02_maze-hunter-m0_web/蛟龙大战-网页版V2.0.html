@@ -4282,6 +4282,7 @@ class Game {
         this.player.label = t('enemyPlayer');
         this.player.color = '#31e2c8';
         this.player.accent = '#b8fff2';
+        this.player.invincible = TUNING.respawnInvincible; // 开局出生免伤（老泡儿 2026-12-30：出生 3 秒内尾巴头都无敌，只防子弹）
         // 第 2/3 条：每关 10 个 NPC，从地图四角边框出生（边框格开放），开场 3 个 + 3 秒闪烁预警，杀一个补一个。
         // 候选池来自模板 enemySpawns（四角边框开放格），用完重洗一轮。
         this.cornerPool = [];
@@ -4545,6 +4546,7 @@ class Game {
         if (this.phase === 'playing' && this.kills >= TUNING.killsToWin) {
             this.phase = 'victory_delay';
             this.victoryDelayTimer = 5;
+            this.bullets = this.bullets.filter((b) => b.owner !== 'enemy'); // 过关自由活动期清掉残余敌弹（老泡儿 2026-12-30：不许再打死玩家）
             (_b = (_a = this.events).onVictoryDelay) === null || _b === void 0 ? void 0 : _b.call(_a);
         }
     }
@@ -4796,7 +4798,7 @@ class Game {
                 if (b.owner === 'player') {
                     const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, e));
                     if (victim) { hitU = u; hitType = 'tail'; break; }
-                } else if (this.player.alive && Game.bulletHitsTail(prevX, prevY, sx, sy, this.player)) {
+                } else if (this.phase !== 'victory_delay' && this.player.alive && (this.player.invincible || 0) <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, this.player)) {
                     hitU = u; hitType = 'tail'; break;
                 }
                 if (Game.bulletHitsWall(this.maze, sx, sy)) { hitU = u; hitType = 'wall'; break; }

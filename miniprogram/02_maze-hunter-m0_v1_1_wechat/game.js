@@ -5362,7 +5362,7 @@ class Game {
         localPlayer.label = t('enemyPlayer');
         localPlayer.color = '#ffffff';
         localPlayer.accent = '#ffffff';
-        localPlayer.invincible = TUNING.respawnInvincible; // 开局出生 3 秒无敌（老泡儿 2026-12-30：出生 3 秒内尾巴头都无敌，只防子弹）
+        localPlayer.invincible = TUNING.respawnInvincible; // 开局出生免伤（老泡儿 2026-12-30：出生 3 秒内尾巴头都无敌，只防子弹）
         this.players.set('local', localPlayer);
         // 第 2/3 条：每关 10 个 NPC，从地图四角边框出生（边框格开放），开场 3 个 + 3 秒闪烁预警，杀一个补一个。
         // 候选池来自模板 enemySpawns（四角边框开放格），用完重洗一轮。
