@@ -2893,8 +2893,14 @@ ok('小地图死端红X + 星果粉点：可走出口≤1的开放格画红X对�
         moveTo(x, y) { pathPts2.push([x, y]); },
         lineTo(x, y) { pathPts2.push([x, y]); },
         quadraticCurveTo(cx, cy, x, y) { pathPts2.push([cx, cy], [x, y]); },
-        arcTo() {}, arc() {},
-        fill() {},
+        arcTo() {}, arc(x, y) { pathPts2.push([x, y]); },
+        fill() {
+            // 星果用 arc+fill 画圆：记录首个端点当圆心 + 当前 fillStyle（粉点/亮心都算）
+            if (pathPts2.length) {
+                this._fr = this._fr || [];
+                this._fr.push({ x: pathPts2[0][0], y: pathPts2[0][1], w: 0, h: 0, fill: this.fillStyle, arc: true });
+            }
+        },
         strokeRect() {},
         stroke() { strokeSegs.push({ segs: pathPts2.slice(), style: this.strokeStyle }); },
         fillRect(x, y, w, h) { this._fr = this._fr || []; this._fr.push({ x, y, w, h, fill: this.fillStyle }); },
@@ -2909,7 +2915,7 @@ ok('小地图死端红X + 星果粉点：可走出口≤1的开放格画红X对�
     };
     const app = { game: { maze, enemies: [], fruits: [{ x: 2, y: 0 }], getLocalPlayer: () => ({ alive: true, cells: [{ x: 1, y: 0 }] }) } };
     T.drawMiniMap(cctx2, app, 472);
-    // ① 星果粉点：2,0 处应有一块粉色 fillRect
+    // ① 星果粉点：2,0 处应有一块粉色（arc 圆心落在 2,0 格心）
     const fr = cctx2._fr || [];
     const pink = fr.find((r) => r.fill === '#ff8bde');
     assert(pink, '应画星果粉色点，实为 ' + JSON.stringify(fr));

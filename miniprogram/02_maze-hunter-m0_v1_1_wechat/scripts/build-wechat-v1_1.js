@@ -1961,17 +1961,27 @@ function drawMiniMap(ctx, app, y) {
             ctx.stroke();
         }
     }
-    // 星果：粉色点（比敌龙点大，深粉描边）
+    // 星果：粉色点，闪烁（老泡儿 2026-12-29：小地图果子做成闪烁的；尺寸适中不盖格子，3~4px 呼吸）
     if (game.fruits) {
+        const ftime = (app && app.elapsed) || 0; // 游戏时间驱动闪烁，跟场景同拍
         for (const f of game.fruits) {
             if (!f) continue;
             const cx = mx(f.x), cy = my(f.y);
+            const pulse = 0.5 + 0.5 * Math.sin(ftime * 5 + (f.x + f.y) * 1.3); // 每颗相位错开，不齐闪
+            const r = 2.5 + pulse * 1.5; // 2.5~4px 半径（即 5~8px 直径，但用圆点不显方）
+            ctx.globalAlpha = 0.55 + pulse * 0.45; // 0.55~1.0 透明度脉动
             ctx.fillStyle = '#ff8bde';
-            ctx.fillRect(cx - 3, cy - 3, 6, 6);
-            ctx.strokeStyle = 'rgba(255,139,222,0.95)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(cx - 3, cy - 3, 6, 6);
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+            if (pulse > 0.72) { // 亮相时加个亮心，更醒目
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.28, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
+        ctx.globalAlpha = 1;
     }
     ctx.restore();
     // 敌龙像素点：按当前颜色（追猎红 / 游荡黄 / 伏击紫）画；预警中的也画（落地前先知道那边要多）
