@@ -1936,6 +1936,44 @@ function drawMiniMap(ctx, app, y) {
         ctx.fillStyle = color;
         ctx.fillRect(dx, dy, d, d);
     };
+    // 老泡儿 2026-12-29：小地图里显示死端（红 X）与星果（粉色点）。
+    //   死端 = 开放格可走出口 ≤1（与 drawDeadEndMarkers 同一判据）。小地图每格只有几像素，
+    //   红 X 画成固定较大尺寸（约格宽一半再放大，最小 3px 半长），保证一眼可见；超出格子是刻意的（标记优先）。
+    //   星果 = game.fruits 里每一颗，粉色点比敌龙点大、带深色描边，一眼认出。
+    ctx.save();
+    const deadCol = 'rgba(255,77,102,0.98)'; // 死端红 X（更实，小地图上才扎眼）
+    for (let gy = 0; gy < maze.rows; gy++) {
+        for (let gx = 0; gx < maze.cols; gx++) {
+            if (maze.isWall(gx, gy)) continue;
+            let exits = 0;
+            for (const d of DIRECTIONS) {
+                if (maze.canStep(gx, gy, d.x, d.y)) exits++;
+            }
+            if (exits > 1) continue;
+            const cx = mx(gx), cy = my(gy);
+            // 半长：至少 3px，随格宽放大但封顶 6px（老泡儿 2026-12-29 要求红叉大一点）
+            const half = Math.max(3, Math.min(6, (w / maze.cols) * 0.5));
+            ctx.lineWidth = Math.max(1.2, Math.min(2, half * 0.34));
+            ctx.strokeStyle = deadCol;
+            ctx.beginPath();
+            ctx.moveTo(cx - half, cy - half); ctx.lineTo(cx + half, cy + half);
+            ctx.moveTo(cx + half, cy - half); ctx.lineTo(cx - half, cy + half);
+            ctx.stroke();
+        }
+    }
+    // 星果：粉色点（比敌龙点大，深粉描边）
+    if (game.fruits) {
+        for (const f of game.fruits) {
+            if (!f) continue;
+            const cx = mx(f.x), cy = my(f.y);
+            ctx.fillStyle = '#ff8bde';
+            ctx.fillRect(cx - 3, cy - 3, 6, 6);
+            ctx.strokeStyle = 'rgba(255,139,222,0.95)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(cx - 3, cy - 3, 6, 6);
+        }
+    }
+    ctx.restore();
     // 敌龙像素点：按当前颜色（追猎红 / 游荡黄 / 伏击紫）画；预警中的也画（落地前先知道那边要多）
     for (const e of game.enemies) {
         if (!e || !e.alive || !e.cells || !e.cells.length) continue;

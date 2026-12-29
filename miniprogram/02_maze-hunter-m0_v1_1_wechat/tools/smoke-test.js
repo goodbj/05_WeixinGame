@@ -2835,7 +2835,18 @@ ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（�
         },
         fillRect(x, y, w, h) { rects.push({ x, y, w, h, fill: this.fillStyle }); },
     };
-    const mkApp = (cols, rows, enemies, player) => ({ game: { maze: { cols, rows }, enemies, getLocalPlayer: () => player } });
+    const mkApp = (cols, rows, enemies, player) => ({
+        game: {
+            maze: {
+                cols, rows,
+                // 小地图死端标记会遍历开放格算可走出口；桩地图全开放 → 每格 4 出口，不画红 X
+                isWall: () => false,
+                canStep: () => true,
+            },
+            enemies,
+            getLocalPlayer: () => player,
+        },
+    });
     const barY = T.VIEW_H - 128; // 底栏上沿 472
     // 小图 13×17：红/黄两条活敌龙 + 紫死龙（不该画）+ 玩家青点
     T.drawMiniMap(cctx, mkApp(13, 17, [
@@ -2869,6 +2880,47 @@ ok('底栏小地图：摇杆与开火之间小方框 + 敌龙彩色像素点（�
     const dotsL = rects.filter((r) => r !== boxL);
     assert(dotsL.length === 2 && dotsL.every((d) => d.x >= boxL.x && d.x + d.w <= boxL.x + boxL.w && d.y >= boxL.y && d.y + d.h <= boxL.y + boxL.h),
         '大图像素点也应都在框内');
+});
+
+ok('小地图死端红X + 星果粉点：可走出口≤1的开放格画红X对角线，星果画粉色点', () => {
+    const T = sandbox.__mazeTest;
+    const strokeSegs = []; // {segments:[[x,y,x,y]...], style}
+    let pathPts2 = [];
+    const cctx2 = {
+        fillStyle: '', strokeStyle: '', lineWidth: 1,
+        save() {}, restore() {}, closePath() {},
+        beginPath() { pathPts2 = []; },
+        moveTo(x, y) { pathPts2.push([x, y]); },
+        lineTo(x, y) { pathPts2.push([x, y]); },
+        quadraticCurveTo(cx, cy, x, y) { pathPts2.push([cx, cy], [x, y]); },
+        arcTo() {}, arc() {},
+        fill() {},
+        strokeRect() {},
+        stroke() { strokeSegs.push({ segs: pathPts2.slice(), style: this.strokeStyle }); },
+        fillRect(x, y, w, h) { this._fr = this._fr || []; this._fr.push({ x, y, w, h, fill: this.fillStyle }); },
+    };
+    // 3×3 全开放：角格 (0,0) 出口2（右/下）→ 非死端；(0,1) 出口2 → 非死端
+    // 构造真死端：让 (1,1) 四周只有 (1,0) 可走（其余三面墙）→ 出口1 → 死端
+    const wallSet = new Set(['0,1', '2,1', '1,2']); // (1,1) 的上/右/下都是墙
+    const maze = {
+        cols: 3, rows: 3,
+        isWall: (x, y) => wallSet.has(x + ',' + y),
+        canStep: (x, y, dx, dy) => !wallSet.has((x + dx) + ',' + (y + dy)),
+    };
+    const app = { game: { maze, enemies: [], fruits: [{ x: 2, y: 0 }], getLocalPlayer: () => ({ alive: true, cells: [{ x: 1, y: 0 }] }) } };
+    T.drawMiniMap(cctx2, app, 472);
+    // ① 星果粉点：2,0 处应有一块粉色 fillRect
+    const fr = cctx2._fr || [];
+    const pink = fr.find((r) => r.fill === '#ff8bde');
+    assert(pink, '应画星果粉色点，实为 ' + JSON.stringify(fr));
+    // ② 死端红 X：(1,1) 出口1 → 应有一段红 X 对角线笔画
+    const dead = strokeSegs.find((s) => s.style === 'rgba(255,77,102,0.98)');
+    assert(dead && dead.segs.length >= 4, '死端应画红 X 对角线（≥4 个端点），实为 ' + JSON.stringify(strokeSegs));
+    // ③ 出口2 的格子（如 0,0）不该画红 X：红 X 段数应只有 1 个死端
+    assert(strokeSegs.filter((s) => s.style === 'rgba(255,77,102,0.98)').length === 1,
+        '只有出口≤1的死端画红X，实为 ' + strokeSegs.filter((s) => s.style === 'rgba(255,77,102,0.98)').length);
+    // ④ 主场景 drawDeadEndMarkers 仍在（没删）
+    assert(src.indexOf('drawDeadEndMarkers(ctx, time)') >= 0, '主场景死端标记函数应仍在');
 });
 
 ok('最后一条敌龙倒计时导航死端：超时→寻最近死端→沿路走→死端站桩自爆计入击杀', () => {
