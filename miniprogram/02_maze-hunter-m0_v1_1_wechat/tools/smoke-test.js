@@ -4886,6 +4886,44 @@ ok('过关胜利音乐铺满自由活动等待时长（老泡儿 2026-12-30：�
     assert(maxEnd >= wait5 - 1.2, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利音乐也要铺满（实为 ' + maxEnd.toFixed(2) + 's）');
 });
 
+ok('过关自由活动期停关卡 BGM 让凯旋号单独响，下一关自动重播（老泡儿 2026-12-30 按建议改）', () => {
+    // ① 清场 onVictoryDelay 播凯旋号后立刻 bgm.stop()，不让关卡 BGM 循环盖住胜利曲
+    assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间\r\n            bgm.stop();") >= 0,
+        'onVictoryDelay 应在播胜利音乐后停关卡 BGM');
+    // ② 下一关 startLevel 里 bgm.play(app.level) 照旧，停掉后能重新起播新关 BGM
+    assert(src.indexOf('if (started && !paused) bgm.play(app.level); // 过关/换关切对应关卡 BGM') >= 0,
+        'startLevel 应照旧 bgm.play(app.level) 重播新关 BGM');
+    // ③ 微信版设置面板音乐开关只 unlock/stop、不 play，不会在自由活动期抢播关卡 BGM
+    assert(src.indexOf('if (MUSIC_ON) bgm.unlock(); else bgm.stop();') >= 0,
+        '微信版音乐开关不应在过关自由活动期起播关卡 BGM');
+    // ④ 真机 InnerAudioContext 路径：stop 后 play 新关能重建音频重新起播（stop→play 闭环）
+    const made = [];
+    const sb = {
+        wx: Object.assign({}, wxStub, {
+            createInnerAudioContext: () => {
+                const a = { src: '', loop: false, volume: 0, played: 0, paused: 0, destroyed: 0,
+                    play() { this.played++; }, pause() { this.paused++; }, stop() {}, destroy() { this.destroyed++; }, onError() {} };
+                made.push(a); return a;
+            },
+            getStorageSync: (k) => (k === 'maze-hunter-music' ? 'on' : ''),
+        }),
+        console, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0,
+        atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+    };
+    sb.globalThis = sb;
+    vm.createContext(sb);
+    vm.runInContext(src, sb, { filename: 'game.js(victory-bgm)' });
+    const bgm = sb.__mazeTest.createBgm();
+    bgm.play(1);
+    assert(made.length === 1 && made[0].src === 'assets/bgm/01_bubble_meadow.mp3' && made[0].played === 1, '第1关 BGM 应起播');
+    bgm.stop(); // = onVictoryDelay 清场停 BGM
+    assert(made[0].destroyed === 1, '清场停 BGM 应销毁当前音频');
+    bgm.pause(); bgm.resume(); // 停着时切后台/回前台（或自由活动期点音乐开关）不应报错、不应复活旧音频
+    assert(made[0].paused === 0 && made[0].played === 1, '停 BGM 后 pause/resume 不应再动旧音频');
+    bgm.play(2); // = 下一关 startLevel 重播新关 BGM
+    assert(made.length === 2 && made[1].src === 'assets/bgm/02_candy_path.mp3' && made[1].played === 1, '下一关应重建并起播新关 BGM');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
 process.exit(fail > 0 ? 1 : 0);
 

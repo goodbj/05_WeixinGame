@@ -10375,6 +10375,7 @@ function boot() {
         onRageLoop: (on) => { if (on) sfx.startRageLoop(); else sfx.stopRageLoop(); }, // 暴走整段持续沙沙 + 低鸣恐怖音床（老泡儿 2026-12-28）
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
+            bgm.stop(); // 清场先停关卡 BGM，让凯旋号单独响（老泡儿 2026-12-30）；下一关 startLevel 的 bgm.play(app.level) 自动重播新关 BGM
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
             // 用 setTimeout 让主循环先把本帧画完，避免同步生成卡住倒计时第一帧。
             setTimeout(() => {

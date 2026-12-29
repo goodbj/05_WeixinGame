@@ -6249,6 +6249,7 @@ function boot() {
         onVictory: () => { setBanner(t('victoryBanner')); }, // 胜利音乐已在 onVictoryDelay 播过，结算不重播
         onVictoryDelay: () => {
             sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间
+            bgm.stop(); // 清场先停关卡 BGM，让凯旋号单独响（老泡儿 2026-12-30）；下一关 startLevel 的 bgm.play(app.level) 自动重播新关 BGM
             // 全清自由活动这 5 秒先别闲着：后台算下一关地图，点下一关时直接取缓存。
             // 用 setTimeout 让主循环先把本帧画完，避免同步生成卡住倒计时第一帧。
             setTimeout(() => {
@@ -6450,7 +6451,7 @@ function boot() {
             try { localStorage.setItem('maze-hunter-music', MUSIC_ON ? 'on' : 'off'); } catch {}
             if (MUSIC_ON) {
                 bgm.unlock();
-                if (started && !paused) bgm.play(app.level);
+                if (started && !paused && app.game.phase !== 'victory_delay') bgm.play(app.level); // 过关自由活动期不抢凯旋号，等下一关 startLevel 再播
                 else bgm.resume();
             } else {
                 bgm.stop();
