@@ -69,3 +69,6 @@ project.private.config.json
 # 游戏深度保护（代码加固）输出目录：加固后 game.js + 敏感 sourcemap，不入库，只留本地磁盘
 /fortify_output/
 
+# 游戏深度保护插件在工程目录就地生成的 sourcemap（敏感，不入库；备份在 fortify_output/）
+/miniprogram/02_maze-hunter-m0_v1_1_wechat/game.js.map
+

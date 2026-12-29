@@ -3108,15 +3108,12 @@ if (typeof globalThis !== 'undefined') {
     let MAP_SIZE = "small";
     const getSingleMapOpts = () => {
         if (MAP_SIZE === 'small') {
-            // 横屏专属布局（老泡儿 2026-12-28）：小图按视口列数拉宽（17×13），竖屏仍是 13×17。
+            // 横屏专属布局（老泡儿 2026-12-28）：小图定稿 17×13（横屏），竖屏仍是 13×17。
             // 2026-12-29 修复①：横屏小图行数写死 LAND_MAP_ROWS=13，不能用 MAP_ROWS——生成时序里 MAP_ROWS
             //   可能还是 BASE_MAP_ROWS=17，会生成 17 行却塞进 13 行视口，格子被纵向压扁（老泡儿 PC 横屏小图 bug）。
-            // 2026-12-29 修复②：横屏小图列数钳到 17，不随视口宽高比继续拉宽——老泡儿实机（iPhone 类宽屏）
-            //   wideViewCols 会算 18 列，横屏小图应定稿 17×13，屏幕更宽也不再多列（宽屏机型要 17 格，非 18）。
-            //   下限 MAP_COLS=13 保 16:9 窄横屏（wideViewCols 已自保下限，这里再钳一次双保险）。
-            const cols = Math.round(VIEW_W / CELL);
-            const landCols = Math.max(MAP_COLS, Math.min(cols, 17));
-            if (cols > MAP_COLS || MAP_ROWS !== BASE_MAP_ROWS) return { cols: landCols, rows: LAND_MAP_ROWS };
+            // 2026-12-29 修复②：横屏小图列数固定 17，不随视口宽高比变——老泡儿实机：iPhone 类宽屏 wideViewCols 算 18 列、
+            //   PC 预览算 16 列，横屏小图一律 17×13（宽屏不拉成 18、PC 不提成 16，都定稿 17）。
+            if (MAP_ROWS !== BASE_MAP_ROWS) return { cols: LAND_MAP_COLS, rows: LAND_MAP_ROWS };
             return null;
         }
         return { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
@@ -3482,7 +3479,7 @@ const TUNING = {
     const MAP_DEFAULT_SIZE = "small";
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
     const ENV_OVERRIDES = {
-        navMaxSteps: 170,
+        navMaxSteps: 30,
         lastNpcTimeoutMin: 60,
         lastNpcTimeoutMax: 120,
         enemiesOnField: 3,
@@ -3575,6 +3572,7 @@ function __respawnDir(maze,spot){
 const MAP_COLS = 13; // 含边框 13 列（内圈 11）——竖屏基准
 const BASE_MAP_ROWS = 17; // 竖屏基准 17 行（含边框，内圈 15）——9:16 小图（定稿不改动）
 const LAND_MAP_ROWS = 13; // 横屏专属布局竖向 13 行：格子缩放与竖屏完全一致（老泡儿 2026-12-28）
+const LAND_MAP_COLS = 17; // 横屏专属布局小图定稿 17 列（老泡儿 2026-12-29：不随视口宽高比变，PC/手机横屏都 17）
 let MAP_ROWS = BASE_MAP_ROWS; // 当前视口行数：竖屏 17（定稿）；横屏 13
 const BASE_VIEW_W = MAP_COLS * CELL;       // 312 竖屏基准逻辑宽
 const BASE_VIEW_H = BASE_MAP_ROWS * CELL + 64 + 128; // 408+192=600（竖屏：顶部 HUD 64px + 底部操作栏 128px）
@@ -6433,14 +6431,22 @@ class Game {
                         }
                     }
                     else {
-                        const tailCut = p.cells[p.cells.length - 1]; // 先记下被削掉的尾节位置（玩家残影）
-                        const tailPrev = p.cells[p.cells.length - 2] || tailCut;
-                        const bdx = tailCut.x - tailPrev.x, bdy = tailCut.y - tailPrev.y;
+                        // 先算脱落位置，再减少龙尾（老泡儿 2026-12-29：残影不能跳到行进方向前一格）。
+                        //   龙在格间移动时尾节实际渲染位置 = trail[n-1]→trail[n] 按 moveProgress 插值（同 drawCreature 口径），
+                        //   不能直接存 cells 整数格坐标（否则残影画在格中心、龙尾实际在格间 → 视觉跳格）。
+                        //   trail 必须在 cells.length/syncTrail 之前取：syncTrail 会把尾端延伸格 trail[n] 裁掉。
+                        const ghostN = p.cells.length;
+                        const ghostT = Math.min(1, Math.max(0, p.moveProgress || 0));
+                        const ghostTrail = p.trail || [];
+                        const ghostCur = ghostTrail[ghostN - 1] || p.cells[ghostN - 1] || { x: 0, y: 0 };
+                        const ghostPrev = ghostTrail[ghostN] || ghostCur;
+                        const tailCut = { x: ghostPrev.x + (ghostCur.x - ghostPrev.x) * ghostT, y: ghostPrev.y + (ghostCur.y - ghostPrev.y) * ghostT }; // 脱落点精确位置（浮点格坐标，绘制时 +0.5 补格中心偏移）
+                        const tailPrev = p.cells[p.cells.length - 2] || p.cells[p.cells.length - 1];
+                        const bdx = tailPrev ? (p.cells[p.cells.length - 1].x - tailPrev.x) : 0, bdy = tailPrev ? (p.cells[p.cells.length - 1].y - tailPrev.y) : 0;
                         const bl = Math.hypot(bdx, bdy);
                         p.cells.length -= 1;
                         this.syncTrail(p);
-                        if (tailCut) {
-                            this.tailGhosts.push({
+                        this.tailGhosts.push({
                                 cells: [tailCut],
                                 dir: { x: p.dir.x, y: p.dir.y },
                                 // 刚出生叠格时尾节与前一节同格 → 零向量，兜底用 -dir（尾巴朝身后）
@@ -6449,7 +6455,6 @@ class Game {
                                 accent: p.accent || '#ffffff',
                                 age: 0,
                             });
-                        }
                         if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
                         (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p, 'player'); // 敌人打掉玩家尾巴 → 悠悠气泡
                     }
@@ -6592,15 +6597,22 @@ class Game {
             }
             return;
         }
-        // 尾部残影：存被削掉的尾巴节段数组，画时用真实尾巴形状（老泡儿 2026-12-28）
+        // 尾部残影：存被削掉的尾巴节段插值位置（先算脱落位置再减少龙尾，老泡儿 2026-12-29）。
+        //   龙在格间移动时每节实际位置 = trail[idx]→trail[idx+1] 按 moveProgress 插值，不能存 cells 整数格坐标（会跳格）。
+        //   trail 必须在 cells.length/syncTrail 之前取，否则 syncTrail 裁掉尾端延伸格。
+        const ghostN = c.cells.length;
+        const ghostT = Math.min(1, Math.max(0, c.moveProgress || 0));
+        const ghostTrail = c.trail || [];
         const cutCells = [];
         for (let i = 0; i < amount; i++) {
-            const ghostIdx = c.cells.length - amount + i;
-            cutCells.push(c.cells[ghostIdx] || { x: 0, y: 0 });
+            const idx = ghostN - amount + i; // cells 索引；trail[idx] 当前格、trail[idx+1] 上一帧格
+            const cur = ghostTrail[idx] || c.cells[idx] || { x: 0, y: 0 };
+            const prev = ghostTrail[idx + 1] || cur;
+            cutCells.push({ x: prev.x + (cur.x - prev.x) * ghostT, y: prev.y + (cur.y - prev.y) * ghostT });
         }
-        const bodyPrev = c.cells[c.cells.length - amount - 1] || cutCells[0];
-        const tip = cutCells[cutCells.length - 1];
-        const tipPrev = cutCells.length >= 2 ? cutCells[cutCells.length - 2] : bodyPrev;
+        const bodyPrev = c.cells[c.cells.length - amount - 1] || c.cells[c.cells.length - 1];
+        const tip = c.cells[c.cells.length - 1];
+        const tipPrev = c.cells[c.cells.length - 2] || bodyPrev;
         const bdx = tip.x - tipPrev.x, bdy = tip.y - tipPrev.y;
         const bl = Math.hypot(bdx, bdy);
         c.cells.length -= amount;
@@ -7022,7 +7034,7 @@ function createWechatSurface(wx) {
         if (land) {
             // 横屏列数：中/大图按视口宽高比自适（wideViewCols）；小图定稿 17x13，屏幕更宽也不再多列（老泡儿 2026-12-29 实机 18 列 -> 要 17）
             const rawCols = wideViewCols(layout.physW, layout.physH, layout.dpr);
-            const cols = (typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? Math.max(MAP_COLS, Math.min(rawCols, 17)) : rawCols;
+            const cols = (typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? LAND_MAP_COLS : rawCols;
             const viewW = cols * CELL;
             if (VIEW_W !== viewW) VIEW_W = viewW;
             if (MAP_ROWS !== LAND_MAP_ROWS) MAP_ROWS = LAND_MAP_ROWS;
@@ -7517,8 +7529,12 @@ function drawCreature(ctx, c, time, debug) {
         const nx = i > 0 ? pts[i - 1] : { x: p.x + headDir.x * CELL, y: p.y + headDir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
         const size = CELL * (i === 0 ? 0.42 : 0.34) * (1 - i / (n * 6));
+        // 行走中尾巴轻微左右摇摆（老泡儿 2026-12-29）：沿身体法线方向正弦摆动，尾尖摆幅大、尾根趋零；
+        //   time 是全局时钟，i 是节段序号（尾尖 i=n-1 摆幅最大），幅度 CELL*0.05 轻微不破坏身姿。
+        const tailSway = Math.sin(time * 4 + i * 0.8) * CELL * 0.05 * (n > 1 ? i / (n - 1) : 0);
+        const swayX = -Math.sin(angle) * tailSway, swayY = Math.cos(angle) * tailSway;
         ctx.save();
-        ctx.translate(p.x, p.y);
+        ctx.translate(p.x + swayX, p.y + swayY);
         ctx.rotate(angle + Math.PI / 2);
         ctx.shadowColor = c.color;
         ctx.shadowBlur = i === 0 ? 12 : 6;
@@ -7650,7 +7666,7 @@ function drawTailGhosts(ctx, ghosts) {
         ctx.restore();
         for (let i = n - 1; i >= 0; i--) {
             const p = pts[i];
-            const nx = i > 0 ? pts[i - 1] : { x: p.x + g.dir.x * CELL, y: p.y + g.dir.y * CELL };
+            const nx = i > 0 ? pts[i - 1] : { x: p.x - (g.tailDir ? g.tailDir.x : g.dir.x) * CELL, y: p.y - (g.tailDir ? g.tailDir.y : g.dir.y) * CELL }; // 单节残影长轴沿尾节实际走向（-tailDir 指向身体），转弯时不用头方向 dir（会差 90° 横竖颠倒）
             const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
             const size = CELL * 0.34 * (1 - i / (n * 6));
             ctx.save();
@@ -9289,10 +9305,31 @@ function drawMiniMap(ctx, app, y) {
     ctx.restore();
 }
 // ===== 局部点击引导：可点范围光晕 + 目标格光圈 + BFS 最短路 =====
-const NAV_MAX_STEPS = 170;
+const NAV_MAX_STEPS = 30;
+/** 点击落在墙体内时，找点击格周围最近的通道格当目标（老泡儿 2026-12-29 报：点到墙体没反应）。 */
+function navNearestOpen(maze, goal, maxR) {
+    if (!maze) return null;
+    const cand = [];
+    for (let dx = -maxR; dx <= maxR; dx++) {
+        for (let dy = -maxR; dy <= maxR; dy++) {
+            if (dx === 0 && dy === 0) continue;
+            const x = goal.x + dx, y = goal.y + dy;
+            if (!maze.isWall(x, y)) cand.push({ x, y, d: Math.abs(dx) + Math.abs(dy) });
+        }
+    }
+    if (!cand.length) return null;
+    cand.sort((a, b) => a.d - b.d);
+    return cand[0];
+}
 /** 从玩家头格出发 BFS 最短路，返回路径数组；超过 NAV_MAX_STEPS 或不可达返回 null。 */
 function navFindPath(maze, from, goal) {
-    if (!maze || maze.isWall(goal.x, goal.y)) return null;
+    if (!maze) return null;
+    // 点击偏到墙体上（老泡儿 2026-12-29：速度太快屏幕移动时点击总偏到墙上，残影没反应被 NPC 追死）
+    //   → 先算最近通道格当目标，再 BFS；半径 3 格内搜不到（很厚的墙）才放弃。
+    if (maze.isWall(goal.x, goal.y)) {
+        goal = navNearestOpen(maze, goal, 3);
+        if (!goal) return null;
+    }
     if (goal.x === from.x && goal.y === from.y) return null;
     const key = (x, y) => x + ',' + y;
     const q = [[from.x, from.y, 0]];
@@ -10745,7 +10782,7 @@ function boot() {
                 if (app.game.phase === 'victory') app.nextLevel(); else restart();
                 return true;
             }
-            if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
+            if (nearRect(OVERLAY_HOME, ovx, ovy)) { app.setScreen('home'); return true; }
             // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
             if (nearRect(OVERLAY_SHARE, ovx, ovy)) {
                 try { beginSharePause(); } catch (e) {}
@@ -11148,7 +11185,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         const physW = Math.round(ww * dpr), physH = Math.round(wh * dpr);
         const land = physW > physH * 1.15;
         const rawCols = wideViewCols(physW, physH, dpr);
-        const vw = land ? ((typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? Math.max(MAP_COLS, Math.min(rawCols, 17)) : rawCols) * CELL : BASE_VIEW_W;
+        const vw = land ? ((typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? LAND_MAP_COLS : rawCols) * CELL : BASE_VIEW_W;
         const vh = land ? LAND_VIEW_H : BASE_VIEW_H;
         const sc = land ? (physH / LAND_VIEW_H) / dpr : Math.min(ww / vw, wh / vh);
         const k = land ? LAND_VIEW_H / BASE_VIEW_H : 1;
@@ -11560,6 +11597,7 @@ globalThis.__mazeTest.HOME_HELP = HOME_HELP;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.NAV_MAX_STEPS = NAV_MAX_STEPS;
 globalThis.__mazeTest.navFindPath = navFindPath;
+globalThis.__mazeTest.navNearestOpen = navNearestOpen;
 globalThis.__mazeTest.drawNavGuide = drawNavGuide;
 globalThis.__mazeTest.drawFoeEdgeMarkers = drawFoeEdgeMarkers;
 globalThis.__mazeTest.FOE_EDGE_MAX_REMAIN = FOE_EDGE_MAX_REMAIN;

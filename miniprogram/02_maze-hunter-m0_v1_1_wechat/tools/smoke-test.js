@@ -2121,7 +2121,45 @@ ok('局部点击引导：BFS 限距（格数由 tuning.env 的 navMaxSteps 配�
         }
     }
     assert(near, '应至少找到一个 2 格以上的可导航道路格');
-    assert(T.navFindPath(maze, from, { x: -1, y: 0 }) === null, '越界/墙格应不返回路径');
+    // 老泡儿 2026-12-29：点到墙/越界不再直接没反应——先找最近通道格当目标（容错半径 3 格）
+    //   越界格：修正是无界的，理论上总能找到通道，但玩家头格到目标超 NAV_MAX_STEPS 仍拒
+    assert(T.navFindPath(maze, from, { x: -1, y: 0 }) === null || T.navFindPath(maze, from, { x: -1, y: 0 }).length - 1 <= expectNav,
+        '越界格修正后目标仍应在导航步数内（找不到就拒）');
+    // 薄墙：点击格紧邻通道（半径 1 内有通道）→ 应返回通往该通道的路径
+    let wallCell = null, openBeside = null;
+    outer: for (let y = 0; y < maze.rows; y++) {
+        for (let x = 0; x < maze.cols; x++) {
+            if (!maze.isWall(x, y)) continue;
+            for (const dir of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nx = x + dir[0], ny = y + dir[1];
+                if (nx >= 0 && ny >= 0 && nx < maze.cols && ny < maze.rows && !maze.isWall(nx, ny)) {
+                    const q = [[from.x, from.y, 0]], seen = new Set([from.x + ',' + from.y]);
+                    let h = 0, d = -1;
+                    while (h < q.length) {
+                        const [cx, cy, cd] = q[h++];
+                        if (cx === nx && cy === ny) { d = cd; break; }
+                        for (const dd of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                            const ex = cx + dd[0], ey = cy + dd[1], k = ex + ',' + ey;
+                            if (!maze.isWall(ex, ey) && !seen.has(k)) { seen.add(k); q.push([ex, ey, cd + 1]); }
+                        }
+                    }
+                    if (d >= 0 && d <= expectNav) { wallCell = { x, y }; openBeside = { x: nx, y: ny }; break outer; }
+                }
+            }
+        }
+    }
+    if (wallCell) {
+        const wp = T.navFindPath(maze, from, wallCell);
+        assert(wp && wp.length > 0, '点到紧邻通道的墙格应修正为最近通道格并返回路径（老泡儿 2026-12-29 容错）');
+        if (wp) assert(wp[wp.length - 1].x === openBeside.x && wp[wp.length - 1].y === openBeside.y,
+            '薄墙点击的目标应落在紧邻的通道格上');
+    }
+    // 厚墙：半径 3 内无通道 → navNearestOpen 返回 null → 不响应
+    const thick = { cols: 7, rows: 7, isWall: () => true };
+    assert(T.navNearestOpen(thick, { x: 3, y: 3 }, 3) === null, '半径内无通道格时应返回 null（厚墙不产生目标点）');
+    const thin = { cols: 7, rows: 7, isWall: (x, y) => !(x === 4 && y === 3) };
+    const thinHit = T.navNearestOpen(thin, { x: 3, y: 3 }, 3);
+    assert(thinHit && thinHit.x === 4 && thinHit.y === 3, '薄墙点击应取最近通道格（曼哈顿最近优先）');
     // 找一个距离 >7 的可走格，确认被拒
     let beyond = null;
     for (let y = 0; y < maze.rows && !beyond; y++) {
@@ -4536,22 +4574,144 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     app.closeHomePanel();
 });
 
-ok('横屏小图列数锁 17（老泡儿 2026-12-29 实机 18 列 bug）：iPhone 类宽屏 844×390 dpr3 横屏小图应定稿 17×13，屏幕更宽不拉成 18 列', () => {
+ok('横屏小图列数固定 17（老泡儿 2026-12-29：iPhone 宽屏算 18 列、PC 预览算 16 列，都应定稿 17×13）', () => {
     // 老泡儿实机：开发者工具模拟 iPhone 横屏（844×390 逻辑，dpr3 → 2532×1170 物理）。
     // 修复前 wideViewCols 按宽高比算出 18 列 → VIEW_W=432、getSingleMapOpts 返回 18 列；
-    // 修复后小图列数钳到 17（VIEW_W=408、生成 17×13），中/大图仍随视口宽高比自适不动。
+    // 修复后小图列数固定 17（VIEW_W=408、生成 17×13），中/大图仍随视口宽高比自适不动。
     const env = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 844, windowHeight: 390, pixelRatio: 3 }) });
     const T = env.T, app = env.app, L = env.sb.__wxLayout;
     assert(T.HUD_TOP === 0 && T.MAP_ROWS === 13, 'iPhone 横屏应启用横屏专属布局（HUD_TOP=0/竖向13行），实为 ' + T.HUD_TOP + '/' + T.MAP_ROWS);
-    assert(T.VIEW_W === 17 * T.CELL, 'iPhone 横屏小图 VIEW_W 应钳到 17 列（408），实为 ' + T.VIEW_W);
+    assert(T.VIEW_W === 17 * T.CELL, 'iPhone 横屏小图 VIEW_W 应固定 17 列（408），实为 ' + T.VIEW_W);
     assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 17, rows: 13 }),
         'iPhone 横屏小图 getSingleMapOpts 应锁 17×13，实为 ' + JSON.stringify(T.getSingleMapOpts()));
     assert(app.game.maze.cols === 17 && app.game.maze.rows === 13,
         'iPhone 横屏启动模板应生成 17×13，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    // PC 预览算 16 列（800×400 dpr1）：wideViewCols 本应 16，小图仍固定 17×13
+    assert(T.wideViewCols(800, 400, 1) === 16, 'PC 预览 800×400 dpr1 wideViewCols 应算 16（未锁前），实为 ' + T.wideViewCols(800, 400, 1));
+    const envPC = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 800, windowHeight: 400, pixelRatio: 1 }) });
+    const TP = envPC.T, appPC = envPC.app;
+    assert(JSON.stringify(TP.getSingleMapOpts()) === JSON.stringify({ cols: 17, rows: 13 }),
+        'PC 预览横屏小图应固定 17×13（不提成 16），实为 ' + JSON.stringify(TP.getSingleMapOpts()));
+    assert(appPC.game.maze.cols === 17 && appPC.game.maze.rows === 13,
+        'PC 预览横屏启动模板应生成 17×13，实为 ' + appPC.game.maze.cols + '×' + appPC.game.maze.rows);
     // 中/大图横屏不受影响：仍按视口宽高比自适（不是固定 17）
     T.mapSizeCycle('medium');
     assert(T.getSingleMapOpts().cols === T.MAP_PRESETS.medium.cols, '中图横屏仍走 MAP_PRESETS 自适，实为 ' + JSON.stringify(T.getSingleMapOpts()));
     T.mapSizeCycle('small');
+});
+
+ok('横屏结算页「返回主页」按钮可点（老泡儿 2026-12-29 报：只能再来一局再暂停回主页，返回主页点击无效）', () => {
+    // 根因：横屏结算卡按 overlayFit() 缩放居中，命中点要先逆变换回竖屏基准坐标；
+    //   主按钮「再来一局」早已用 ovx/ovy 逆变换，但「返回主页」漏了（仍用原始 x,y）→ 横屏点不到。
+    //   修复：OVERLAY_HOME 命中改用 ovx/ovy（与 MAIN 同口径）。
+    const env = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 844, windowHeight: 390, pixelRatio: 3 }) });
+    const T = env.T, app = env.app;
+    // 进 victory 结算页
+    app.game.phase = 'victory';
+    app.setScreen('playing');
+    env.tick();
+    // 横屏 OVERLAY_HOME 竖屏基准 (156,367)：用 overlayFit 正变换反推屏幕逻辑坐标
+    const of = T.overlayFit();
+    const hdx = T.viewDx();
+    const ocy = T.HUD_TOP + T.MAP_ROWS * T.CELL / 2;
+    const baseX = T.OVERLAY_HOME.x + hdx;           // 基准 x → 加视口居中偏移
+    const baseY = T.OVERLAY_HOME.y + (ocy - 268);   // 基准 y → 加结算卡中心偏移
+    const tapX = of.cx + (baseX - of.cx) * of.k;
+    const tapY = of.screenCy + (baseY - of.cardCy) * of.k;
+    env.tap(tapX, tapY);
+    assert(app.screen === 'home', '横屏结算页点「返回主页」应回 home，实为 ' + app.screen);
+});
+
+ok('尾部残影单节朝向沿尾节实际走向（老泡儿 2026-12-29 报：竖向椭圆残影被击中后变横向）', () => {
+    // 根因：单节残影没有前一节，nx 兜底用 g.dir（头方向）；转弯时 dir 与尾节实际走向差 90°，
+    //   残影 ellipse 长轴跟着转 90° → 竖/横颠倒。修复：单节残影用 -tailDir（尾节指向身体方向）。
+    // 断言：长轴（ellipse 大半径 1.15*size 沿本地 y 轴）经 rotate(angle+90°) 后应沿尾节走向。
+    const env = makeWxEnv();
+    const T = env.T;
+    const probe = (dir, tailDir) => {
+        const rec = [];
+        const ctx = new Proxy({}, {
+            get(t, k) {
+                if (k === 'rotate') return (a) => rec.push(['rotate', a]);
+                if (k === 'ellipse') return (...a) => rec.push(['ellipse', ...a]);
+                return () => {};
+            },
+            set() { return true; },
+        });
+        T.drawTailGhosts(ctx, [{ cells: [{ x: 5, y: 10 }], dir, tailDir, color: '#ffffff', accent: '#ffffff', age: 0 }]);
+        return rec;
+    };
+    // 转弯：dir 横向、尾节实际走向竖向 → 长轴应竖向（rotate≈0 或 ≈π，非 ±π/2）
+    const turn = probe({ x: 1, y: 0 }, { x: 0, y: 1 });
+    const rotT = turn[0][1];
+    const longAxisT = Math.abs(Math.sin(rotT)); // 长轴沿本地 y 轴旋转 rotT 后的水平分量：0=纯竖直，1=纯水平
+    assert(longAxisT < 0.3, '转弯残影长轴应接近竖向（水平分量<0.3），实为 rotate=' + rotT.toFixed(3) + ' 水平分量=' + longAxisT.toFixed(3));
+    // 直行横向：dir 横向、尾节横向 → 长轴应横向（水平分量≈1）
+    const straight = probe({ x: 1, y: 0 }, { x: -1, y: 0 });
+    const rotS = straight[0][1];
+    const longAxisS = Math.abs(Math.sin(rotS));
+    assert(longAxisS > 0.9, '直行横向残影长轴应沿身体（水平分量>0.9），实为 rotate=' + rotS.toFixed(3) + ' 水平分量=' + longAxisS.toFixed(3));
+});
+
+ok('尾部残影脱落位置按移动插值（老泡儿 2026-12-29 报：残影跳到行进方向前一格，应先算脱落位置再减少龙尾）', () => {
+    // 根因：残影存 cells 整数格坐标（画在格中心），但龙移动中尾节实际在 trail[idx]→trail[idx+1] 按 moveProgress 插值处 → 跳格。
+    // 修复：残影生成时用 trail+moveProgress 算插值点（同 drawCreature 口径），先算脱落位置再减尾。
+    const env = makeWxEnv();
+    const T = env.T;
+    const game = T.createGame(T.generateMaze(7919), 7919);
+    // 5 节龙，头朝下（dir 0,1）。trail[i]=第 i 节上一帧格，trail[n] 是尾端延伸格。
+    // 让尾两节在格间：trail[3]（第3节当前格=(5,7)）、trail[4]（尾端延伸=(5,8)），moveProgress=0.5 → 插值 y=7.5
+    game.debugSetLength(game.player, 5);
+    game.player.cells = [{ x: 5, y: 3 }, { x: 5, y: 4 }, { x: 5, y: 5 }, { x: 5, y: 6 }, { x: 5, y: 7 }];
+    game.player.trail = [{ x: 5, y: 2 }, { x: 5, y: 3 }, { x: 5, y: 4 }, { x: 5, y: 5 }, { x: 5, y: 6 }, { x: 5, y: 7 }];
+    game.player.moveProgress = 0.5;
+    game.player.dir = { x: 0, y: 1 };
+    game.player.color = '#ffffff';
+    game.player.accent = '#dddddd';
+    game.player.kind = 'player';
+    game.player.alive = true;
+    // 打掉 2 节（尾两节）→ shrink 走多节路径（6316）
+    game.shrink(game.player, 2);
+    assert(game.player.cells.length === 3, 'shrink 2节后应剩 3 节');
+    assert(game.tailGhosts && game.tailGhosts.length === 1, 'shrink 应生成 1 个尾部残影');
+    const ghostCells = game.tailGhosts[0].cells;
+    assert(ghostCells.length === 2, '残影应含 2 节（被打掉的两节）');
+    // 被打掉的是 cells[3]=(5,6) 和 cells[4]=(5,7)；moveProgress=0.5 时 trail 插值：
+    //   第 3 节（idx=3）：trail[3]=(5,5)→trail[4]=(5,6)，t=0.5 → (5,5.5)
+    //   第 4 节（idx=4）：trail[4]=(5,6)→trail[5]=(5,7)，t=0.5 → (5,6.5)
+    assert(Math.abs(ghostCells[0].y - 5.5) < 0.01, '残影第 1 节 y 应为插值 5.5（非格中心 6.5），实为 ' + ghostCells[0].y);
+    assert(Math.abs(ghostCells[1].y - 6.5) < 0.01, '残影第 2 节 y 应为插值 6.5（非格中心 7.5），实为 ' + ghostCells[1].y);
+    assert(ghostCells[0].x === 5 && ghostCells[1].x === 5, '残影 x 应不变（竖向移动）');
+    // 反向验证：格中心坐标应是整数+0.5（旧病根），插值点不是。
+    assert(Number.isInteger(ghostCells[0].y) === false, '残影 y 应为浮点插值，不是整数格坐标（旧病根跳格）');
+});
+
+ok('行走中龙尾轻微左右摇摆（老泡儿 2026-12-29：尾巴行走时轻微摆动）', () => {
+    const env = makeWxEnv();
+    const T = env.T;
+    // 3 节龙，身体竖向（头朝下），直行
+    const mk = () => ({ cells: [{ x: 6, y: 8 }, { x: 6, y: 9 }, { x: 6, y: 10 }], trail: [], dir: { x: 0, y: 1 }, color: '#ffffff', accent: '#dddddd', invincible: 0, kind: 'player', moveProgress: 0, alive: true });
+    const probe = (time) => {
+        const rec = [];
+        const ctx = new Proxy({}, {
+            get(t, k) {
+                if (k === 'translate') return (...a) => rec.push(['translate', a[0], a[1]]);
+                if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+                if (k === 'measureText') return () => ({ width: 10 });
+                return () => {};
+            },
+            set() { return true; },
+        });
+        T.drawCreature(ctx, mk(), time, false);
+        return rec;
+    };
+    const a = probe(0), b = probe(1.2);
+    // 尾节（i=2，最后画的第一个 translate）应随时间摆动：x 偏移变化
+    const tailA = a[0], tailB = b[0];
+    assert(Math.abs(tailA[1] - tailB[1]) > 0.3, '尾节应随时间左右摆动（x 偏移差 >0.3），实为 ' + tailA[1].toFixed(3) + ' vs ' + tailB[1].toFixed(3));
+    // 尾根（头节，i=0，最后一个 translate）摆动小
+    const rootA = a[a.length - 1], rootB = b[b.length - 1];
+    assert(Math.abs(rootA[1] - rootB[1]) < Math.abs(tailA[1] - tailB[1]), '尾根摆动应小于尾尖（幅度沿尾衰减）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
