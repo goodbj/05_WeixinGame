@@ -19,24 +19,31 @@ if (REAL_DEVICE) {
 // 记录绘制出来的文字及其对齐方式，用于断言 HUD 元素真的画上了、且没偏位
 const TEXTS = [];
 const DRAWN = []; // { text, align, x, y }
-const state = { textAlign: 'left' };
 const noop2 = () => {};
-const ctx = new Proxy(state, {
-  get(t, k) {
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop: noop });
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k === 'fillText') return (str, x, y) => {
-      TEXTS.push(String(str));
-      DRAWN.push({ text: String(str), align: t.textAlign, x, y });
-    };
-    if (k === 'strokeText') return (str) => { TEXTS.push('S:' + String(str)); };
-    if (k === 'save') return () => { t._alignStack = t._alignStack || []; t._alignStack.push(t.textAlign); };
-    if (k === 'restore') return () => { if (t._alignStack && t._alignStack.length) t.textAlign = t._alignStack.pop(); };
-    if (typeof k === 'string' && /^(stroke|begin|move|line|quadratic|close|arc|translate|rotate|clear|rect|round)/i.test(k)) return noop2;
-    return t[k] !== undefined ? t[k] : noop2;
-  },
-  set(t, k, v) { t[k] = v; return true; }
-});
+function makeCtx(sink) {
+  const back = { textAlign: 'left' };
+  return new Proxy(back, {
+    get(t, k) {
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop: noop });
+      if (k === 'measureText') return () => ({ width: 10 });
+      if (k === 'fillText') return (str, x, y) => {
+        TEXTS.push(String(str));
+        if (sink) sink.push(String(str));
+        DRAWN.push({ text: String(str), align: t.textAlign, x, y });
+      };
+      if (k === 'strokeText') return (str) => { TEXTS.push('S:' + String(str)); };
+      if (k === 'save') return () => { t._alignStack = t._alignStack || []; t._alignStack.push(t.textAlign); };
+      if (k === 'restore') return () => { if (t._alignStack && t._alignStack.length) t.textAlign = t._alignStack.pop(); };
+      if (typeof k === 'string' && /^(stroke|begin|move|line|quadratic|close|arc|translate|rotate|clear|rect|round)/i.test(k)) return noop2;
+      return t[k] !== undefined ? t[k] : noop2;
+    },
+    set(t, k, v) { t[k] = v; return true; }
+  });
+}
+const ctx = makeCtx(null);
+// 战绩海报画在离屏 canvas 上（wx.createCanvas 第二次调用），单独录一份文字用于断言
+const POSTER_TEXTS = [];
+const POSTER_CTX = makeCtx(POSTER_TEXTS);
 // 录下童声口诀用的 InnerAudioContext：src 设成什么、play() 真调没调
 const AUDIO = [];   // 所有被设置过的 src
 const PLAYED = [];  // 真正 play() 过的 src
@@ -55,8 +62,25 @@ const SUBSCRIBE_CALLS = [];
 const PRIVACY = { getCalls: 0, requireCalls: 0, openCalls: 0, mode: 'fail' };
 const GAMECLUB = { calls: [], shown: false, hidden: false };
 let onShowCb = null;
+// ---- Issue #9 仿真桩：本地存储 / 海报截图 / 命令式分享 ----
+const STORAGE = {};
+const TEMPFILE_CALLS = [];
+const SHARE_APP_CALLS = [];
+let canvasCalls = 0;
 global.wx = {
-  createCanvas: () => canvas,
+  // 真机行为：第一次 createCanvas 返回主屏，之后每次返回一块新的离屏画布
+  createCanvas: () => {
+    canvasCalls++;
+    if (canvasCalls === 1) return canvas;
+    return { width: 300, height: 150, getContext: () => POSTER_CTX };
+  },
+  getStorageSync: (k) => (Object.prototype.hasOwnProperty.call(STORAGE, k) ? STORAGE[k] : ''),
+  setStorageSync: (k, v) => { STORAGE[k] = JSON.parse(JSON.stringify(v)); },
+  canvasToTempFilePath: (opts) => {
+    TEMPFILE_CALLS.push(opts);
+    if (opts && opts.success) opts.success({ tempFilePath: 'wxfile://tmp/mk_poster.png' });
+  },
+  shareAppMessage: (opts) => { SHARE_APP_CALLS.push(opts); },
   onTouchStart: (cb) => { global.__touchStart = cb; },
   onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop,
   createWebAudioContext: undefined,
@@ -114,6 +138,7 @@ try {
     gc0.style.width === gcExp.width && gc0.style.height === gcExp.height;
   for (let i = 0; i < 300; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const st = global.GameGlobal.__multiplicationKing.state;
+  const afterStartPhase = st.phase; // 后面会一路打到结算页，这里先快照，免得报告里 afterStart 变成 playing
   var vw = global.windowWidth, vh = global.windowHeight;
   // 全屏拉伸：逻辑坐标 = 设备坐标 / (vw/SW, vh/SH)，无黑边
   var scx = vw / 1280, scy = vh / 720;
@@ -227,14 +252,49 @@ try {
     /share_1x1_600x600\.jpg$/.test(tl.imageUrl || '') && !!tl.title;
   const appMsgOK = !!am && /share_600x480\.jpg$/.test(am.imageUrl || '') && !!am.title;
 
+  // ---- Issue #9：成就勋章 + 战绩持久化 + 晒战绩动态海报 ----
+  // 从主页开局 → 连击收头（首杀勋章 + 生涯击杀落盘）→ 结算页点「晒战绩」→ 出海报 + 命令式分享
+  tapAt(640, 620); // 菜单主按钮「开始决斗」
+  for (let i = 0; i < 10; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+  let guard9 = 0;
+  while (st.phase !== 'over' && guard9++ < 30) {
+    if (st.phase === 'playing') {
+      const cbk = st.blocks.find(x => x.isCorrect && !x.dead);
+      if (!cbk) break;
+      tapAt(cbk.x + cbk.size / 2, cbk.y + cbk.size / 2);
+    }
+    for (let i = 0; i < 4; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+  }
+  const winPhase = st.phase;
+  const firstBlood = !!st.unlocked.firstBlood;
+  const killPersisted = !!(STORAGE.mk_life && STORAGE.mk_life.kills >= 1);
+  const unlockedPersisted = !!(STORAGE.mk_unlocked && STORAGE.mk_unlocked.firstBlood);
+  const bestPersisted = !!(STORAGE.mk_best && STORAGE.mk_best.score >= 10);
+  // 晒战绩：命中结算页中部按钮 → 离屏海报 → canvasToTempFilePath → wx.shareAppMessage
+  tapAt(640, 398);
+  const shareCall = SHARE_APP_CALLS[0];
+  const tempCall = TEMPFILE_CALLS[0];
+  const posterSizeOK = !!tempCall && tempCall.width === 1000 && tempCall.height === 800;
+  const posterTextOK = POSTER_TEXTS.indexOf('警 长 勋 章 墙') >= 0 &&
+    POSTER_TEXTS.indexOf('敢来西部跟我过两招吗？') >= 0 &&
+    POSTER_TEXTS.some(x => /^单关最高 \d+ 分 · 生涯击杀 \d+ 名$/.test(x));
+  const posterShareOK = !!shareCall && /单关 \d+ 分/.test(shareCall.title || '') &&
+    /勋章/.test(shareCall.title || '') && shareCall.imageUrl === 'wxfile://tmp/mk_poster.png';
+  const posterOK = winPhase === 'over' && firstBlood && killPersisted && unlockedPersisted && bestPersisted &&
+    posterSizeOK && posterTextOK && posterShareOK;
+  // 继续下一关：本关统计必须归零（失误/连击峰值/复活次数不跨关串）
+  tapAt(640, 618);
+  const perLevelResetOK = st.phase === 'playing' && st.mistakes === 0 && st.comboPeak === 0 && st.revives === 0;
+
   const renderErr = st.renderErr || '';
   const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
-    launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK;
+    launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK &&
+    posterOK && perLevelResetOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
     frames: 340,
-    afterStart: st.phase,
+    afterStart: afterStartPhase,
     afterTap: playPhase,
     blocks: playBlocks,
     npcHP: playNPC,
@@ -254,6 +314,11 @@ try {
     },
     share: {
       timeline: tl, appMessage: am, timelineOK, appMsgOK
+    },
+    issue9: {
+      winPhase, firstBlood, killPersisted, unlockedPersisted, bestPersisted,
+      posterSizeOK, posterTextOK, posterShareOK, posterOK, perLevelResetOK,
+      posterTexts: POSTER_TEXTS, shareCall: shareCall || null, storage: STORAGE
     },
     issue3: {
       launchFromSub, sceneNormal, sceneBack,

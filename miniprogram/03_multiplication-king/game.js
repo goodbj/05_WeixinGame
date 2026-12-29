@@ -148,6 +148,11 @@
     playerShoot: 0, npcShoot: 0, playerDown: false, npcDown: false,
     playerRecoil: 0, npcRecoil: 0,
     score: 0, kills: 0,
+    // Issue #9 成就体系：per-level（startLevel 重置）与生涯（持久化）两类
+    mistakes: 0, comboPeak: 0, revives: 0,       // 本关：答错/超时次数 / 最高连击 / 原地复活次数
+    maxCleared: 0,                                // 本会话通关到第几关（只增不减，勋章落盘后不再依赖它）
+    best: 0, bestCombo: 0, lifetimeKills: 0,      // 生涯：单局最高分 / 最高连击 / 累计击杀
+    unlocked: {},                                 // 已解锁勋章 { id: true }
     renderErr: '', renderErrTime: 0, renderErrLogged: false,
     // Issue #3：轻提示 / 进入来源 / 订阅回执记录
     toast: '', toastTime: 0,
@@ -313,6 +318,220 @@
     }
   }
 
+  // ================= Issue #9：成就体系（警长勋章）+ 战绩持久化 + 动态战绩海报 =================
+  // ★ 合规红线（04广告部 2026-12-29）：分享**零奖励**——不拿分享换复活/加血/得分/道具，
+  //   只靠「海报够体面 + 数字够唬人」让玩家自发晒战绩。本段不得引入任何分享激励。
+  // 勋章阈值按真实机制定（单关 100 血 NPC、连击 4 刀 110 伤害收头、单关连击得分理论顶 ~65）：
+  //   首杀=生涯 1 杀；神射手=单关 ≥55 分（连击 4 刀且前刀全连中）；连击之王=单关连击 ≥4；
+  //   完美决斗=本关 0 答错+0 超时收头；硬汉=单关复活 ≥2 次；黄昏先锋=单关连破 4 关；格斗王=单关连破 7 关。
+  var ACHIEVEMENTS = [
+    { id: 'firstBlood', name: '首杀', desc: '击倒第一名赏金猎人' },
+    { id: 'sharpshooter', name: '神射手', desc: '单关得分 55 以上' },
+    { id: 'comboKing', name: '连击之王', desc: '单关连击 4 次以上' },
+    { id: 'flawless', name: '完美决斗', desc: '零失误击倒猎人' },
+    { id: 'toughGuy', name: '硬汉', desc: '同一关原地复活 2 次' },
+    { id: 'duskRanger', name: '黄昏先锋', desc: '单关连破 4 关' },
+    { id: 'king', name: '乘法格斗王', desc: '单关连破 7 关' }
+  ];
+  function achById(id) {
+    for (var i = 0; i < ACHIEVEMENTS.length; i++) if (ACHIEVEMENTS[i].id === id) return ACHIEVEMENTS[i];
+    return null;
+  }
+  function unlockedIds() {
+    var out = [];
+    for (var i = 0; i < ACHIEVEMENTS.length; i++) if (state.unlocked[ACHIEVEMENTS[i].id]) out.push(ACHIEVEMENTS[i].id);
+    return out;
+  }
+
+  // ---- 战绩持久化：wx 本地存储三键；不支持 storage 的环境（早期基础库等）一律降级纯内存，绝不崩 ----
+  var STORE_KEY = { best: 'mk_best', unlocked: 'mk_unlocked', life: 'mk_life' };
+  function loadSave() {
+    state.best = 0; state.bestCombo = 0; state.lifetimeKills = 0; state.unlocked = {};
+    try {
+      var b = wx.getStorageSync(STORE_KEY.best);
+      if (b && typeof b === 'object') { state.best = +b.score || 0; state.bestCombo = +b.combo || 0; }
+      var u = wx.getStorageSync(STORE_KEY.unlocked);
+      if (u && typeof u === 'object') state.unlocked = u;
+      var l = wx.getStorageSync(STORE_KEY.life);
+      if (l && typeof l === 'object') state.lifetimeKills = +l.kills || 0;
+    } catch (e) { /* 无 storage：纯内存 */ }
+  }
+  function persistLife() { try { wx.setStorageSync(STORE_KEY.life, { kills: state.lifetimeKills }); } catch (e) {} }
+  function persistUnlocked() { try { wx.setStorageSync(STORE_KEY.unlocked, state.unlocked); } catch (e) {} }
+  function persistBest() { try { wx.setStorageSync(STORE_KEY.best, { score: state.best, combo: state.bestCombo }); } catch (e) {} }
+
+  // 单关最高分：只在得分增加时记账（startLevel 重置 score，所以 best 天然是 per-level）
+  function commitBest() {
+    if (state.score > state.best) {
+      state.best = state.score;
+      if (state.comboPeak > state.bestCombo) state.bestCombo = state.comboPeak;
+      persistBest();
+    }
+  }
+  // 解锁勋章：已解锁不重复报（toast 不轰炸）；返回是否本次新解锁
+  function unlockAch(id) {
+    if (state.unlocked[id]) return false;
+    state.unlocked[id] = true;
+    persistUnlocked();
+    var a = achById(id);
+    showToast('🎖 勋章解锁：' + a.name, 3.2);
+    return true;
+  }
+  // 生涯击杀：杀敌当场记账（state.kills 是「本关击败数」，结算页/海报要用，不能在判定里归零）
+  function onKill() {
+    state.lifetimeKills++;
+    persistLife();
+  }
+  // 勋章判定（收头/破关等事件点调用），返回本次新解锁的 id 列表
+  function checkAchievements() {
+    var newly = [];
+    function fire(id) { if (unlockAch(id)) newly.push(id); }
+    if (state.lifetimeKills >= 1) fire('firstBlood');
+    if (state.best >= 55) fire('sharpshooter');
+    if (state.comboPeak >= 4) fire('comboKing');
+    if (state.maxCleared >= 4) fire('duskRanger');
+    if (state.maxCleared >= LEVELS.length) fire('king');
+    return newly;
+  }
+
+  // ---- 动态战绩海报：独立离屏 canvas（createCanvas 第二次调用返回离屏）→ 现场绘制 → 截图 → 命令式分享 ----
+  // ★ 画布按 5:4（1000×800）出图：微信转发卡片的展示比例就是 5:4，16:9 会被裁掉左右，标题直接没影
+  var posterCanvas = null;
+  var POSTER_W = 1000, POSTER_H = 800;
+  function getPosterCanvas() {
+    if (posterCanvas) return posterCanvas;
+    try {
+      posterCanvas = wx.createCanvas();
+      posterCanvas.width = POSTER_W;
+      posterCanvas.height = POSTER_H;
+    } catch (e) { posterCanvas = null; }
+    return posterCanvas;
+  }
+  // 海报专用五角星：drawStar 是画在屏幕 ctx 上的，直接复用会画到主屏去（海报上是空的）
+  function starOn(g, cx, cy, r, color) {
+    g.save(); g.fillStyle = color; g.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var rr = i % 2 === 0 ? r : r * 0.45;
+      var a = -Math.PI / 2 + i * Math.PI / 5;
+      var x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath(); g.fill(); g.restore();
+  }
+  // 海报画面：暮色西部底 + 金横幅 + 战绩大字 + 勋章墙（7 枚，4+3 两排）
+  function drawPoster(g) {
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    // 底：暮色渐变 + 浮尘
+    var sky = g.createLinearGradient(0, 0, 0, POSTER_H);
+    sky.addColorStop(0, '#1a0f24'); sky.addColorStop(0.5, '#3a1e34'); sky.addColorStop(1, '#5e2e24');
+    g.fillStyle = sky; g.fillRect(0, 0, POSTER_W, POSTER_H);
+    for (var d = 0; d < 28; d++) {
+      g.globalAlpha = 0.08 + 0.05 * (d % 5);
+      g.fillStyle = '#ffe9b0';
+      g.fillRect((d * 137.5) % POSTER_W, (d * 89.3) % POSTER_H, 2.4, 2.4);
+    }
+    g.globalAlpha = 1;
+    // 金横幅
+    var tg = g.createLinearGradient(0, 0, 0, 92);
+    tg.addColorStop(0, '#ffe9a0'); tg.addColorStop(1, '#d4a017');
+    g.fillStyle = tg; g.fillRect(0, 0, POSTER_W, 92);
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillStyle = '#3a1f0a'; g.font = 'bold 42px sans-serif';
+    g.fillText('乘法格斗王 · 西部枪战', POSTER_W / 2, 60);
+    g.fillStyle = 'rgba(58,31,10,.45)';
+    g.fillRect(POSTER_W / 2 - 130, 72, 260, 2);
+    // 战绩大字
+    g.fillStyle = '#ffdf9e'; g.font = 'bold 26px sans-serif';
+    g.fillText('本 关 战 绩', POSTER_W / 2, 142);
+    g.fillStyle = '#fff3c4'; g.font = 'bold 92px sans-serif';
+    g.shadowColor = 'rgba(255,180,60,.55)'; g.shadowBlur = 18;
+    g.fillText(String(state.score), POSTER_W / 2, 238);
+    g.shadowBlur = 0; g.shadowColor = 'transparent';
+    g.fillStyle = '#ffdf9e'; g.font = 'bold 26px sans-serif';
+    g.fillText('单关最高 ' + state.best + ' 分 · 生涯击杀 ' + state.lifetimeKills + ' 名', POSTER_W / 2, 288);
+    g.strokeStyle = 'rgba(255,215,110,.28)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(120, 316); g.lineTo(POSTER_W - 120, 316); g.stroke();
+    g.fillStyle = '#ffd76a'; g.font = 'bold 22px sans-serif';
+    g.fillText('警 长 勋 章 墙', POSTER_W / 2, 350);
+    // 勋章墙：4 + 3 两排，已解锁金色、未解锁暗灰描边
+    var cellW = 235, r = 42, rowY = [432, 610], perRow = [4, 3], idx = 0;
+    for (var row = 0; row < 2; row++) {
+      var n = perRow[row];
+      var startX = (POSTER_W - n * cellW) / 2 + cellW / 2;
+      for (var col = 0; col < n; col++) {
+        var a = ACHIEVEMENTS[idx++];
+        var cx = startX + col * cellW, cy = rowY[row];
+        var got = !!state.unlocked[a.id];
+        g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
+        if (got) {
+          var mg = g.createRadialGradient(cx - 10, cy - 12, 5, cx, cy, r + 2);
+          mg.addColorStop(0, '#fff3c4'); mg.addColorStop(0.55, '#ffd76a'); mg.addColorStop(1, '#b8860b');
+          g.fillStyle = mg; g.fill();
+          g.strokeStyle = '#8a5a1a'; g.lineWidth = 4; g.stroke();
+          starOn(g, cx, cy, 24, '#8a5a1a');
+        } else {
+          g.fillStyle = 'rgba(255,255,255,.05)'; g.fill();
+          g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 3; g.stroke();
+        }
+        g.fillStyle = got ? '#ffe9a0' : 'rgba(255,255,255,.35)';
+        g.font = (got ? 'bold ' : '') + '20px sans-serif';
+        g.fillText(a.name, cx, cy + 66);
+        g.fillStyle = got ? 'rgba(255,235,180,.7)' : 'rgba(255,255,255,.22)';
+        g.font = '13px sans-serif';
+        g.fillText(a.desc, cx, cy + 88);
+      }
+    }
+    // 底部引导语 + 日期
+    g.fillStyle = '#fffdf4'; g.font = 'bold 30px sans-serif';
+    g.fillText('敢来西部跟我过两招吗？', POSTER_W / 2, 748);
+    var dt = new Date();
+    g.fillStyle = 'rgba(255,235,180,.5)'; g.font = '16px sans-serif';
+    g.fillText(dt.getFullYear() + ' 年 ' + (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日', POSTER_W / 2, 782);
+    g.restore();
+  }
+  // 海报截图：画完取临时文件；任何一步失败都回空串，由 sharePoster 兜底静态图
+  function capturePoster(cb) {
+    var pc = getPosterCanvas();
+    if (!pc || typeof wx.canvasToTempFilePath !== 'function') { cb(''); return; }
+    var g;
+    try { g = pc.getContext('2d'); } catch (e) { cb(''); return; }
+    drawPoster(g);
+    try {
+      wx.canvasToTempFilePath({
+        canvas: pc,
+        x: 0, y: 0, width: POSTER_W, height: POSTER_H,
+        success: function (res) { cb(res && res.tempFilePath ? res.tempFilePath : ''); },
+        fail: function (err) { try { console.error('海报截图失败', err && err.errMsg); } catch (e) {} cb(''); }
+      });
+    } catch (e) { cb(''); }
+  }
+  // 晒战绩：截图成功用「动态标题 + 动态图」命令式分享；接口缺失/失败兜底右上角菜单 + 轻提示，绝不卡人
+  function sharePoster() {
+    capturePoster(function (tmp) {
+      var n = unlockedIds().length;
+      var title = '我在《乘法格斗王》单关 ' + state.score + ' 分' +
+        (n ? '，' + n + ' 枚警长勋章' : '') + '，敢来西部过两招吗？';
+      var fallback = function () {
+        if (typeof wx.showShareMenu === 'function') {
+          try { wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] }); } catch (e) {}
+        }
+        showToast('点右上角菜单 → 发给朋友晒战绩', 2.6);
+      };
+      if (typeof wx.shareAppMessage === 'function') {
+        try {
+          wx.shareAppMessage({
+            title: title,
+            imageUrl: tmp || 'promo_assets/share_600x480.jpg',
+            query: 'from=poster'
+          });
+          return;
+        } catch (e) { try { console.error('shareAppMessage 失败', e && e.message); } catch (e2) {} }
+      }
+      fallback();
+    });
+  }
+
   function buildQuestion() {
     var L = LEVELS[state.level];
     var a = randInt(L.range[0], L.range[1]), b = randInt(L.range[0], L.range[1]), ans = a * b;
@@ -376,6 +595,9 @@
       startLevel(0); return;
     }
     if (state.phase === 'over') {
+      // 晒战绩（Issue #9）：结算页中部按钮，优先级最高，别被下方大按钮的命中区吞掉
+      if (lx >= SHARE_BTN.x && lx <= SHARE_BTN.x + SHARE_BTN.w &&
+          ly >= SHARE_BTN.y && ly <= SHARE_BTN.y + SHARE_BTN.h) { sharePoster(); return; }
       // 胜利页左下「下关提醒」（Issue #3 ①）
       if (state.playerHP > 0 && state.level < LEVELS.length - 1 && lx >= 352 && lx <= 472 && ly >= 586 && ly <= 650) { tapSubscribe('nextLevel'); return; }
       // 决斗失败：双按钮——回主页 / 原地复活续打；胜利：点哪儿都进下一关
@@ -405,11 +627,18 @@
         spawnParticles(1130, 610, 30, ['#ffd76a', '#ffe9a0', '#ffb347', '#fff3c0']);
         shake(5, 0.12); flash('rgba(255,255,255,0.25)');
         state.combo++;
+        if (state.combo > state.comboPeak) state.comboPeak = state.combo; // Issue #9 连击峰值
         state.score += 10 + Math.min(state.combo - 1, 9) * 5; // 连击越高得分越猛
+        commitBest(); // Issue #9 单关最高分实时记账
         state.npcHP = Math.max(0, state.npcHP - (20 + Math.min(state.combo - 1, 5) * 5));
         state.npcRecoil = 52; // NPC 中弹后退，再缓缓弹回
         if (state.combo >= 2) { state.comboText = state.combo + ' 连击！'; state.comboTime = 0.95; }
-        if (state.npcHP <= 0) { state.npcDown = true; state.kills++; } // 赏金猎人倒地
+        if (state.npcHP <= 0) { // 赏金猎人倒地
+          state.npcDown = true; state.kills++;
+          onKill(); // Issue #9 生涯击杀记账（state.kills 保留给结算页/海报展示本关数）
+          if (state.mistakes === 0) unlockAch('flawless'); // 完美决斗：本关零失误收头
+          checkAchievements(); // Issue #9 首杀/神射手/连击之王等
+        }
       }, 80);
       setTimeout(function () { if (state.npcHP <= 0) endDuel('npc'); else nextQuestion(); }, 780);
     } else {
@@ -420,6 +649,7 @@
     }
   }
   function playerHitSequence() {
+    state.mistakes++; // Issue #9 本关失误计数（答错/超时都算），完美决斗判定用
     spawnParticles(150, 610, 28, ['#ff5a4a', '#e02020', '#ff9a8a', '#c01010']);
     shake(5, 0.12); flash('rgba(255,60,60,0.22)');
     sfxGun(); sfxHurt();
@@ -457,13 +687,22 @@
   }
   function endDuel(loser) {
     state.phase = 'ending'; state.frozen = true;
-    if (loser === 'npc') sfxWin(); else sfxLose();
+    if (loser === 'npc') {
+      sfxWin();
+      // Issue #9 破关：单关连破计数（跨关续战才累加，回主页即断）
+      if (state.level + 1 > state.maxCleared) state.maxCleared = state.level + 1;
+      checkAchievements(); // 黄昏先锋（连破4关）/ 乘法格斗王（连破7关）
+    } else {
+      sfxLose();
+    }
     setTimeout(function () { state.phase = 'over'; }, 1300);
   }
   function startLevel(idx) {
     state.level = clamp(idx, 0, LEVELS.length - 1);
     state.playerHP = 100; state.npcHP = 100; state.combo = 0;
     state.score = 0; state.kills = 0;
+    // Issue #9 本关统计一律归零（否则上一关的失误/连击会串到下一关，完美决斗永远判不出来）
+    state.mistakes = 0; state.comboPeak = 0; state.revives = 0;
     state.phase = 'playing'; state.frozen = false; state.particles = [];
     state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
     state.shakeTime = 0; state.flashTime = 0;
@@ -474,6 +713,8 @@
   function goToMenu() {
     state.phase = 'menu';
     state.level = 0; state.score = 0; state.kills = 0; state.combo = 0;
+    state.mistakes = 0; state.comboPeak = 0; state.revives = 0;
+    state.maxCleared = 0; // 回主页即断：连破计数只在一次连续挑战里算
     state.playerHP = 100; state.npcHP = 100;
     state.blocks = []; state.particles = []; state.q = null;
     state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
@@ -492,6 +733,10 @@
     state.comboText = ''; state.comboTime = 0; state.msg = ''; state.msgTime = 0;
     state.shakeTime = 0; state.flashTime = 0;
     state.playerShoot = 0; state.npcShoot = 0; state.playerDown = false; state.playerRecoil = 0; state.npcRecoil = 0;
+    state.revives++;
+    // Issue #9 硬汉成就：同一关复活 2 次（本关复活计数，startLevel 时归零）
+    // ★ 别在这里归零——归零了这计数永远到不了 2，硬汉勋章谁也拿不到
+    if (state.revives >= 2) unlockAch('toughGuy');
     nextQuestion();
   }
   /* ---- 激励视频广告（失败复活位）—— 2026-12-24 老泡儿拍板：流量起来前整块注释停用，先走 revive() 裸复活 ----
@@ -947,6 +1192,16 @@
     R(17, -127, 5, 3, 'rgba(90,50,20,.35)');
     ctx.restore();
   }
+  // 晒战绩按钮（结算页中部）：Issue #9 —— 只展示成就，不挂任何奖励
+  var SHARE_BTN = { x: 468, y: 372, w: 344, h: 52 };
+  function drawShareBtn() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(90,58,26,.92)'; ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2;
+    roundRect(SHARE_BTN.x, SHARE_BTN.y, SHARE_BTN.w, SHARE_BTN.h, 14); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('晒战绩 · 分享我的成就', SHARE_BTN.x + SHARE_BTN.w / 2, SHARE_BTN.y + 33);
+    ctx.restore();
+  }
   // 订阅按钮（通缉令左下）：Issue #3 ①
   function drawSubscribeBtn(label) {
     ctx.fillStyle = 'rgba(74,48,22,.92)'; ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 2;
@@ -1123,6 +1378,8 @@
       // 订阅按钮（Issue #3 ①）：菜单「订阅上新」；胜利且未通关「下关提醒」（失败页已有双按钮不挤）
       if (state.phase === 'menu') drawSubscribeBtn('订阅上新');
       else if (state.playerHP > 0 && state.level < LEVELS.length - 1) drawSubscribeBtn('下关提醒');
+      // 晒战绩（Issue #9）：结算页中部次级按钮，主按钮在上、它在下，不抢复活/继续的视觉重心
+      if (state.phase === 'over') drawShareBtn();
       ctx.textAlign = 'left';
     }
     drawPrivacyLink();
@@ -1210,6 +1467,7 @@
   }
 
   // ---- Issue #3：隐私授权 / 游戏圈入口 / 订阅消息进入来源 ----
+  loadSave(); // Issue #9 启动即读档：勋章/单关最高分/生涯击杀
   initPrivacy();
   initGameClub();
   try { if (typeof wx.getLaunchOptionsSync === 'function') readLaunchOptions(wx.getLaunchOptionsSync()); } catch (e) {}
