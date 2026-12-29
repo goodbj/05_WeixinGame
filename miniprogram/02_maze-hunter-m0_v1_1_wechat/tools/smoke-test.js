@@ -4714,6 +4714,117 @@ ok('行走中龙尾轻微左右摇摆（老泡儿 2026-12-29：尾巴行走时�
     assert(Math.abs(rootA[1] - rootB[1]) < Math.abs(tailA[1] - tailB[1]), '尾根摆动应小于尾尖（幅度沿尾衰减）');
 });
 
+// —— 老泡儿 2026-12-30：玩家出生 3 秒无敌（敌弹不打玩家尾巴/头）+ victory_delay 残余敌弹修复 + 玩家打 NPC 尾巴照旧 ——
+// 找一条横向至少 3 格连通的通道格（测试放子弹/摆龙用）
+function findOpenRowCell(mz) {
+    for (let y = 1; y < mz.rows - 1; y++) for (let x = 1; x < mz.cols - 2; x++) {
+        if (!mz.isWall(x - 1, y) && !mz.isWall(x, y) && !mz.isWall(x + 1, y)) return { x, y };
+    }
+    return null;
+}
+// 把整条龙叠到某格（cells+trail 一起改；syncTrail 只补长度不清旧 trail，直接 teleport 尾轴会留在旧位置）
+function stackCreatureAt(c, x, y, len) {
+    c.cells = Array.from({ length: len }, () => ({ x, y }));
+    c.trail = Array.from({ length: len + 1 }, () => ({ x, y }));
+    c.moveProgress = 0;
+}
+
+ok('玩家出生 3 秒无敌：开局 invincible=respawnInvincible，无敌期敌弹打玩家尾巴/头不伤，过期后可伤', () => {
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    const TUNING = t.TUNING;
+    assert(game.player.invincible === TUNING.respawnInvincible, '开局玩家应有 invincible = respawnInvincible(' + TUNING.respawnInvincible + ')，实为 ' + game.player.invincible);
+    const cell = findOpenRowCell(game.maze);
+    assert(cell, '应能找到横向通道格');
+    stackCreatureAt(game.player, cell.x, cell.y, game.player.cells.length);
+    game.phase = 'playing';
+    const fireEnemyBullet = () => {
+        game.bullets.length = 0;
+        game.bullets.push({ id: 9001, owner: 'enemy', x: cell.x - 1.0, y: cell.y, dir: { x: 1, y: 0 }, life: 100 });
+        for (let i = 0; i < 40 && game.bullets.length; i++) game.updateBullets(0.02);
+    };
+    // ① 无敌期：同样一发敌弹穿过尾巴不伤
+    const lenBefore = game.player.cells.length;
+    assert(lenBefore >= 2, '玩家开局应 >=2 节，实为 ' + lenBefore);
+    fireEnemyBullet();
+    assert(game.player.cells.length === lenBefore, '无敌期敌弹打玩家尾巴不应减节，实为 ' + game.player.cells.length + ' / ' + lenBefore);
+    // ② 无敌过期：同样一发敌弹应减 1 节
+    game.player.invincible = 0;
+    game.tailGhosts.length = 0;
+    fireEnemyBullet();
+    assert(game.player.cells.length === lenBefore - 1, '无敌过期后敌弹打中玩家尾巴应减 1 节，实为 ' + game.player.cells.length);
+    assert(game.tailGhosts.length === 1, '被打掉尾巴应生成 1 个尾部残影，实为 ' + game.tailGhosts.length);
+    // ③ 单头（1 节）无敌期同样免疫；过期后掉命进 2 秒重生预告
+    stackCreatureAt(game.player, cell.x, cell.y, 1);
+    game.player.invincible = TUNING.respawnInvincible;
+    game.lives = 2; game.headLives = 0;
+    fireEnemyBullet();
+    assert(game.player.cells.length === 1 && game.lives === 2 && game.player.alive === true, '无敌期单头也不应掉命（lives=' + game.lives + ' alive=' + game.player.alive + '）');
+    game.player.invincible = 0;
+    fireEnemyBullet();
+    assert(game.lives === 1, '无敌过期后单头被敌弹打中应扣 1 命，实为 ' + game.lives);
+    assert(game.player.alive === false && game.respawnTimer === 2.0, '扣命后应进 2 秒重生预告（alive=' + game.player.alive + ' timer=' + game.respawnTimer + '）');
+});
+
+ok('过关自由活动期（victory_delay）：残余敌弹被清掉，且不会把玩家打死/改 phase', () => {
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    const mz = game.maze;
+    const cell = findOpenRowCell(mz);
+    assert(cell, '应能找到横向通道格');
+    stackCreatureAt(game.player, cell.x, cell.y, game.player.cells.length);
+    game.player.invincible = 0; // 就算不无敌，victory_delay 也不许被打死
+    game.phase = 'playing';
+    game.enemies = [];
+    game.enemiesRemaining = 0;
+    // 找一格离玩家 >=4 格远的通道格，放一颗本帧够不着玩家的残余敌弹（沿 +x 飞、不撞墙）
+    let far = null;
+    for (let y = 1; y < mz.rows - 1 && !far; y++) for (let x = 1; x < mz.cols - 1; x++) {
+        if (!mz.isWall(x, y) && Math.abs(x - cell.x) + Math.abs(y - cell.y) >= 4) { far = { x, y }; break; }
+    }
+    assert(far, '应能找到远处的通道格');
+    game.bullets.length = 0;
+    game.bullets.push({ id: 9101, owner: 'enemy', x: far.x - 0.1, y: far.y, dir: { x: 1, y: 0 }, life: 100 });
+    game.update(0.016);
+    assert(game.phase === 'victory_delay', '全清后应进入 victory_delay，实为 ' + game.phase);
+    assert(game.bullets.filter((b) => b.owner === 'enemy').length === 0, '进 victory_delay 应清掉残余敌弹，剩 ' + game.bullets.filter((b) => b.owner === 'enemy').length + ' 颗');
+    // ② 守卫兜底：victory_delay 期间就算有敌弹（直接注入）也不许减玩家尾巴/改 phase
+    stackCreatureAt(game.player, cell.x, cell.y, game.player.cells.length);
+    game.player.invincible = 0;
+    const lenBefore = game.player.cells.length;
+    game.bullets.length = 0;
+    game.bullets.push({ id: 9102, owner: 'enemy', x: cell.x - 1.0, y: cell.y, dir: { x: 1, y: 0 }, life: 100 });
+    for (let i = 0; i < 40 && game.bullets.length; i++) game.updateBullets(0.02);
+    assert(game.player.cells.length === lenBefore, 'victory_delay 期间敌弹不应减玩家尾巴，实为 ' + game.player.cells.length + ' / ' + lenBefore);
+    assert(game.phase === 'victory_delay' && game.player.alive === true, 'victory_delay 期间不许改 phase/alive');
+});
+
+ok('玩家打 NPC 尾巴照旧（老泡儿 2026-12-30：NPC 出生/无敌不挡玩家子弹，不许改坏）', () => {
+    const t = sandbox.__mazeTest;
+    t.applyLevel(1, 1);
+    const game = t.createGame(t.generateMaze(7919), 7919);
+    // 静态：玩家→NPC 命中条件保持原样（只有 alive && warning<=0，不判 e.invincible）
+    assert(src.indexOf('const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, e));') >= 0,
+        '玩家子弹打 NPC 尾巴条件应保持 e.alive && e.warning <= 0（不加 e.invincible）');
+    const cell = findOpenRowCell(game.maze);
+    assert(cell, '应能找到横向通道格');
+    // 把一条 NPC 摆到通道格上（8 节叠格），e.invincible=0.6 也不能挡玩家子弹
+    game.enemies = [];
+    game.beginSpawnWarning();
+    const e = game.enemies[game.enemies.length - 1];
+    e.warning = 0;
+    e.invincible = 0.6;
+    e.alive = true;
+    stackCreatureAt(e, cell.x, cell.y, 8);
+    game.phase = 'playing';
+    game.bullets.length = 0;
+    game.bullets.push({ id: 9201, owner: 'player', x: cell.x - 1.0, y: cell.y, dir: { x: 1, y: 0 }, life: 100 });
+    for (let i = 0; i < 40 && game.bullets.length; i++) game.updateBullets(0.02);
+    assert(e.cells.length === 8 - t.TUNING.hitShrink, '玩家子弹打中 NPC 尾巴应消尾（e.invincible=0.6 不挡），实为 ' + e.cells.length + ' 节');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
 process.exit(fail > 0 ? 1 : 0);
 
