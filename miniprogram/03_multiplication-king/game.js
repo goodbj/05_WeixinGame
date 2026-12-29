@@ -302,11 +302,20 @@
 
   // ---- ② 游戏圈入口：原生悬浮按钮（基础库 2.0.3+，小游戏开放游戏圈后可用），点一下直接进游戏圈 ----
   var gameClubBtn = null, gameClubState = 'none'; // none | shown | failed
+  // 游戏圈按钮位置（老泡儿 2026-12-30 真机反馈：太靠边、正压在横屏前置摄像头挖孔上）
+  // 坑：原来 left/top 用 sx=cssW/1280、sy=cssH/720 两轴各自缩放，18:9 / 20:9 这类屏内容等比居中后
+  // 左右有大留白，按钮却被 sy 拉得贴到屏幕左边中间——正好是摄像头的位置。
+  // 改法：位置和尺寸都跟着「内容层」走（物理 = ox + s × 逻辑，CSS = 物理 / dpr），内容缩到哪按钮跟到哪。
   function gameClubStyle() {
-    var css = getWinCss(), sx = css.windowWidth / SW, sy = css.windowHeight / SH;
+    var css = getWinCss();
+    var dpr = view.dpr || 1;
+    var s = view.s || (css.windowWidth / SW);
+    var ox = view.ox || 0, oy = view.oy || 0;
+    var size = Math.max(36, Math.round(56 * s / dpr));
     return {
-      left: Math.round(24 * sx), top: Math.round(632 * sy),
-      width: Math.max(32, Math.round(56 * sx)), height: Math.max(32, Math.round(56 * sy))
+      left: Math.round((ox + 40 * s) / dpr),
+      top: Math.round((oy + 616 * s) / dpr),
+      width: size, height: size
     };
   }
   function positionGameClub() {

@@ -137,9 +137,12 @@ try {
   const privacyInitOK = PRIVACY.getCalls === 1 && dbg.privacy.supported === true && dbg.privacy.needAuthorization === true &&
     /隐私保护指引/.test(dbg.privacy.contractName);
   const gc0 = GAMECLUB.calls[0];
-  const gcSx = global.windowWidth / 1280, gcSy = global.windowHeight / 720;
-  const gcExp = { left: Math.round(24 * gcSx), top: Math.round(632 * gcSy),
-    width: Math.max(32, Math.round(56 * gcSx)), height: Math.max(32, Math.round(56 * gcSy)) };
+  // 游戏圈按钮跟内容层走（2026-12-30 修：原来两轴各自缩放，18:9/20:9 屏会把按钮甩到屏幕左边中间压摄像头）
+  const gcPw = Math.round(global.windowWidth * DPR), gcPh = Math.round(global.windowHeight * DPR);
+  const gcS = Math.min(gcPw / 1280, gcPh / 720), gcOx = (gcPw - 1280 * gcS) / 2, gcOy = (gcPh - 720 * gcS) / 2;
+  const gcSize = Math.max(36, Math.round(56 * gcS / DPR));
+  const gcExp = { left: Math.round((gcOx + 40 * gcS) / DPR), top: Math.round((gcOy + 616 * gcS) / DPR),
+    width: gcSize, height: gcSize };
   const gameClubOK = GAMECLUB.calls.length === 1 && !!gc0 && gc0.icon === 'green' && GAMECLUB.shown === true &&
     !!gc0.style && gc0.style.left === gcExp.left && gc0.style.top === gcExp.top &&
     gc0.style.width === gcExp.width && gc0.style.height === gcExp.height;
