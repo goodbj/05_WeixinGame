@@ -7,17 +7,54 @@
   var ctx = canvas.getContext('2d');
   // 逻辑分辨率固定 1280×720，所有绘制坐标都按这套尺寸写
   var SW = 1280, SH = 720;
-  // 全屏铺满：逻辑画面按设备宽高分别缩放，无黑边
-  var view = { sx: 1, sy: 1 };
+  // 全屏适配（2026-12-30 清晰度修复，老泡儿：字迹必须清晰好辨认）：
+  //   ① 画布后备缓冲按【物理像素】分配（CSS 尺寸 × pixelRatio）—— 以前只按 CSS 像素（如 844×390），
+  //      手机上被系统放大 2~3 倍铺屏，字全发虚；
+  //   ② 游戏内容【等比】缩放居中（min 比例）—— 以前 sx/sy 两轴分别拉伸铺满，19.5:9 手机横向多拉 22%，
+  //      字和人被拉宽变形；
+  //   ③ 背景层（天空/远山/地面）单独等比放大铺满整屏（cover），多出来的边由背景接上，不留黑边。
+  var view = { s: 1, ox: 0, oy: 0, bgS: 1, bgOx: 0, bgOy: 0, cssW: 1280, cssH: 720, dpr: 1 };
+  function readWinInfo() {
+    try {
+      var info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo()
+        : (typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : null);
+      if (info && info.windowWidth && info.windowHeight) return info;
+    } catch (e) {}
+    return null;
+  }
   function layout() {
-    var winW = (typeof windowWidth !== 'undefined' ? windowWidth : 0) || canvas.width;
-    var winH = (typeof windowHeight !== 'undefined' ? windowHeight : 0) || canvas.height;
-    canvas.width = winW; canvas.height = winH;
-    view.sx = winW / SW;
-    view.sy = winH / SH;
+    var info = readWinInfo();
+    var winW = (info && info.windowWidth) || (typeof windowWidth !== 'undefined' ? windowWidth : 0) || view.cssW || canvas.width || SW;
+    var winH = (info && info.windowHeight) || (typeof windowHeight !== 'undefined' ? windowHeight : 0) || view.cssH || canvas.height || SH;
+    // DPR 取值顺序：getWindowInfo().pixelRatio → getSystemInfoSync().pixelRatio → 全局 devicePixelRatio → 1
+    var dpr = (info && info.pixelRatio) || 0;
+    if (!(dpr > 0)) {
+      try { var si = (typeof wx.getSystemInfoSync === 'function') ? wx.getSystemInfoSync() : null; if (si && si.pixelRatio > 0) dpr = si.pixelRatio; } catch (e) {}
+    }
+    if (!(dpr > 0) && typeof devicePixelRatio === 'number' && devicePixelRatio > 0) dpr = devicePixelRatio;
+    if (!(dpr > 0)) dpr = 1;
+    view.cssW = winW; view.cssH = winH; view.dpr = dpr;
+    var pw = Math.max(1, Math.round(winW * dpr)), ph = Math.max(1, Math.round(winH * dpr));
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+    // 内容：等比缩放，整幅 1280×720 完整显示（不裁不拉），居中
+    view.s = Math.min(pw / SW, ph / SH);
+    view.ox = (pw - SW * view.s) / 2;
+    view.oy = (ph - SH * view.s) / 2;
+    // 背景：等比放大铺满整屏（cover），多出来的画面裁掉，不留黑边
+    view.bgS = Math.max(pw / SW, ph / SH);
+    view.bgOx = (pw - SW * view.bgS) / 2;
+    view.bgOy = (ph - SH * view.bgS) / 2;
     positionGameClub(); // 游戏圈原生按钮跟着窗口缩放走
   }
   layout();
+  // 全屏压暗/闪白：按背景层变换铺满整屏（左右留白也压到，不然边上亮一块）
+  function fillFullScreen(style) {
+    ctx.save();
+    ctx.setTransform(view.bgS, 0, 0, view.bgS, view.bgOx, view.bgOy);
+    ctx.fillStyle = style; ctx.fillRect(0, 0, SW, SH);
+    ctx.restore();
+  }
 
   // ---- 运营配置（Issue #3：订阅消息 / 游戏圈 / 隐私）----
   // 订阅消息模板 ID：微信公众平台 → 功能 → 订阅消息 → 公共模板库（小游戏类目）申请后回填。
@@ -179,11 +216,10 @@
   // ---- 轻提示（纯 Canvas，无 DOM）----
   function showToast(msg, dur) { state.toast = String(msg); state.toastTime = dur || 2.4; }
   function getWinCss() {
-    try {
-      var info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
-      if (info && info.windowWidth && info.windowHeight) return info;
-    } catch (e) {}
-    return { windowWidth: view.sx * SW, windowHeight: view.sy * SH };
+    var info = readWinInfo();
+    if (info) return info;
+    // 拿不到系统信息（单测桩/异常）时退回上次 layout 记下的 CSS 窗口尺寸
+    return { windowWidth: view.cssW, windowHeight: view.cssH };
   }
 
   // ---- ① 订阅消息：只在用户主动点击按钮时调 wx.requestSubscribeMessage（微信强制要求手势触发）----
@@ -477,8 +513,8 @@
         g.fillStyle = got ? '#ffe9a0' : 'rgba(255,255,255,.35)';
         g.font = (got ? 'bold ' : '') + '20px sans-serif';
         g.fillText(a.name, cx, cy + 66);
-        g.fillStyle = got ? 'rgba(255,235,180,.7)' : 'rgba(255,255,255,.22)';
-        g.font = '13px sans-serif';
+        g.fillStyle = got ? 'rgba(255,235,180,.8)' : 'rgba(255,255,255,.25)';
+        g.font = '16px sans-serif';
         g.fillText(a.desc, cx, cy + 88);
       }
     }
@@ -486,7 +522,7 @@
     g.fillStyle = '#fffdf4'; g.font = 'bold 30px sans-serif';
     g.fillText('敢来西部跟我过两招吗？', POSTER_W / 2, 748);
     var dt = new Date();
-    g.fillStyle = 'rgba(255,235,180,.5)'; g.font = '16px sans-serif';
+    g.fillStyle = 'rgba(255,235,180,.6)'; g.font = '18px sans-serif';
     g.fillText(dt.getFullYear() + ' 年 ' + (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日', POSTER_W / 2, 782);
     g.restore();
   }
@@ -575,15 +611,11 @@
     if (typeof px !== 'number' || typeof py !== 'number') return;
     // 强制重布局，确保 view.sx/sy 与当前画面一致
     layout();
-    // ★ 单一权威映射：微信 clientX/clientY 是 CSS 像素，以 CSS 窗口尺寸换算到 1280×720 逻辑坐标。
-    //   删掉旧的三候选并发（cands[2]=[px,py] 把 CSS 像素当逻辑坐标，会在画面上
-    //   与方块不重合的位置产生“幽灵热点”——点哪儿都可能误触方块）。
-    var info = null;
-    try { info = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync(); } catch (e) {}
-    var cssW = (info && info.windowWidth) || (view.sx * SW);
-    var cssH = (info && info.windowHeight) || (view.sy * SH);
-    var lx = px * SW / cssW;
-    var ly = py * SH / cssH;
+    // ★ 单一权威映射：微信 clientX/clientY 是 CSS 像素 → ×dpr 得物理像素 → 过内容层等比变换
+    //   （物理 = ox + s×逻辑）反解回 1280×720 逻辑坐标。内容层居中留白的地方点了不中，属正常。
+    var dpr = view.dpr || 1;
+    var lx = (px * dpr - view.ox) / view.s;
+    var ly = (py * dpr - view.oy) / view.s;
     // 右下角音乐按钮（逻辑坐标 1222,660 半径 28）
     if (Math.abs(lx - 1222) < 34 && Math.abs(ly - 660) < 34) { musicOn = !musicOn; return; }
     // 左下角「隐私保护指引」入口（Issue #3 ③）：需要授权时先弹官方授权，否则打开隐私指引
@@ -960,7 +992,7 @@
       // 背景暗角压层，让提示更突出
       var vg2 = ctx.createRadialGradient(mx, my, 100, mx, my, 480);
       vg2.addColorStop(0, 'rgba(0,0,0,.28)'); vg2.addColorStop(1, 'rgba(0,0,0,.72)');
-      ctx.fillStyle = vg2; ctx.fillRect(0, 0, SW, SH);
+      fillFullScreen(vg2);
       // 衬底：暖橙金渐变，圆角大框
       var bg = ctx.createLinearGradient(mx - mw/2, my - mh/2, mx + mw/2, my + mh/2);
       bg.addColorStop(0, '#ffb347'); bg.addColorStop(.5, '#ff9a3a'); bg.addColorStop(1, '#e8701a');
@@ -1045,7 +1077,7 @@
     g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 5;
     g.textAlign = 'right';
     // 得分 / 击败 两栏，右对齐贴在 NPC 血条下方空白处
-    g.fillStyle = '#ffdf9e'; g.font = 'bold 15px sans-serif';
+    g.fillStyle = '#ffdf9e'; g.font = 'bold 18px sans-serif';
     g.fillText('得分', cx, cy);
     g.fillText('击败', cx - 84, cy);
     g.fillStyle = '#ffd76a'; g.font = 'bold 30px sans-serif';
@@ -1226,7 +1258,7 @@
     ctx.fillText('晒战绩', SHARE_BTN.x + 90, cy - 4);
     ctx.fillStyle = 'rgba(255,233,160,.85)'; ctx.font = 'bold 19px sans-serif';
     ctx.fillText('· 分享我的成就', SHARE_BTN.x + 90 + ctx.measureText('晒战绩').width + 8, cy - 4);
-    ctx.fillStyle = 'rgba(255,235,180,.6)'; ctx.font = '15px sans-serif';
+    ctx.fillStyle = 'rgba(255,235,180,.7)'; ctx.font = '17px sans-serif';
     ctx.fillText('生成一张战绩海报，发给朋友过两招', SHARE_BTN.x + 90, cy + 22);
     ctx.restore();
   }
@@ -1264,12 +1296,15 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07040a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(view.sx, 0, 0, view.sy, 0, 0);
+    // 背景层：等比 cover 铺满整屏（只有天空/远山/地面，无文字），留白边由背景接上
+    ctx.setTransform(view.bgS, 0, 0, view.bgS, view.bgOx, view.bgOy);
+    drawBackground(t);
+    // 内容层：等比缩放居中，物理像素渲染 —— 字迹清晰、不变形
+    ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
     if (state.shakeTime > 0) {
       var m = state.shakeMag * Math.max(0, state.shakeTime / 0.12);
       ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
     }
-    drawBackground(t);
     // 牛仔（按关卡换装 + 举枪 + 倒地）
     var lv = state.level;
     // 脚底锚在地面线附近（地面从 y=545 开始，角色底部落在 y=638 左右）
@@ -1305,7 +1340,7 @@
     if (state.phase === 'menu' || state.phase === 'over') {
       var vg = ctx.createRadialGradient(640, 360, 160, 640, 360, 780);
       vg.addColorStop(0, 'rgba(8,4,7,.52)'); vg.addColorStop(1, 'rgba(8,4,7,.92)');
-      ctx.fillStyle = vg; ctx.fillRect(0, 0, SW, SH);
+      fillFullScreen(vg);
       // 浮尘（确定性漂移，菜单/结算共用氛围）
       for (var d = 0; d < 14; d++) {
         var dx = (d * 173.3 + t * (10 + d * 2.6)) % SW;
@@ -1346,7 +1381,7 @@
           if (got) { ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#8a5a1a'; ctx.lineWidth = 2; ctx.stroke(); drawSheriffStar(ax, achY, 6, '#8a5a1a', '#8a5a1a'); }
           else { ctx.fillStyle = 'rgba(90,60,30,.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(90,60,30,.38)'; ctx.lineWidth = 2; ctx.stroke(); }
         }
-        ctx.fillStyle = '#5e421f'; ctx.font = '15px sans-serif';
+        ctx.fillStyle = '#5e421f'; ctx.font = '18px sans-serif';
         ctx.fillText('最高 ' + state.best + ' 分 · 生涯击杀 ' + state.lifetimeKills + ' 名 · 勋章 ' + achN + '/7', 640, 468);
         // 标题：三层金渐变
         ctx.font = 'bold 46px sans-serif';
@@ -1420,7 +1455,7 @@
     }
     drawPrivacyLink();
     drawToast();
-    if (state.flashTime > 0) { ctx.fillStyle = state.flashColor || 'rgba(255,255,255,.2)'; ctx.globalAlpha = state.flashTime / 0.15; ctx.fillRect(0, 0, SW, SH); ctx.globalAlpha = 1; state.flashTime -= dt; }
+    if (state.flashTime > 0) { ctx.globalAlpha = state.flashTime / 0.15; fillFullScreen(state.flashColor || 'rgba(255,255,255,.2)'); ctx.globalAlpha = 1; state.flashTime -= dt; }
     // 渲染异常提示条：把静默故障变成看得见的红条，真机截图一眼能发现
     if (state.renderErrTime > 0) {
       ctx.globalAlpha = clamp(state.renderErrTime, 0, 1);
@@ -1514,7 +1549,7 @@
   // 调试句柄
   if (typeof GameGlobal !== 'undefined') GameGlobal.__multiplicationKing = {
     state: state, startLevel: startLevel, revive: revive, goToMenu: goToMenu, /* showRewardAd: showRewardAd, */
-    canvas: canvas, SW: SW, SH: SH,
+    canvas: canvas, SW: SW, SH: SH, view: view,
     subscribeTmpl: SUBSCRIBE_TMPL, tapSubscribe: tapSubscribe, privacy: privacy,
     gameClubState: function () { return gameClubState; }, readLaunchOptions: readLaunchOptions
   };

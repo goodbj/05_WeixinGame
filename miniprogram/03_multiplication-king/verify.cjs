@@ -5,6 +5,8 @@ let raf = null;
 const canvas = { width: 1280, height: 720, getContext: () => ctx };
 global.windowWidth = Number(process.env.WW || 1280);
 global.windowHeight = Number(process.env.WH || 720);
+// 清晰度修复（2026-12-30）：模拟手机屏 DPR（默认 3，如 iPhone 390×844@3x）；DPR=1 可复现旧行为
+const DPR = Number(process.env.DPR || 3);
 const noop = () => {};
 
 // ★ 真机仿真模式（默认开）：微信小游戏真机没有全局 performance，只有 Date.now。
@@ -82,6 +84,8 @@ global.wx = {
   },
   shareAppMessage: (opts) => { SHARE_APP_CALLS.push(opts); },
   onTouchStart: (cb) => { global.__touchStart = cb; },
+  // 真机 getWindowInfo：windowWidth/Height 是 CSS 像素，pixelRatio 是屏幕 DPR
+  getWindowInfo: () => ({ windowWidth: global.windowWidth, windowHeight: global.windowHeight, pixelRatio: DPR }),
   onTouchMove: noop, onTouchEnd: noop, onTouchCancel: noop,
   createWebAudioContext: undefined,
   createInnerAudioContext: makeAudio,
@@ -140,9 +144,18 @@ try {
   const st = global.GameGlobal.__multiplicationKing.state;
   const afterStartPhase = st.phase; // 后面会一路打到结算页，这里先快照，免得报告里 afterStart 变成 playing
   var vw = global.windowWidth, vh = global.windowHeight;
-  // 全屏拉伸：逻辑坐标 = 设备坐标 / (vw/SW, vh/SH)，无黑边
-  var scx = vw / 1280, scy = vh / 720;
-  function tapAt(lx, ly) { global.__touchStart({ touches: [{ clientX: lx * scx, clientY: ly * scy }] }); }
+  // 清晰度修复（2026-12-30）：画布按物理像素分配（CSS × DPR），内容等比缩放居中：
+  //   物理 = ox + s × 逻辑  →  触摸 clientX/Y（CSS 像素）= (ox + s × 逻辑) / DPR
+  var pw = Math.round(vw * DPR), ph = Math.round(vh * DPR);
+  var cs = Math.min(pw / 1280, ph / 720), cox = (pw - 1280 * cs) / 2, coy = (ph - 720 * cs) / 2;
+  var cbg = Math.max(pw / 1280, ph / 720);
+  function toClient(lx, ly) { return [(cox + lx * cs) / DPR, (coy + ly * cs) / DPR]; }
+  function tapAt(lx, ly) { var c = toClient(lx, ly); global.__touchStart({ touches: [{ clientX: c[0], clientY: c[1] }] }); }
+  // 断言：画布后备缓冲 = CSS × DPR（不再糊）；内容等比居中（不再拉伸）；背景 cover 铺满
+  const v = dbg.view;
+  const dprOK = canvas.width === pw && canvas.height === ph && v.dpr === DPR;
+  const uniformOK = Math.abs(v.s - cs) < 1e-9 && Math.abs(v.ox - cox) < 1e-9 && Math.abs(v.oy - coy) < 1e-9 &&
+    Math.abs(v.bgS - cbg) < 1e-9 && Math.abs(v.bgOx - (pw - 1280 * cbg) / 2) < 1e-9 && Math.abs(v.bgOy - (ph - 720 * cbg) / 2) < 1e-9;
   // 场景值 1014 只在订阅消息进入时为真：普通回前台清掉，再次从订阅消息进入又亮起
   onShowCb({ scene: 1001, query: {} });
   const sceneNormal = st.fromSubscribe === false && st.launchScene === 1001;
@@ -159,7 +172,7 @@ try {
   const subOK = SUBSCRIBE_CALLS.length === 1 && !!subCall && subCall.tmplIds.length === 3 &&
     subCall.tmplIds.indexOf('tmpl_new_level_demo') >= 0 && !!st.subscribeLog.menu && st.subscribeLog.menu.accepted === 1 &&
     /订阅成功/.test(st.toast || '');
-  var menuX = 640 * scx, menuY = 450 * scy;
+  var mc = toClient(640, 450), menuX = mc[0], menuY = mc[1];
   // 微信小游戏触摸对象用 clientX/clientY（不是 DOM 的 x/y），这里模拟真机行为
   global.__touchStart({ touches: [{ clientX: menuX, clientY: menuY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
@@ -177,8 +190,9 @@ try {
   const privacyOpen = PRIVACY.openCalls === 1;
   const privacyOK = privacyInitOK && privacyNonBlock && privacyReask && privacyAgree && privacyOpen;
   const b = st2.blocks.find(b => b.isCorrect);
-  // 设备坐标 = 逻辑坐标 * scx/scy（全屏拉伸映射）
-  const hitX = b ? (b.x + b.size/2) * scx : 0, hitY = b ? (b.y + b.size/2) * scy : 0;
+  // 触摸坐标 = 内容层等比映射（物理 = ox + s×逻辑，再 /DPR 回 CSS 像素）
+  const hitC = b ? toClient(b.x + b.size/2, b.y + b.size/2) : [0, 0];
+  const hitX = hitC[0], hitY = hitC[1];
   if (b) global.__touchStart({ touches: [{ clientX: hitX, clientY: hitY }] });
   for (let i = 0; i < 20; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
 
@@ -186,7 +200,7 @@ try {
   // （上面答对后 nextQuestion 已换新题，这里挑一个错误方块点下去，走 revealAnswer 分支）
   const qWrong = st2.q ? { a: st2.q.a, b: st2.q.b } : null; // 点错前先记下本题，点错后 q 会被 nextQuestion 换掉
   const wb = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
-  if (wb) global.__touchStart({ touches: [{ clientX: (wb.x + wb.size / 2) * scx, clientY: (wb.y + wb.size / 2) * scy }] });
+  if (wb) { var wc = toClient(wb.x + wb.size / 2, wb.y + wb.size / 2); global.__touchStart({ touches: [{ clientX: wc[0], clientY: wc[1] }] }); }
   for (let i = 0; i < 6; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
   const expectKey = qWrong ? (Math.min(qWrong.a, qWrong.b) + 'x' + Math.max(qWrong.a, qWrong.b)) : null;
   const expectVoice = expectKey ? ('audio/p' + expectKey + '.mp3') : null;
@@ -196,7 +210,7 @@ try {
   const playPhase = st2.phase, playNPC = st2.npcHP, playScore = st2.score, playBlocks = st2.blocks.length;
 
   // ---- 决斗失败 → 看广告复活（无广告位兜底直通）→ 再败 → 回主页 ----
-  // 微信触摸是 clientX/clientY 的 CSS 像素，全屏拉伸下 设备坐标 = 逻辑坐标 * scx/scy
+  // 微信触摸是 clientX/clientY 的 CSS 像素，走 tapAt 的内容层等比映射
   function failUntilOver() {
     for (let i = 0; i < 5 && st2.phase !== 'over'; i++) {
       const wb2 = st2.blocks.find(bb => !bb.isCorrect && !bb.dead);
@@ -296,7 +310,7 @@ try {
   const renderErr = st.renderErr || '';
   const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
     launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK &&
-    posterOK && perLevelResetOK && homeStatsOK && shareBtnOK;
+    posterOK && perLevelResetOK && homeStatsOK && shareBtnOK && dprOK && uniformOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -316,6 +330,7 @@ try {
     played: PLAYED,
     audioSrcs: AUDIO.length,
     hitX, hitY,
+    display: { dpr: DPR, css: [vw, vh], canvas: [canvas.width, canvas.height], s: v.s, ox: v.ox, oy: v.oy, bgS: v.bgS, dprOK, uniformOK },
     reviveFlow: {
       overPhase, failUI, hpBeforeRevive, revived, overAgain, backMenu, reviveOK
     },
