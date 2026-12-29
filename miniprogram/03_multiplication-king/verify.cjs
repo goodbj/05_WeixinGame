@@ -270,8 +270,8 @@ try {
   const killPersisted = !!(STORAGE.mk_life && STORAGE.mk_life.kills >= 1);
   const unlockedPersisted = !!(STORAGE.mk_unlocked && STORAGE.mk_unlocked.firstBlood);
   const bestPersisted = !!(STORAGE.mk_best && STORAGE.mk_best.score >= 10);
-  // 晒战绩：命中结算页中部按钮 → 离屏海报 → canvasToTempFilePath → wx.shareAppMessage
-  tapAt(640, 398);
+  // 晒战绩：命中结算页中部偏下按钮（紧贴主按钮上方）→ 离屏海报 → canvasToTempFilePath → wx.shareAppMessage
+  tapAt(640, 521);
   const shareCall = SHARE_APP_CALLS[0];
   const tempCall = TEMPFILE_CALLS[0];
   const posterSizeOK = !!tempCall && tempCall.width === 1000 && tempCall.height === 800;
@@ -282,6 +282,9 @@ try {
     /勋章/.test(shareCall.title || '') && shareCall.imageUrl === 'wxfile://tmp/mk_poster.png';
   const posterOK = winPhase === 'over' && firstBlood && killPersisted && unlockedPersisted && bestPersisted &&
     posterSizeOK && posterTextOK && posterShareOK;
+  // 晒战绩按钮本身得画出来（主标题 + 副标题 + 勋章徽章 X/7），不然玩家看不出这儿能点
+  const shareBtnOK = TEXTS.some(x => x === '晒战绩') && TEXTS.some(x => x === '· 分享我的成就') &&
+    TEXTS.some(x => /^\d+\/7$/.test(x));
   // 继续下一关：本关统计必须归零（失误/连击峰值/复活次数不跨关串）
   tapAt(640, 618);
   const perLevelResetOK = st.phase === 'playing' && st.mistakes === 0 && st.comboPeak === 0 && st.revives === 0;
@@ -293,7 +296,7 @@ try {
   const renderErr = st.renderErr || '';
   const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
     launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK &&
-    posterOK && perLevelResetOK && homeStatsOK;
+    posterOK && perLevelResetOK && homeStatsOK && shareBtnOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -321,7 +324,7 @@ try {
     },
     issue9: {
       winPhase, firstBlood, killPersisted, unlockedPersisted, bestPersisted,
-      posterSizeOK, posterTextOK, posterShareOK, posterOK, perLevelResetOK, homeStatsOK,
+      posterSizeOK, posterTextOK, posterShareOK, posterOK, perLevelResetOK, homeStatsOK, shareBtnOK,
       posterTexts: POSTER_TEXTS, shareCall: shareCall || null, storage: STORAGE
     },
     issue3: {

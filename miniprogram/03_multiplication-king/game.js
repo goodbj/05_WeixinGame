@@ -1192,14 +1192,42 @@
     R(17, -127, 5, 3, 'rgba(90,50,20,.35)');
     ctx.restore();
   }
-  // 晒战绩按钮（结算页中部）：Issue #9 —— 只展示成就，不挂任何奖励
-  var SHARE_BTN = { x: 468, y: 372, w: 344, h: 52 };
-  function drawShareBtn() {
+  // 晒战绩按钮（结算页中部偏下）：Issue #9 —— 只展示成就，不挂任何奖励
+  // ★ 位置：紧贴「回主页 / 原地复活」双按钮正上方（y 484~558，主按钮呼吸框 574 起，不重叠），
+  //   玩家扫完战绩自然往下看到它，点它比点主按钮更顺。
+  var SHARE_BTN = { x: 400, y: 484, w: 480, h: 74 };
+  function drawShareBtn(t) {
+    var cx = SHARE_BTN.x + SHARE_BTN.w / 2, cy = SHARE_BTN.y + SHARE_BTN.h / 2;
+    var pulse = 0.5 + 0.5 * Math.sin((t || 0) * 3.2);
     ctx.save();
-    ctx.fillStyle = 'rgba(90,58,26,.92)'; ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2;
-    roundRect(SHARE_BTN.x, SHARE_BTN.y, SHARE_BTN.w, SHARE_BTN.h, 14); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('晒战绩 · 分享我的成就', SHARE_BTN.x + SHARE_BTN.w / 2, SHARE_BTN.y + 33);
+    // 呼吸光晕（按钮外圈柔光，跟主按钮同一套视觉语言）
+    ctx.fillStyle = 'rgba(255,180,60,' + (0.10 + pulse * 0.16).toFixed(3) + ')';
+    roundRect(SHARE_BTN.x - 8, SHARE_BTN.y - 8, SHARE_BTN.w + 16, SHARE_BTN.h + 16, 26); ctx.fill();
+    // 实体金渐变按钮体
+    var bg = ctx.createLinearGradient(0, SHARE_BTN.y, 0, SHARE_BTN.y + SHARE_BTN.h);
+    bg.addColorStop(0, '#8a5a28'); bg.addColorStop(1, '#5e3a14');
+    ctx.fillStyle = bg; ctx.strokeStyle = '#fff2c0'; ctx.lineWidth = 3;
+    roundRect(SHARE_BTN.x, SHARE_BTN.y, SHARE_BTN.w, SHARE_BTN.h, 20); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,215,110,.55)'; ctx.lineWidth = 2;
+    roundRect(SHARE_BTN.x + 6, SHARE_BTN.y + 6, SHARE_BTN.w - 12, SHARE_BTN.h - 12, 15); ctx.stroke();
+    // 左侧徽章：勋章数 X/7（拿到的越多徽章越亮，纯展示、零奖励）
+    var n = unlockedIds().length;
+    var bx = SHARE_BTN.x + 46, by = cy;
+    var bg2 = ctx.createRadialGradient(bx - 7, by - 9, 4, bx, by, 27);
+    bg2.addColorStop(0, '#fff3c4'); bg2.addColorStop(0.55, '#ffd76a'); bg2.addColorStop(1, '#b8860b');
+    ctx.fillStyle = bg2; ctx.beginPath(); ctx.arc(bx, by, 24, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#8a5a1a'; ctx.lineWidth = 3; ctx.stroke();
+    starOn(ctx, bx, by - 3, 11, '#8a5a1a');
+    ctx.fillStyle = '#3a1f0a'; ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(n + '/' + ACHIEVEMENTS.length, bx, by + 17);
+    // 两行文案：主标题 + 副标题
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffe9a0'; ctx.font = 'bold 27px sans-serif';
+    ctx.fillText('晒战绩', SHARE_BTN.x + 90, cy - 4);
+    ctx.fillStyle = 'rgba(255,233,160,.85)'; ctx.font = 'bold 19px sans-serif';
+    ctx.fillText('· 分享我的成就', SHARE_BTN.x + 90 + ctx.measureText('晒战绩').width + 8, cy - 4);
+    ctx.fillStyle = 'rgba(255,235,180,.6)'; ctx.font = '15px sans-serif';
+    ctx.fillText('生成一张战绩海报，发给朋友过两招', SHARE_BTN.x + 90, cy + 22);
     ctx.restore();
   }
   // 订阅按钮（通缉令左下）：Issue #3 ①
@@ -1387,7 +1415,7 @@
       if (state.phase === 'menu') drawSubscribeBtn('订阅上新');
       else if (state.playerHP > 0 && state.level < LEVELS.length - 1) drawSubscribeBtn('下关提醒');
       // 晒战绩（Issue #9）：结算页中部次级按钮，主按钮在上、它在下，不抢复活/继续的视觉重心
-      if (state.phase === 'over') drawShareBtn();
+      if (state.phase === 'over') drawShareBtn(t);
       ctx.textAlign = 'left';
     }
     drawPrivacyLink();
