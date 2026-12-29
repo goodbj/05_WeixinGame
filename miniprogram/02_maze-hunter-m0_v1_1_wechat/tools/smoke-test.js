@@ -3441,7 +3441,7 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     sandbox.__mazeWechatTick();
 });
 
-ok('好友榜：首页入口/弹层/关闭、sharedCanvas 尺寸与 postMessage、云分数上报、game.json 开放数据域', () => {
+ok('好友榜：入口 2026-12-29 隐藏（老泡儿选 B），弹层/开放数据域/云分数上报代码保留', () => {
     const kv = [];
     const msgs = [];
     const shared = { width: 0, height: 0 };
@@ -3451,10 +3451,27 @@ ok('好友榜：首页入口/弹层/关闭、sharedCanvas 尺寸与 postMessage�
     });
     const T = env.T, app = env.app;
     assert(T.HOME_FRIENDS && T.HOME_PRIVACY && typeof T.drawFriendsPanel === 'function', '__mazeTest 应暴露 HOME_FRIENDS / HOME_PRIVACY / drawFriendsPanel');
+    assert(T.HANDLE_FRIENDS_ENABLED === false, '单机版好友榜入口开关 HANDLE_FRIENDS_ENABLED 应为 false（隐藏）');
     assert(app.homePanel === null, '启动应在首页无弹层');
-    // 点首页「好友榜」→ 开弹层
+    // 首页不再绘制好友榜入口（单机隐私承诺锁死，老泡儿 2026-12-29 选 B）
+    const ht = [];
+    const rec0 = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            if (k === 'fillText') return (...a) => { ht.push(a); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    T.drawHome(rec0, app);
+    assert(!ht.some((a) => String(a[0]) === T.t('friendsEntry')), '首页不应再绘制好友榜入口，实为 ' + JSON.stringify(ht.map((a) => a[0])));
+    // 点原好友榜位置：不开面板（入口已藏）
     env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
-    assert(app.homePanel === 'friends' && app.friendsOpen === true, '点好友榜应打开 friends 弹层，实为 ' + app.homePanel);
+    assert(app.homePanel === null, '入口隐藏时点好友榜位置不应开面板，实为 ' + app.homePanel);
+    // 面板功能代码保留：直接打开照常绘制
+    app.openHomePanel('friends');
+    assert(app.homePanel === 'friends' && app.friendsOpen === true, '直接开好友榜弹层应正常，实为 ' + app.homePanel);
     T.drawFriendsPanel(ctxStub, app);
     assert(shared.width === 472 && shared.height === 520, 'sharedCanvas 应设为 2 倍稿 472×520，实为 ' + shared.width + '×' + shared.height);
     assert(msgs.length === 1 && msgs[0].type === 'show' && msgs[0].lang === 'zh', '首次绘制应 postMessage show/zh，实为 ' + JSON.stringify(msgs));
@@ -3464,10 +3481,10 @@ ok('好友榜：首页入口/弹层/关闭、sharedCanvas 尺寸与 postMessage�
     const musicBefore = T.getMusicOn();
     env.tap(T.SET_MUSIC.x, T.SET_MUSIC.y);
     assert(app.homePanel === 'friends' && T.getMusicOn() === musicBefore, '好友榜内点榜单不应误触设置开关，实为 ' + app.homePanel + ' music=' + T.getMusicOn());
-    // 关闭 → 再开 → 重新拉榜
+    // 关闭 → 再开 → 重新拉榜（入口隐藏，直接开面板验证代码仍在）
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     assert(app.homePanel === null, '点关闭应回首页，实为 ' + app.homePanel);
-    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    app.openHomePanel('friends');
     T.drawFriendsPanel(ctxStub, app);
     assert(msgs.length === 2, '重新打开好友榜应重新 postMessage，实为 ' + msgs.length);
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
@@ -3551,7 +3568,7 @@ ok('开放数据域脚本：拉好友最高分、按分降序绘制、空/失败
     assert(calls.texts.some((c) => c.s === 'Leaderboard unavailable'), '失败应画不可用文案，实为 ' + JSON.stringify(calls.texts.map((c) => c.s)));
 });
 
-ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，允许才开面板、拒绝弹去设置引导', () => {
+ok('好友榜授权（代码保留、入口已隐藏）：点入口不触发授权；直接调 openFriendsPanel 仍走 scope.WxFriendInteraction', () => {
     const auth = { calls: [], toasts: [], modals: [] };
     let grant = true;
     const env = makeWxEnv({
@@ -3562,14 +3579,18 @@ ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，�
         getOpenDataContext: () => ({ canvas: { width: 0, height: 0 }, postMessage: () => {} }),
     });
     const T = env.T, app = env.app;
+    // 入口隐藏（老泡儿 2026-12-29 选 B）：点首页好友榜位置不触发授权、不开面板
     env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
-    assert(auth.calls.length === 1 && auth.calls[0] === 'scope.WxFriendInteraction', '点好友榜应先 wx.authorize(scope.WxFriendInteraction)，实为 ' + JSON.stringify(auth.calls));
+    assert(auth.calls.length === 0 && app.homePanel === null, '入口隐藏时点好友榜不应调 authorize，实为 ' + JSON.stringify(auth.calls));
+    // 入口函数代码保留（转联网版打开开关后走的就是它）：授权成功才开面板
+    app.openFriendsPanel();
+    assert(auth.calls.length === 1 && auth.calls[0] === 'scope.WxFriendInteraction', 'openFriendsPanel 应先 wx.authorize(scope.WxFriendInteraction)，实为 ' + JSON.stringify(auth.calls));
     assert(app.homePanel === 'friends', '授权成功应打开好友榜弹层，实为 ' + app.homePanel);
     env.tap(T.PANEL_CLOSE.x, T.PANEL_CLOSE.y);
     assert(app.homePanel === null, '关闭应回首页，实为 ' + app.homePanel);
-    // 拒绝授权：不硬开面板；微信拒绝后不再弹授权窗 → 弹引导去设置（老泡儿 2026-12-29 真机「点好友榜没反应」修复）
+    // 拒绝授权：不硬开面板；微信拒绝后不再弹授权窗 → 弹引导去设置
     grant = false;
-    env.tap(T.HOME_FRIENDS.x, T.HOME_FRIENDS.y);
+    app.openFriendsPanel();
     assert(app.homePanel === null, '拒绝授权不应硬开面板，实为 ' + app.homePanel);
     assert(auth.modals.length === 1 && auth.modals[0].content.indexOf('朋友信息') >= 0, '拒绝授权应弹引导去设置的弹窗，实为 ' + JSON.stringify(auth.modals));
     // 弹窗点「去设置」→ wx.openSetting，用户没打开权限 → 可见 toast 提示未授权（首页能看见）
@@ -3581,7 +3602,7 @@ ok('好友榜授权：点好友榜先 wx.authorize scope.WxFriendInteraction，�
         showToast: (o) => auth.toasts.push(o.title),
         getOpenDataContext: () => ({ canvas: { width: 0, height: 0 }, postMessage: () => {} }),
     });
-    envF.tap(envF.T.HOME_FRIENDS.x, envF.T.HOME_FRIENDS.y);
+    envF.app.openFriendsPanel();
     assert(envF.app.homePanel === null && auth.toasts.length === 2 && auth.toasts[1].indexOf('scope is not declared') >= 0, '非拒绝失败应弹带原因 toast，实为 ' + JSON.stringify(auth.toasts));
 });
 
@@ -4425,9 +4446,10 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     assert(texts.some((a) => String(a[0]) === T.t('startTitle')), '横屏首页应画品牌大标题');
     assert(texts.some((a) => String(a[0]) === T.t('start')), '横屏首页应画「开始」');
     assert(texts.some((a) => String(a[0]).indexOf('★') === 0), '横屏首页应画最高分卡');
+    assert(!texts.some((a) => String(a[0]) === T.t('friendsEntry')), '好友榜入口已隐藏：横屏首页不应再画「好友榜」');
     assert(texts.every((a) => a[1] >= HL.fullLeft - 1 && a[1] <= HL.fullLeft + HL.fullW + 1),
         '横屏首页文字应全部落在全宽内，实为 ' + JSON.stringify(texts.map((a) => a[1])));
-    // 点击命中：最高分 → 战绩；好友榜 → 好友榜；问号 → 帮助（弹层仍按 homeFit 空间命中）
+    // 点击命中：最高分 → 战绩；好友榜入口已隐藏点不开；问号 → 帮助（弹层仍按 homeFit 空间命中）
     const hf = T.homeFit();
     const panelTap = (hx, hy) => env.tap(hf.offX + hx * hf.k, hy * hf.k);
     env.tap(HL.best.x, HL.best.y);
@@ -4435,9 +4457,7 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     panelTap(156, 470);
     assert(app.homePanel === null, '战绩面板关闭键应能关闭');
     env.tap(HL.friends.x, HL.friends.y);
-    assert(app.homePanel === 'friends', '横屏首页点好友榜应进好友榜，实为 ' + app.homePanel);
-    panelTap(156, 470);
-    assert(app.homePanel === null, '好友榜关闭键应能关闭');
+    assert(app.homePanel === null, '好友榜入口已隐藏：横屏点该位置不应开面板，实为 ' + app.homePanel);
     env.tap(HL.help.x, HL.help.y);
     assert(app.homePanel === 'help', '横屏首页点问号应进帮助页，实为 ' + app.homePanel);
     panelTap(98, 441);

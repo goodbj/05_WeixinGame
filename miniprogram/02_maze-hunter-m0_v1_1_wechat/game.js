@@ -3573,6 +3573,9 @@ const BASE_VIEW_H = BASE_MAP_ROWS * CELL + 64 + 128; // 408+192=600（竖屏：�
 const LAND_VIEW_H = LAND_MAP_ROWS * CELL;  // 312：横屏竖向 13 格铺满（与竖屏同格子大小）
 let VIEW_W = BASE_VIEW_W;                  // 当前逻辑视口宽：竖屏 312，横屏按动态列数拉宽
 let VIEW_H = BASE_VIEW_H;                  // 当前逻辑视口高：竖屏 600，横屏 312
+/** 好友榜入口总开关（老泡儿 2026-12-29 选 B）：单机承诺下微信隐私指引锁死、好友榜天生不可用，先隐藏入口不画也不可点；
+ *  等转联网版（需 ICP 备案）把这里改成 true 即恢复绘制与点击。 */
+const HANDLE_FRIENDS_ENABLED = false;
 /** 横屏左右留白目标宽度（CSS px）：老泡儿 2026-12-28 定 150px，摇杆/开火居中放在留白里 */
 const WIDE_GUTTER = 150;
 /** 两侧留白低于这个 CSS 宽就不算可用留白（退到底栏/竖屏布局） */
@@ -7960,9 +7963,12 @@ function drawHome(ctx, app) {
     uiGlass(ctx, cx - 16, 532, 32, 32, 10, 0.45);
     uiGear(ctx, cx, 548, 8, 'rgba(197,234,255,0.78)');
     // 好友榜入口（右下，老泡儿 2026-12-28）：奖杯 + 文字；左下同一高度留给原生游戏圈按钮（横屏宽视口贴右边）
-    uiGlass(ctx, W - 108, 532, 96, 32, 10, 0.45);
-    uiTrophy(ctx, W - 88, 548, 7, 'rgba(255,213,77,0.88)');
-    text(ctx, t('friendsEntry'), W - 72, 548, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    // 2026-12-29 入口隐藏（老泡儿选 B）：单机隐私承诺锁死好友榜，不画也不可点；转联网版把 HANDLE_FRIENDS_ENABLED 置 true 恢复
+    if (HANDLE_FRIENDS_ENABLED) {
+        uiGlass(ctx, W - 108, 532, 96, 32, 10, 0.45);
+        uiTrophy(ctx, W - 88, 548, 7, 'rgba(255,213,77,0.88)');
+        text(ctx, t('friendsEntry'), W - 72, 548, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    }
     // 底部版本落款 + 右下隐私保护指引入口（小字，不抢眼）
     uiGlow(ctx, 'YouPick', cx, 586, 13, '#8fc8e8', 'rgba(94,200,255,0.2)', 'center', '700');
     text(ctx, t('privacyLink'), W - 12, 586, 9, 'rgba(150,200,230,0.66)', 'right', '600');
@@ -8026,14 +8032,16 @@ function drawHomeLand(ctx, app) {
         uiBell(ctx, sb.x - sb.w / 2 + 16, sb.y, 6, subOn ? 'rgba(157,255,228,0.95)' : 'rgba(255,213,77,0.9)');
         text(ctx, t(subOn ? 'subscribedEntry' : 'subscribeEntry'), sb.x + 10, sb.y, 13, subOn ? '#9dffe4' : 'rgba(197,234,255,0.88)', 'center', '700');
     }
-    // 右：设置齿轮 + 好友榜（底部并排）
+    // 右：设置齿轮 + 好友榜（底部并排）；好友榜入口 2026-12-29 起隐藏（老泡儿选 B：单机隐私承诺锁死用不了，等联网版再开 HANDLE_FRIENDS_ENABLED）
     const sg = L.settings;
     uiGlass(ctx, sg.x - sg.w / 2, sg.y - sg.h / 2, sg.w, sg.h, 9, 0.45);
     uiGear(ctx, sg.x, sg.y, 8, 'rgba(197,234,255,0.78)');
-    const fr = L.friends;
-    uiGlass(ctx, fr.x - fr.w / 2, fr.y - fr.h / 2, fr.w, fr.h, 10, 0.45);
-    uiTrophy(ctx, fr.x - fr.w / 2 + 16, fr.y, 7, 'rgba(255,213,77,0.88)');
-    text(ctx, t('friendsEntry'), fr.x - fr.w / 2 + 28, fr.y, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    if (HANDLE_FRIENDS_ENABLED) {
+        const fr = L.friends;
+        uiGlass(ctx, fr.x - fr.w / 2, fr.y - fr.h / 2, fr.w, fr.h, 10, 0.45);
+        uiTrophy(ctx, fr.x - fr.w / 2 + 16, fr.y, 7, 'rgba(255,213,77,0.88)');
+        text(ctx, t('friendsEntry'), fr.x - fr.w / 2 + 28, fr.y, 13, 'rgba(197,234,255,0.88)', 'left', '700');
+    }
     // 左上帮助入口（小问号，不抢眼）+ 底部落款 / 隐私保护指引（小字）
     const hp = L.help;
     uiGlass(ctx, hp.x - hp.w / 2, hp.y - hp.h / 2, hp.w, hp.h, 9, 0.45);
@@ -10081,7 +10089,7 @@ function boot() {
     const control = { fire: false, restart: false, joyId: -1, joyX: 0, joyY: 0 };
     const app = {
         game: null, hud, control, surface, level: 1, round: 1,
-        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel,
+        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,
         sharePending: false, sharePendingAt: 0, // 分享面板拉起期间冻结对局（老泡儿 2026-12-28）
         reviveArmed: false, // 分享完成、复活资格就绪，等玩家自己点「点此复活」（老泡儿 2026-12-28）
  generating: false,
@@ -10641,7 +10649,7 @@ function boot() {
             if (nearHome(HOME_BEST, tx, ty)) { openHomePanel('records'); return true; }
             if (nearHome(HOME_HELP, tx, ty)) { openHomePanel('help'); return true; }
             if (nearHome(HOME_SETTINGS, tx, ty)) { if (app.screen === 'playing') return true; openHomePanel('settings'); return true; }
-            if (nearHome(HOME_FRIENDS, tx, ty)) { openFriendsPanel(); return true; }
+            if (HANDLE_FRIENDS_ENABLED && nearHome(HOME_FRIENDS, tx, ty)) { openFriendsPanel(); return true; } // 好友榜入口 2026-12-29 隐藏（老泡儿选 B）
             if (nearHome(HOME_SUBSCRIBE, tx, ty)) {
                 // 订阅消息必须在「用户点击的 touchend」同步栈里申请（小游戏端硬规矩，老泡儿 2026-12-29 真机踩坑）：
                 // 这里 touchstart 只记一笔，真正的 requestSubscribeMessage 在 boot 的 onTouchEnd 里同步调
@@ -11387,7 +11395,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                                                 url: SUBSCRIBE_API,
                                                 method: 'POST',
                                                 header: { 'content-type': 'application/json' },
-                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.4', page: '' },
+                                                data: { action: 'register', code: code, tmplId: SUBSCRIBE_TMPL_ID, ver: '1.0.5', page: '' },
                                                 success: (res) => { subscribeState.registered = (res && res.statusCode === 200 && res.data && res.data.ok) ? 'ok' : ('fail:' + (res && res.statusCode)); },
                                                 fail: (err) => { subscribeState.registered = 'fail:' + ((err && err.errMsg) || ''); }
                                             });
@@ -11593,6 +11601,7 @@ Object.defineProperty(globalThis.__mazeTest, 'VIEW_H', { get: () => VIEW_H, enum
 globalThis.__mazeTest.tapHelpStep = tapHelpStep;
 globalThis.__mazeTest.HOME_SETTINGS = HOME_SETTINGS;
 globalThis.__mazeTest.HOME_FRIENDS = HOME_FRIENDS;
+globalThis.__mazeTest.HANDLE_FRIENDS_ENABLED = HANDLE_FRIENDS_ENABLED;
 globalThis.__mazeTest.HOME_SUBSCRIBE = HOME_SUBSCRIBE;
 globalThis.__mazeTest.HOME_PRIVACY = HOME_PRIVACY;
 globalThis.__mazeTest.drawFriendsPanel = drawFriendsPanel;
