@@ -285,11 +285,15 @@ try {
   // 继续下一关：本关统计必须归零（失误/连击峰值/复活次数不跨关串）
   tapAt(640, 618);
   const perLevelResetOK = st.phase === 'playing' && st.mistakes === 0 && st.comboPeak === 0 && st.revives === 0;
+  // Issue #9 首页展示（验收项④第4点）：回主页渲染，通缉令上必须画出勋章墙 + 战绩行，解锁数 > 0
+  dbg.goToMenu();
+  for (let i = 0; i < 3; i++) { t += 16; const cb = raf; raf = null; if (cb) cb(t); }
+  const homeStatsOK = TEXTS.some(x => /^最高 \d+ 分 · 生涯击杀 \d+ 名 · 勋章 [1-7]\/7$/.test(x));
 
   const renderErr = st.renderErr || '';
   const ok = missing.length === 0 && qCentered && noSubtitle && !renderErr && playNPC < 100 && playScore > 0 && voicePlayed && reviveOK && timelineOK && appMsgOK &&
     launchFromSub && sceneNormal && sceneBack && subEmptyToast && subOK && gameClubOK && privacyOK &&
-    posterOK && perLevelResetOK;
+    posterOK && perLevelResetOK && homeStatsOK;
   console.log(JSON.stringify({
     ok,
     realDevice: REAL_DEVICE,
@@ -317,7 +321,7 @@ try {
     },
     issue9: {
       winPhase, firstBlood, killPersisted, unlockedPersisted, bestPersisted,
-      posterSizeOK, posterTextOK, posterShareOK, posterOK, perLevelResetOK,
+      posterSizeOK, posterTextOK, posterShareOK, posterOK, perLevelResetOK, homeStatsOK,
       posterTexts: POSTER_TEXTS, shareCall: shareCall || null, storage: STORAGE
     },
     issue3: {

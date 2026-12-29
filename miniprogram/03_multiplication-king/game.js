@@ -1306,12 +1306,20 @@
         drawSheriffStar(894, 88, 15, '#ffe9a0', '#8a5a1a');
         // 画像框 + 半身警长特写（枪顶帽檐）
         ctx.fillStyle = 'rgba(70,48,20,.4)'; ctx.strokeStyle = '#4a3016'; ctx.lineWidth = 4;
-        roundRect(440, 170, 400, 280, 6); ctx.fill(); ctx.stroke();
-        drawSheriffBust(640, 170, 280, 3);
+        roundRect(440, 170, 400, 240, 6); ctx.fill(); ctx.stroke();
+        drawSheriffBust(640, 170, 240, 3);
         ctx.strokeStyle = 'rgba(255,240,200,.4)'; ctx.lineWidth = 2;
-        roundRect(446, 176, 388, 268, 4); ctx.stroke();
-        ctx.fillStyle = '#5e421f'; ctx.font = '17px sans-serif';
-        ctx.fillText('七关递进 · 从清晨打到黎明决战', 640, 474);
+        roundRect(446, 176, 388, 228, 4); ctx.stroke();
+        // Issue #9 首页勋章墙 + 战绩：进菜单即可晒（已解锁金色带星、未解锁暗灰描边）
+        var achN = unlockedIds().length, achR = 13, achGap = 30, achY = 432, achX0 = 640 - 3 * achGap;
+        for (var ai = 0; ai < ACHIEVEMENTS.length; ai++) {
+          var ax = achX0 + ai * achGap, got = !!state.unlocked[ACHIEVEMENTS[ai].id];
+          ctx.beginPath(); ctx.arc(ax, achY, achR, 0, Math.PI * 2);
+          if (got) { ctx.fillStyle = '#ffd76a'; ctx.fill(); ctx.strokeStyle = '#8a5a1a'; ctx.lineWidth = 2; ctx.stroke(); drawSheriffStar(ax, achY, 6, '#8a5a1a', '#8a5a1a'); }
+          else { ctx.fillStyle = 'rgba(90,60,30,.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(90,60,30,.38)'; ctx.lineWidth = 2; ctx.stroke(); }
+        }
+        ctx.fillStyle = '#5e421f'; ctx.font = '15px sans-serif';
+        ctx.fillText('最高 ' + state.best + ' 分 · 生涯击杀 ' + state.lifetimeKills + ' 名 · 勋章 ' + achN + '/7', 640, 468);
         // 标题：三层金渐变
         ctx.font = 'bold 46px sans-serif';
         ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText('乘法格斗王', 643, 527);
