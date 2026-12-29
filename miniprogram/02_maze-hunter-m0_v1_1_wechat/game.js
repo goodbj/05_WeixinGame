@@ -9493,7 +9493,7 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };
     const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
-    const OVERLAY_SHARE = { x: 156, y: 458, w: 200, h: 26 };
+    const OVERLAY_SHARE = { x: 156, y: 413, w: 200, h: 34 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
     const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
@@ -9587,15 +9587,15 @@ function drawOverlay(ctx, app) {
     roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
     text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
     // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
-    // 保留 tapRestart 下方空位，将来接回”看广告续命”只需在此补回按钮绘制 + OVERLAY_AD 命中。
-    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
-    // 分享我的成就（合规方案一，2026-12-29）：结算页左下角小按钮，不承诺奖励、不红点，
+    // 续命按钮原位置（cy+128 高 34）现给合规「分享我的成就」，仍在 318 高结算卡内（卡底 cy+192）。
+    // 分享我的成就（合规方案一，2026-12-29）：不承诺奖励、不红点，
     // 点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
     const shareLabel = t('shareAchievement');
-    uiGlass(ctx, cx - 100, cy + 196, 200, 26, 9, 0.42);
+    uiGlass(ctx, cx - 100, cy + 128, 200, 34, 10, 0.55);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.5)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99.5, cy + 196.5, 199, 25, 9); ctx.stroke(); ctx.restore();
-    text(ctx, shareLabel, cx, cy + 209, 10, '#b5d8f0', 'center', '600');
+    roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke(); ctx.restore();
+    text(ctx, shareLabel, cx, cy + 145, 12, '#b5d8f0', 'center', '600');
+    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
 }
 /** 摄像机目标位置：地图比视口大时跟随本机玩家插值后的连续头坐标，玩家始终居中；
@@ -10674,7 +10674,8 @@ function boot() {
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
-        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、看广告续命），点屏幕其他位置一律吞掉
+        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就），点屏幕其他位置一律吞掉
+        //    选 C：续命入口已整条下线，OVERLAY_AD 不再参与命中（否则会盖住同位置的分享按钮）
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
             // 横屏结算卡按 overlayFit() 缩放居中（drawOverlay 同口径），命中点先逆变换回未缩放坐标
             const _of = overlayFit();
@@ -10687,10 +10688,6 @@ function boot() {
                 return true;
             }
             if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
-            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {
-                // 选 C：续命入口已下线（分享复活/看广告续命均不露出），点此处只吞掉不做任何事
-                return true;
-            }
             // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
             if (nearRect(OVERLAY_SHARE, ovx, ovy)) {
                 try { beginSharePause(); } catch (e) {}

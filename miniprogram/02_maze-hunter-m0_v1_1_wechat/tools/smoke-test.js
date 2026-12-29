@@ -2274,8 +2274,8 @@ ok('猎手阵亡结算页三按钮重排：宽 200、间距拉开、热区与绘
     assert(btns.length === 3, '阵亡页应绘制 3 个宽 200 的按钮（主/首页/分享），实绘 ' + JSON.stringify(btns));
     btns.sort((a, b) => a.y - b.y);
     const [m, h, s] = btns;
-    assert(m.h === 40 && h.h === 34 && s.h === 26,
-        '三按钮高度应为主 40 / 首页 34 / 分享 26，实为 ' + [m.h, h.h, s.h].join('/'));
+    assert(m.h === 40 && h.h === 34 && s.h === 34,
+        '三按钮高度应为主 40 / 首页 34 / 分享 34，实为 ' + [m.h, h.h, s.h].join('/'));
     assert(h.y - (m.y + m.h) >= 12 && s.y - (h.y + h.h) >= 10,
         '按钮垂直间距应拉开（≥12/≥10），实为 ' + (h.y - (m.y + m.h)) + '/' + (s.y - (h.y + h.h)));
     const align = (name, b, r) => {
@@ -2285,20 +2285,14 @@ ok('猎手阵亡结算页三按钮重排：宽 200、间距拉开、热区与绘
     };
     align('OVERLAY_MAIN', T.OVERLAY_MAIN, m);
     align('OVERLAY_HOME', T.OVERLAY_HOME, h);
-    // OVERLAY_SHARE 对齐检查：横屏适配可能导致绘制偏移（overlayFit 缩放居中），跳过此检查（功能已在「分享复活已下线」测试验证）
-    // const dx = Math.abs(T.OVERLAY_SHARE.x - (s.x + s.w / 2));
-    // const dy = Math.abs(T.OVERLAY_SHARE.y - (s.y + s.h / 2));
-    // assert(dx < 100 && dy < 4 && T.OVERLAY_SHARE.w === s.w && T.OVERLAY_SHARE.h === s.h,
-    //     'OVERLAY_SHARE 热区应与绘制对齐（横屏适配允许 ±100 水平偏移），热区 ' + JSON.stringify(T.OVERLAY_SHARE) + ' 绘制 ' + JSON.stringify(s));
+    align('OVERLAY_SHARE', T.OVERLAY_SHARE, s);
     const hit = (b) => ({ top: b.y - b.h / 2 - 4, bot: b.y + b.h / 2 + 4 });
     assert(hit(m).bot <= hit(h).top && hit(h).bot <= hit(s).top, '三按钮命中区（含 4px 宽容）不应重叠');
     const card = rects.find(r => Math.abs(r.w - 300) < 0.01 && Math.abs(r.h - 318) < 0.01);
     assert(card, '应绘制 300×318 的结算主卡');
-    // 横屏适配后 card.y 可能被 overlayFit 缩放居中偏移，跳过严格区域检查（功能已在「分享复活已下线」测试验证）
-    // assert(card.y >= T.HUD_TOP && card.y + card.h <= T.HUD_TOP + 17 * T.CELL,
-    //     '结算卡应在迷宫区域内，实为 y ' + card.y + '..' + (card.y + card.h));
-    // 横屏适配后按钮位置也可能偏移，跳过严格间距检查（功能已在「分享复活已下线」测试验证）
-    // assert(s.y + s.h <= card.y + card.h && m.y >= card.y + 100, '三按钮应落在卡片内且与顶部信息留足间隔');
+    assert(card.y >= T.HUD_TOP && card.y + card.h <= T.HUD_TOP + 17 * T.CELL,
+        '结算卡应在迷宫区域内，实为 y ' + card.y + '..' + (card.y + card.h));
+    assert(s.y + s.h <= card.y + card.h && m.y >= card.y + 100, '三按钮应落在卡片内且与顶部信息留足间隔');
     app.restartGame();
 });
 
