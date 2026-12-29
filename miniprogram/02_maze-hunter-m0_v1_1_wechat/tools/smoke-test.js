@@ -4536,6 +4536,24 @@ ok('横屏首页全宽专属布局（老泡儿 2026-12-28 截图定稿）：左�
     app.closeHomePanel();
 });
 
+ok('横屏小图列数锁 17（老泡儿 2026-12-29 实机 18 列 bug）：iPhone 类宽屏 844×390 dpr3 横屏小图应定稿 17×13，屏幕更宽不拉成 18 列', () => {
+    // 老泡儿实机：开发者工具模拟 iPhone 横屏（844×390 逻辑，dpr3 → 2532×1170 物理）。
+    // 修复前 wideViewCols 按宽高比算出 18 列 → VIEW_W=432、getSingleMapOpts 返回 18 列；
+    // 修复后小图列数钳到 17（VIEW_W=408、生成 17×13），中/大图仍随视口宽高比自适不动。
+    const env = makeWxEnv({ getWindowInfo: () => ({ windowWidth: 844, windowHeight: 390, pixelRatio: 3 }) });
+    const T = env.T, app = env.app, L = env.sb.__wxLayout;
+    assert(T.HUD_TOP === 0 && T.MAP_ROWS === 13, 'iPhone 横屏应启用横屏专属布局（HUD_TOP=0/竖向13行），实为 ' + T.HUD_TOP + '/' + T.MAP_ROWS);
+    assert(T.VIEW_W === 17 * T.CELL, 'iPhone 横屏小图 VIEW_W 应钳到 17 列（408），实为 ' + T.VIEW_W);
+    assert(JSON.stringify(T.getSingleMapOpts()) === JSON.stringify({ cols: 17, rows: 13 }),
+        'iPhone 横屏小图 getSingleMapOpts 应锁 17×13，实为 ' + JSON.stringify(T.getSingleMapOpts()));
+    assert(app.game.maze.cols === 17 && app.game.maze.rows === 13,
+        'iPhone 横屏启动模板应生成 17×13，实为 ' + app.game.maze.cols + '×' + app.game.maze.rows);
+    // 中/大图横屏不受影响：仍按视口宽高比自适（不是固定 17）
+    T.mapSizeCycle('medium');
+    assert(T.getSingleMapOpts().cols === T.MAP_PRESETS.medium.cols, '中图横屏仍走 MAP_PRESETS 自适，实为 ' + JSON.stringify(T.getSingleMapOpts()));
+    T.mapSizeCycle('small');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
 process.exit(fail > 0 ? 1 : 0);
 

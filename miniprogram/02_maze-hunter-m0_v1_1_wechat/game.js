@@ -3108,9 +3108,15 @@ if (typeof globalThis !== 'undefined') {
     let MAP_SIZE = "small";
     const getSingleMapOpts = () => {
         if (MAP_SIZE === 'small') {
-            // 横屏专属布局（老泡儿 2026-12-28）：小图按视口列数拉宽（17×13，16:9 横屏 13×13），竖屏仍是 13×17
+            // 横屏专属布局（老泡儿 2026-12-28）：小图按视口列数拉宽（17×13），竖屏仍是 13×17。
+            // 2026-12-29 修复①：横屏小图行数写死 LAND_MAP_ROWS=13，不能用 MAP_ROWS——生成时序里 MAP_ROWS
+            //   可能还是 BASE_MAP_ROWS=17，会生成 17 行却塞进 13 行视口，格子被纵向压扁（老泡儿 PC 横屏小图 bug）。
+            // 2026-12-29 修复②：横屏小图列数钳到 17，不随视口宽高比继续拉宽——老泡儿实机（iPhone 类宽屏）
+            //   wideViewCols 会算 18 列，横屏小图应定稿 17×13，屏幕更宽也不再多列（宽屏机型要 17 格，非 18）。
+            //   下限 MAP_COLS=13 保 16:9 窄横屏（wideViewCols 已自保下限，这里再钳一次双保险）。
             const cols = Math.round(VIEW_W / CELL);
-            if (cols > MAP_COLS || MAP_ROWS !== BASE_MAP_ROWS) return { cols: Math.max(cols, MAP_COLS), rows: MAP_ROWS };
+            const landCols = Math.max(MAP_COLS, Math.min(cols, 17));
+            if (cols > MAP_COLS || MAP_ROWS !== BASE_MAP_ROWS) return { cols: landCols, rows: LAND_MAP_ROWS };
             return null;
         }
         return { cols: MAP_PRESETS[MAP_SIZE].cols, rows: MAP_PRESETS[MAP_SIZE].rows };
@@ -7014,7 +7020,9 @@ function createWechatSurface(wx) {
         // 竖屏（非横屏）定稿原样：13×17 + 顶部 64 + 600 高，一律不动。
         const land = layout.physW > layout.physH * 1.15;
         if (land) {
-            const cols = wideViewCols(layout.physW, layout.physH, layout.dpr);
+            // 横屏列数：中/大图按视口宽高比自适（wideViewCols）；小图定稿 17x13，屏幕更宽也不再多列（老泡儿 2026-12-29 实机 18 列 -> 要 17）
+            const rawCols = wideViewCols(layout.physW, layout.physH, layout.dpr);
+            const cols = (typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? Math.max(MAP_COLS, Math.min(rawCols, 17)) : rawCols;
             const viewW = cols * CELL;
             if (VIEW_W !== viewW) VIEW_W = viewW;
             if (MAP_ROWS !== LAND_MAP_ROWS) MAP_ROWS = LAND_MAP_ROWS;
@@ -11139,7 +11147,8 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         // 首页整页按 homeFit() 缩进 312 高（k=312/600）。原生按钮/分享键跟着对位。
         const physW = Math.round(ww * dpr), physH = Math.round(wh * dpr);
         const land = physW > physH * 1.15;
-        const vw = land ? wideViewCols(physW, physH, dpr) * CELL : BASE_VIEW_W;
+        const rawCols = wideViewCols(physW, physH, dpr);
+        const vw = land ? ((typeof MAP_SIZE !== "undefined" && MAP_SIZE === "small") ? Math.max(MAP_COLS, Math.min(rawCols, 17)) : rawCols) * CELL : BASE_VIEW_W;
         const vh = land ? LAND_VIEW_H : BASE_VIEW_H;
         const sc = land ? (physH / LAND_VIEW_H) / dpr : Math.min(ww / vw, wh / vh);
         const k = land ? LAND_VIEW_H / BASE_VIEW_H : 1;
