@@ -3121,6 +3121,7 @@ if (typeof globalThis !== 'undefined') {
         TUNING.killsToWin = p.killsToWin;
         TUNING.enemiesOnField = p.enemiesOnField;
         TUNING.targetSearchRange = p.targetSearchRange;
+        TUNING.maxFruits = p.maxFruits || 1; // 场景最多同时星果数（小1 / 中3 / 大5）
     };
     const mapSizeCycle = (next) => {
         if (['small', 'medium', 'large'].indexOf(next) < 0) return;
@@ -3444,6 +3445,7 @@ const TUNING = {
     fruitMaxBonus: 15,  // 尾巴到上限吃星果：不长节，转加分奖励
     fruitIntervalMin: 30, // 场上循环间隔下限 30 秒（原来 60，加频缓解难度拉陡后的枯燥）
     fruitIntervalMax: 90, // 场上循环间隔上限 90 秒（原来 180，加频）
+    maxFruits: 1,      // 场景最多同时出现的星果数（默认 1；单机三档由 map{Small,Medium,Large}MaxFruits 覆盖）
     baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（1-1 基准 9；applyLevel 按 speedScale=关卡倍率×轮数倍率同步提速，子弹永远追得上单头）
@@ -3469,7 +3471,7 @@ const TUNING = {
 };
 // 五关难度变量组：只列敌人压迫类 + 整体速度，玩家容错类（命/复活保护/预警）保持默认。
 // 梯度大幅拉陡：第1关略收紧、第5关狠一截（speed 1.0→1.8、追人1/10→1/1.6、开火2.2→0.35、追尾25s/35→3s/48）。
-    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000},"medium":{"cols":26,"rows":34,"enemiesOnField":10,"killsToWin":20,"targetSearchRange":14},"large":{"cols":40,"rows":40,"enemiesOnField":20,"killsToWin":40,"targetSearchRange":16}};
+    const MAP_PRESETS = {"small":{"cols":13,"rows":17,"enemiesOnField":3,"killsToWin":10,"targetSearchRange":1000,"maxFruits":1},"medium":{"cols":26,"rows":34,"enemiesOnField":10,"killsToWin":20,"targetSearchRange":14,"maxFruits":3},"large":{"cols":40,"rows":40,"enemiesOnField":20,"killsToWin":40,"targetSearchRange":16,"maxFruits":5}};
     const MAP_PRESET_ORDER = ["small","medium","large"];
     const MAP_DEFAULT_SIZE = "small";
     // 集中难度配置（tuning.env）：改这一个文件即可全局调难度，无需翻找 TUNING
@@ -6661,7 +6663,7 @@ class Game {
         }
     }
     spawnFruit() {
-        if (this.fruits.length >= 1) return; // 第 4 条：画面最多同时 1 颗星果
+        if (this.fruits.length >= (TUNING.maxFruits || 1)) return; // 场景最多同时 maxFruits 颗星果（单机三档由 map*MaxFruits 覆盖）
         for (let tries = 0; tries < 60; tries++) {
             const x = 1 + this.rng.int(this.maze.cols - 2);
             const y = 1 + this.rng.int(this.maze.rows - 2);

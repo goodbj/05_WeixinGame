@@ -3864,6 +3864,46 @@ ok('只剩一个头必刷果：玩家 1 节且场上无果 → updateFruits 立�
     assert(g3.fruits.length === 1, '场上已有果不应重复刷，实为 ' + g3.fruits.length);
 });
 
+// ===== 老泡儿 2026-12-29：星果最大数量随地图档位（小1 / 中3 / 大5，tuning.env 可调）=====
+ok('星果最大数量随地图档位：小图最多1颗、中图最多3颗、大图最多5颗（spawnFruit 按 TUNING.maxFruits 上限）', () => {
+    const t = sandbox.__mazeTest;
+    // MAP_PRESETS 三档应带 maxFruits
+    assert(t.MAP_PRESETS.small.maxFruits === 1, '小图 maxFruits 应为 1，实为 ' + t.MAP_PRESETS.small.maxFruits);
+    assert(t.MAP_PRESETS.medium.maxFruits === 3, '中图 maxFruits 应为 3，实为 ' + t.MAP_PRESETS.medium.maxFruits);
+    assert(t.MAP_PRESETS.large.maxFruits === 5, '大图 maxFruits 应为 5，实为 ' + t.MAP_PRESETS.large.maxFruits);
+    const seed = 4242;
+    const g = t.createGame(t.generateMaze(seed), seed);
+    // ① 小图：spawnFruit 连刷封顶 1 颗
+    t.mapSizeCycle('small');
+    assert(t.TUNING.maxFruits === 1, '小图档 TUNING.maxFruits 应为 1，实为 ' + t.TUNING.maxFruits);
+    g.fruits.length = 0;
+    for (let i = 0; i < 8; i++) g.spawnFruit();
+    assert(g.fruits.length === 1, '小图档连刷应封顶 1 颗，实为 ' + g.fruits.length);
+    // ② 中图：封顶 3 颗
+    t.mapSizeCycle('medium');
+    assert(t.TUNING.maxFruits === 3, '切中图后 TUNING.maxFruits 应为 3，实为 ' + t.TUNING.maxFruits);
+    g.fruits.length = 0;
+    for (let i = 0; i < 8; i++) g.spawnFruit();
+    assert(g.fruits.length === 3, '中图档连刷应封顶 3 颗，实为 ' + g.fruits.length);
+    // ③ 大图：封顶 5 颗
+    t.mapSizeCycle('large');
+    assert(t.TUNING.maxFruits === 5, '切大图后 TUNING.maxFruits 应为 5，实为 ' + t.TUNING.maxFruits);
+    g.fruits.length = 0;
+    for (let i = 0; i < 10; i++) g.spawnFruit();
+    assert(g.fruits.length === 5, '大图档连刷应封顶 5 颗，实为 ' + g.fruits.length);
+    // ④ updateFruits 也不越上限：中图场上已有 3 颗，fruitTimer 归 0 也不多刷
+    t.mapSizeCycle('medium');
+    g.fruits.length = 0;
+    for (let i = 0; i < 8; i++) g.spawnFruit();
+    assert(g.fruits.length === 3, '中图档重摆应为 3 颗，实为 ' + g.fruits.length);
+    g.fruitTimer = 0;
+    g.updateFruits(0.016);
+    assert(g.fruits.length === 3, '中图档 updateFruits 不应突破 3 颗上限，实为 ' + g.fruits.length);
+    // ⑤ 切回小图复原，别把全局档位留给后面的测试
+    t.mapSizeCycle('small');
+    assert(t.TUNING.maxFruits === 1, '切回小图后 TUNING.maxFruits 应为 1，实为 ' + t.TUNING.maxFruits);
+});
+
 // ===== 老泡儿 2026-12-28：暴走期间整段持续沙沙 + 恐怖感加强 =====
 ok('暴走音床：整段狂暴期间持续沙沙 + 低鸣恐怖底噪（updateRage 按狂暴进出自动开关），不再只响一遍', () => {
     let oscCount = 0, noiseCount = 0;

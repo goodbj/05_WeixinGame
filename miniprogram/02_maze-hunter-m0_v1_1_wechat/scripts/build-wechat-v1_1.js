@@ -56,18 +56,21 @@ const MAP_PRESETS = (() => {
             enemiesOnField: n('mapSmallEnemiesOnField', 3),
             killsToWin: n('mapSmallKillsToWin', 10),
             targetSearchRange: n('mapSmallTargetSearchRange', 1000),
+            maxFruits: n('mapSmallMaxFruits', 1),
         },
         medium: {
             cols: n('mapMediumCols', 26), rows: n('mapMediumRows', 34),
             enemiesOnField: n('mapMediumEnemiesOnField', 6),
             killsToWin: n('mapMediumKillsToWin', 20),
             targetSearchRange: n('mapMediumTargetSearchRange', 14),
+            maxFruits: n('mapMediumMaxFruits', 3),
         },
         large: {
             cols: n('mapLargeCols', 40), rows: n('mapLargeRows', 40),
             enemiesOnField: n('mapLargeEnemiesOnField', 10),
             killsToWin: n('mapLargeKillsToWin', 30),
             targetSearchRange: n('mapLargeTargetSearchRange', 16),
+            maxFruits: n('mapLargeMaxFruits', 5),
         },
     };
 })();
@@ -5175,6 +5178,7 @@ const devNetIifeSrc = `
         TUNING.killsToWin = p.killsToWin;
         TUNING.enemiesOnField = p.enemiesOnField;
         TUNING.targetSearchRange = p.targetSearchRange;
+        TUNING.maxFruits = p.maxFruits || 1; // 场景最多同时星果数（小1 / 中3 / 大5）
     };
     const mapSizeCycle = (next) => {
         if (['small', 'medium', 'large'].indexOf(next) < 0) return;

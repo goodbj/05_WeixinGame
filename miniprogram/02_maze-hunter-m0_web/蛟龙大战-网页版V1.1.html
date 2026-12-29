@@ -3216,6 +3216,7 @@ const TUNING = {
     fruitMaxBonus: 15,  // 尾巴到上限吃星果：不长节，转加分奖励
     fruitIntervalMin: 30, // 场上循环间隔下限 30 秒（原来 60，加频缓解难度拉陡后的枯燥）
     fruitIntervalMax: 90, // 场上循环间隔上限 90 秒（原来 180，加频）
+    maxFruits: 1,      // 场景最多同时出现的星果数（默认 1；单机三档由 map{Small,Medium,Large}MaxFruits 覆盖）
     baseSpeed: 2.2,        // 格/秒，8 节 = 100% 基准速度
     speedStep: 0.2,       // 每减少一节速度 +20%（直接按节数算，与是否被击中无关）
     bulletSpeed: 9, // 格/秒，NPC 弹速（1-1 基准 9；applyLevel 按 speedScale=关卡倍率×轮数倍率同步提速，子弹永远追得上单头）
@@ -5261,7 +5262,7 @@ class Game {
         }
     }
     spawnFruit() {
-        if (this.fruits.length >= 1) return; // 第 4 条：画面最多同时 1 颗星果
+        if (this.fruits.length >= (TUNING.maxFruits || 1)) return; // 场景最多同时 maxFruits 颗星果（单机三档由 map*MaxFruits 覆盖）
         for (let tries = 0; tries < 60; tries++) {
             const x = 1 + this.rng.int(this.maze.cols - 2);
             const y = 1 + this.rng.int(this.maze.rows - 2);
