@@ -84,10 +84,12 @@ server/
      好友榜只列「玩过并上报过分数」的微信好友，没有好友数据时显示空态「还没有好友数据」，调用失败才显示「好友榜暂时不可用」。
    - **小体验**：局内 `wx.setKeepScreenOn(true)`（回首页关）、扣命 `wx.vibrateShort({type:'medium'})`、
      热启动 `wx.onShow(res)` 读 query 记分享来源 `maze-hunter-launch-from`。
-9. **分享复活（老泡儿 2026-12-28）**：流量主还没开通，阵亡页「看广告续命」先停用（`__mazeAd` 代码原样留在 wxCommon），
-   按钮改「分享复活」：点它 `wx.shareAppMessage` 拉起转发好友，分享面板关掉回来（`wx.onShow`）或 2.5 秒兜底即复活；
-   朋友圈走右上角菜单（`onShareTimeline` 记一笔），分享后回到前台且还停在阵亡页也照样复活；每轮续命次数上限不变。
-   流量主开通后：回填 `AD_UNIT_ID` + wxCommon 里 `MAZE_REVIVE_BY_AD = true` 即切回看广告续命。构建脚本 4y4 段做替换，勿手改 `game.js`。
+9. **分享复活已下线（老泡儿 2026-12-29 选 C）**：微信小游戏运营规范 2.5.1 禁止「分享换奖励」，原「分享复活」入口违规，
+   整条下线。阵亡页不再有续命入口，只保留「下一关/再来一局」+「返回首页」+ 新增合规「分享我的成就」：
+   点它 `wx.shareAppMessage` 拉起转发（`title` 报关卡、`imageUrl` 用 5:4 卡面、`query=from=share&invite=1`），
+   **不承诺任何奖励、不复活、不红点**，纯成就炫耀。看广告续命代码（`__mazeAd` + `MAZE_REVIVE_BY_AD=false` + 空 `AD_UNIT_ID`）
+   原样保留在 wxCommon，流量主开通后回填 `AD_UNIT_ID` 并置 `MAZE_REVIVE_BY_AD = true` 即切回。
+   `reviveReady`/`reviveReadyTip` 两个分享复活专属文案已清空。构建脚本 4y4 段做替换，勿手改 `game.js`。
 10. **订阅消息（老泡儿 2026-12-28）**：MP 后台「功能 → 订阅消息」已添加一次性模板 **「版本更新提醒」**
     （`priTmplId = U7IDMYTysDtvHHNhcpGevAb1F3HBcReHtf4ae4blsYE`，原随手加的「排名下降提醒」已删）。
     模板字段：`character_string1` 版本号 / `thing7` 更新内容 / `date3` 更新日期 / `time4` 更新时间 / `thing5` 温馨提示。

@@ -2104,9 +2104,20 @@ function drawTouchControls(ctx, app) {
     const win = game.phase === 'victory';
     const key = win ? UIK.teal : UIK.coral;
     const keySoft = win ? 'rgba(49,226,200,' : 'rgba(255,94,122,';
-    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿
+    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿（横屏专属布局下连两侧留白一起暗掉）
+    const _side = HUD_TOP === 0 ? sideLayout() : null;
+    const _lx = _side ? -_side.leftW : 0;
+    const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;
     ctx.fillStyle = 'rgba(4,14,21,0.82)';
-    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);
+    ctx.fillRect(_lx, HUD_TOP, _lw, MAP_ROWS * CELL);
+    // 横屏专属布局（VIEW_H=312）：318 高结算卡按 overlayFit() 收一点并居中（竖屏 of=null 原样不动）
+    const _of = overlayFit();
+    if (_of) {
+        ctx.save();
+        ctx.translate(_of.cx, _of.screenCy);
+        ctx.scale(_of.k, _of.k);
+        ctx.translate(-_of.cx, -_of.cardCy);
+    }
     // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光
     ctx.save();
     ctx.shadowColor = keySoft + '0.45)'; ctx.shadowBlur = 26;
@@ -2170,15 +2181,17 @@ function drawTouchControls(ctx, app) {
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
     text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
-    // 失败时：看广告续命（预留接口，y cy+128 高 36，热区 OVERLAY_AD 对齐）
-    if (!win) {
-        uiGlass(ctx, cx - 100, cy + 128, 200, 36, 10, 0.7);
-        ctx.save(); ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 35, 10); ctx.stroke(); ctx.restore();
-        // 分享完成后按钮换成「点此复活」：分享完不自动复活，玩家自己按一下才开始（老泡儿 2026-12-28）
-        text(ctx, (app && app.reviveArmed) ? t('reviveReady') : t('reviveAd'), cx, cy + 146, 12, '#d2c4ff', 'center', '700');
-    }
+    // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
+    // 保留 tapRestart 下方空位，将来接回”看广告续命”只需在此补回按钮绘制 + OVERLAY_AD 命中。
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
+    // 分享我的成就（合规方案一，2026-12-29）：结算页左下角小按钮，不承诺奖励、不红点，
+    // 点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
+    const shareLabel = t('shareAchievement');
+    uiGlass(ctx, cx - 100, cy + 196, 200, 26, 9, 0.42);
+    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.5)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 99.5, cy + 196.5, 199, 25, 9); ctx.stroke(); ctx.restore();
+    text(ctx, shareLabel, cx, cy + 209, 10, '#b5d8f0', 'center', '600');
+    if (_of) ctx.restore();
 }`;
     js = replaceFunction(js, 'drawOverlay', overlayNew);
 
@@ -4580,6 +4593,7 @@ function drawSettingsPanel(ctx, app) {
         '    const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };\r\n' +
         '    const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };\r\n' +
         '    const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };\r\n' +
+        '    const OVERLAY_SHARE = { x: 156, y: 458, w: 200, h: 26 };\r\n' +
         '    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };\r\n' +
         '    const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };\r\n' +
         '    const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };\r\n' +
@@ -4779,7 +4793,19 @@ function drawSettingsPanel(ctx, app) {
             }
             if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
             if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {
-                app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
+                // 选 C：续命入口已下线（分享复活/看广告续命均不露出），点此处只吞掉不做任何事
+                return true;
+            }
+            // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
+            if (nearRect(OVERLAY_SHARE, ovx, ovy)) {
+                try { beginSharePause(); } catch (e) {}
+                if (typeof wx.shareAppMessage === 'function') {
+                    wx.shareAppMessage({
+                        title: '蛟龙大战 · 我挑战了第 ' + app.level + ' 关，来一起盘它！',
+                        imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（自带品牌+得分，无复活表述）
+                        query: 'from=share&invite=1'
+                    });
+                }
                 return true;
             }
             return true;
@@ -5513,6 +5539,7 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
         'globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;\r\n' +
         'globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;\r\n' +
         'globalThis.__mazeTest.OVERLAY_AD = OVERLAY_AD;\r\n' +
+        'globalThis.__mazeTest.OVERLAY_SHARE = OVERLAY_SHARE;\r\n' +
         'globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;\r\n' +
         'globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;\r\n' +
         'globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;\r\n' +
@@ -5585,8 +5612,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     }
     if (typeof wx.onShareTimeline === 'function') {
         wx.onShareTimeline(() => {
-            // 分享朋友圈也算复活条件（老泡儿 2026-12-28）：记一笔，切回前台时结算
-            try { reviveState.timelineShared = true; reviveState.timelineCalls++; } catch (e) {}
+            // 朋友圈分享只做纯分享（选 C：不再给复活条件），面板拉起期间冻结对局
             try { beginSharePause(); } catch (e) {} // 朋友圈分享同样冻结对局（老泡儿 2026-12-28）
             return {
                 title: SHARE_TITLE,
@@ -5661,19 +5687,10 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             wx.onShow((res) => {
                 const q = (res && res.query) || {};
                 if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
-                // 分享回到前台（老泡儿 2026-12-28）：先解冻对局；分享复活只给资格、不自动复活，等玩家自己按「点此复活」。
-                // 局内分享时 beginSharePause 已把 screen 切到 paused，这里保持暂停，玩家按「继续游戏」才开跑。
+                // 分享回到前台（老泡儿 2026-12-28）：先解冻对局；选 C：不再按分享复活，只解冻并保持暂停，玩家按「继续游戏」才开跑。
+                // 局内分享时 beginSharePause 已把 screen 切到 paused，这里保持暂停。
                 try {
                     endSharePause();
-                    if (revivePendingCb) { finishRevive('onshow'); return; }
-                    if (reviveState.timelineShared) {
-                        reviveState.timelineShared = false;
-                        const app = globalThis.__mazeHunter;
-                        if (app && app.game && app.game.phase === 'dead' && typeof app.provideRevive === 'function') {
-                            reviveState.grantNext = true;
-                            app.provideRevive((ok) => { if (!ok) reviveState.grantNext = false; });
-                        }
-                    }
                 } catch (e) {}
             });
         }
@@ -5862,18 +5879,12 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
-    // ⑩ 分享复活（老泡儿 2026-12-28）：流量主还没开通，看广告续命先停用（__mazeAd 代码原样留着，MAZE_REVIVE_BY_AD 改 true + 填 AD_UNIT_ID 即切回）
-    //    点「分享复活」→ wx.shareAppMessage 拉起转发给好友；分享面板关掉回来（wx.onShow）或 2.5 秒兜底即复活。
-    //    朋友圈：小游戏只能走右上角菜单（onShareTimeline 已挂），从菜单分享后回到前台、还停在阵亡页也照样复活。
-    globalThis.MAZE_REVIVE_BY_AD = false; // 流量主开通后：填 AD_UNIT_ID + 改这里 true
-    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '', armed: false, sharePending: false };
-    let revivePendingCb = null, reviveTimer = null;
-    globalThis.__mazeReviveGranted = () => { reviveState.granted++; }; // boot 里的 grant() 实际续命时回调记数
+    // ⑩ 续命开关（老泡儿选 C，2026-12-29）：分享复活已下线，__mazeAd / MAZE_REVIVE_BY_AD / AD_UNIT_ID 代码原样留着，
+    //    流量主开通后回填 AD_UNIT_ID + MAZE_REVIVE_BY_AD=true 即切回看广告续命。
+    globalThis.MAZE_REVIVE_BY_AD = false;
     // 分享期间暂停对局（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
-    // ① 局内（phase=playing）点分享 → 直接切暂停卡，分享回来玩家自己按「继续游戏」才开跑；
-    // ② 阵亡页点「分享复活」→ 本来就停在阵亡页，不动 screen，只挂 sharePending 冻结主循环。
+    // 右上角菜单/朋友圈分享 → 面板拉起期间冻结对局，回来按「继续游戏」才开跑（选 C：不再触发复活）
     const beginSharePause = () => {
-        reviveState.sharePending = true;
         const app = globalThis.__mazeHunter;
         if (!app) return;
         app.sharePending = true;
@@ -5883,65 +5894,8 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         } catch (e) {}
     };
     const endSharePause = () => {
-        reviveState.sharePending = false;
         const app = globalThis.__mazeHunter;
         if (app) app.sharePending = false;
-    };
-    const finishRevive = (why) => {
-        if (!revivePendingCb) return;
-        revivePendingCb = null;
-        reviveState.pending = false;
-        reviveState.mode = '';
-        reviveState.result = why || 'shared';
-        if (reviveTimer) { clearTimeout(reviveTimer); reviveTimer = null; }
-        endSharePause();
-        // 老泡儿 2026-12-28：分享完成不自动复活——只给「复活资格」，玩家自己按「点此复活」才续命
-        // （之前 onShow/2.5s 兜底直接复活，分享面板还没关游戏就开跑，回来人已经死了）
-        reviveState.armed = true;
-        const app = globalThis.__mazeHunter;
-        if (app) {
-            app.reviveArmed = true;
-            try { if (typeof app.setBanner === 'function' && typeof t === 'function') app.setBanner(t('reviveReadyTip')); } catch (e) {}
-        }
-    };
-    globalThis.__mazeReviveByShare = (grant) => {
-        if (typeof grant !== 'function') return;
-        if (reviveState.grantNext) {
-            reviveState.grantNext = false;
-            revivePendingCb = grant;
-            reviveState.pending = true;
-            reviveState.mode = 'timeline';
-            finishRevive('timeline');
-            return;
-        }
-        revivePendingCb = grant;
-        reviveState.pending = true;
-        reviveState.mode = 'friend';
-        beginSharePause();
-        let called = false;
-        if (typeof wx.shareAppMessage === 'function') {
-            try {
-                wx.shareAppMessage({
-                    title: '蛟龙大战 · 帮我续一条命，一起盘它！',
-                    imageUrl: 'assets/share-friend-600x480.jpg',
-                    query: 'from=revive&invite=1'
-                });
-                reviveState.shareCalls++;
-                called = true;
-            } catch (e) {}
-        }
-        if (!called) {
-            // 没有分享 API（降级）：没得分享就直接复活，不用再点一次
-            revivePendingCb = null;
-            reviveState.pending = false;
-            reviveState.mode = '';
-            reviveState.result = 'direct';
-            endSharePause();
-            grant();
-            return;
-        }
-        if (reviveTimer) clearTimeout(reviveTimer);
-        reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
     };
     // ⑪ 订阅消息（老泡儿 2026-12-28）：MP 后台「版本更新提醒」一次性订阅模板
     //    模板字段：版本号 character_string1 / 更新内容 thing7 / 更新日期 date3 / 更新时间 time4 / 温馨提示 thing5
@@ -6113,7 +6067,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         club: clubState,
         privacy: privacyState,
         replay: replayState,
-        revive: reviveState,
+        // 选 C（2026-12-29）：分享复活已下线，revive 探针保留为 null（不再暴露 reviveState）；
+        // 流量主开通后回填看广告续命时可在此恢复。
+        revive: null,
         subscribe: subscribeState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
@@ -6132,35 +6088,35 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     else die('上架通用件：before-boot 锚点未找到');
 }
 
-// 4y4. 分享复活（老泡儿 2026-12-28）：流量主未开通，看广告续命先停用，改「分享好友 / 朋友圈复活」。
-//      网页真源 provideRevive 里只换广告调用这一处（__mazeAd 代码仍留在 wxCommon，MAZE_REVIVE_BY_AD=true 即切回）。
+// 4y4. 续命路径（老泡儿选 C，2026-12-29）：下线分享复活入口，保留看广告续命代码原样（__mazeAd / MAZE_REVIVE_BY_AD / AD_UNIT_ID），
+//      流量主开通后回填 AD_UNIT_ID + MAZE_REVIVE_BY_AD=true 即切回。不再触碰 wx.shareAppMessage / 分享文案。
 {
     const adCallOld = "            const ad = globalThis.__mazeAd;\r\n            if (ad && typeof ad.show === 'function') ad.show(grant);\r\n            else { setBanner(t('adSoon')); done(false); }";
     const adCallOldLf = adCallOld.replace(/\r\n/g, '\n');
     const adCallNew = [
-        "            // 分享完成后的复活资格（老泡儿 2026-12-28）：分享完不自动复活，玩家自己点「点此复活」才续命",
-        "            if (app.reviveArmed) { grant(); return; }",
-        "            // 老泡儿 2026-12-28：流量主未开通，看广告续命先停用；改分享复活（wxCommon 注入 __mazeReviveByShare）",
+        "            // 续命：看广告续命（流量主未开通时走下面的 done(false)，不卡续命入口）",
         "            if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {",
         "                globalThis.__mazeAd.show(grant);",
-        "            } else if (typeof globalThis.__mazeReviveByShare === 'function') {",
-        "                globalThis.__mazeReviveByShare(grant);",
         "            } else { setBanner(t('adSoon')); done(false); }",
     ].join('\r\n');
     if (js.includes(adCallOld)) js = js.replace(adCallOld, () => adCallNew);
     else if (js.includes(adCallOldLf)) js = js.replace(adCallOldLf, () => adCallNew.replace(/\r\n/g, '\n'));
-    else die('分享复活：provideRevive 广告调用锚点未找到');
-    // 文案：看广告 → 分享（中英都换；真源没这串就报错，别静默漏改）
+    else die('续命：provideRevive 广告调用锚点未找到');
+    // 文案：不再含「分享得复活」的违规表述；adSoon 只告知广告暂未开放（老泡儿选 C，分享复活已下线）
+    // reviveLeft/reviveOk/reviveLimit/reviveReady/reviveReadyTip 已清空（web 真源 I18N 也已清空）
     const reviveI18n = [
-        ["reviveAd: '看广告续命'", "reviveAd: '分享复活'"],
-        ["reviveLeft: '看广告续命（剩 {0} 次）'", "reviveLeft: '分享复活（剩 {0} 次）'"],
-        ["adSoon: '广告暂未开放'", "adSoon: '分享复活暂不可用'"],
-        ["reviveAd: 'Watch Ad +1 Life'", "reviveAd: 'Share to Revive'"],
-        ["reviveLeft: 'Watch Ad +1 Life ({0} left)'", "reviveLeft: 'Share to Revive ({0} left)'"],
-        ["adSoon: 'Ads not available yet'", "adSoon: 'Share revive unavailable'"],
+        ["reviveAd: '看广告续命'", "reviveAd: '看广告续命'"],
+        ["adSoon: '广告暂未开放'", "adSoon: '广告暂未开放'"],
+        ["reviveAd: 'Watch Ad +1 Life'", "reviveAd: 'Watch Ad +1 Life'"],
+        ["adSoon: 'Ads not available yet'", "adSoon: 'Ads not available yet'"],
+        // 选 C：清空分享复活专属文案（reviveReady/reviveReadyTip），只保留看广告续命文案
+        ["reviveReady: '点此复活'", "reviveReady: ''"],
+        ["reviveReadyTip: '分享完成！点「点此复活」再战'", "reviveReadyTip: ''"],
+        ["reviveReady: 'Tap to Revive'", "reviveReady: ''"],
+        ["reviveReadyTip: 'Shared! Tap \"Tap to Revive\" to continue'", "reviveReadyTip: ''"],
     ];
     for (const [a, b] of reviveI18n) {
-        if (!js.includes(a)) die('分享复活：文案锚点未找到：' + a);
+        if (!js.includes(a)) die('续命：文案锚点未找到：' + a);
         js = js.split(a).join(b);
     }
 }
@@ -6245,23 +6201,23 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     {"old":"function drawFoeEdgeMarkers(ctx, app) {\n    if (typeof MAP_SIZE === 'undefined' || MAP_SIZE === 'small') return;  // 小图不画\n    const g = app && app.game;\n    if (!g || !app.started || app.paused || app.screen !== 'playing' || app.generating || g.phase !== 'playing') return;\n","new":"function drawFoeEdgeMarkers(ctx, app) {\n    const g = app && app.game;\n    // 小图不画；但横屏宽图转回竖屏窄视口时地图比视口大，仍要边框指引\n    if (typeof MAP_SIZE === 'undefined' || MAP_SIZE === 'small') {\n        if (!g || !g.maze || (g.maze.cols * CELL <= VIEW_W && g.maze.rows * CELL <= MAP_ROWS * CELL)) return;\n    }\n    if (!g || !app.started || app.paused || app.screen !== 'playing' || app.generating || g.phase !== 'playing') return;\n"},
     {"old":"    const y = HUD_TOP + MAP_ROWS * CELL;\n    const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);\n    bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');\n    ctx.fillStyle = bg; ctx.fillRect(0, y, VIEW_W, VIEW_H - y);\n    // 确定性星尘（不消耗 rng，不动游戏状态）\n    for (let i = 0; i < 22; i++) {\n        const sx = (i * 67 + 11) % VIEW_W;\n        const sy = y + 6 + ((i * 43 + 9) % 116);\n        const tw = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 900 + i * 1.3));\n        ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.4).toFixed(3) + ')';\n        ctx.fillRect(sx, sy, 2, 2);\n    }\n    ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);\n    // 提示文字：挪到底栏上沿、摇杆上方\n    {\n","new":"    const y = HUD_TOP + MAP_ROWS * CELL;\n    // 竖屏底栏（HUD 下方 472..600）：渐变 + 星尘 + 上沿亮线；\n    // 横屏专属布局 HUD_TOP=0、y=600，中间整块是游戏场景，不画底栏（留白底由 drawHudLandscape 画）\n    if (HUD_TOP > 0) {\n        const bg = ctx.createLinearGradient(0, y, 0, VIEW_H);\n        bg.addColorStop(0, '#0d2547'); bg.addColorStop(0.5, '#091c39'); bg.addColorStop(1, '#050f24');\n        ctx.fillStyle = bg; ctx.fillRect(0, y, VIEW_W, VIEW_H - y);\n        // 确定性星尘（不消耗 rng，不动游戏状态）\n        for (let i = 0; i < 22; i++) {\n            const sx = (i * 67 + 11) % VIEW_W;\n            const sy = y + 6 + ((i * 43 + 9) % 116);\n            const tw = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 900 + i * 1.3));\n            ctx.fillStyle = 'rgba(160,220,255,' + (tw * 0.4).toFixed(3) + ')';\n            ctx.fillRect(sx, sy, 2, 2);\n        }\n        ctx.fillStyle = 'rgba(94,200,255,0.35)'; ctx.fillRect(0, y, VIEW_W, 2);\n    }\n    // 提示文字：挪到底栏上沿、摇杆上方（横屏专属布局下画在右留白小地图下方）\n    {\n"},
     {"old":"        if (app.hud.bannerTimer > 0) ctx.globalAlpha = Math.min(1, app.hud.bannerTimer / 0.4);\n        ctx.fillText(tip, VIEW_W / 2, y + 9); ctx.restore();\n    }\n    // 摇杆\n    const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;\n","new":"        if (app.hud.bannerTimer > 0) ctx.globalAlpha = Math.min(1, app.hud.bannerTimer / 0.4);\n        const TS = HUD_TOP === 0 ? sideLayout() : null;\n        if (TS) {\n            // 横屏：右留白小地图下沿（24+104+6）放一行小字，太长就只显示横幅/截短\n            const tx = VIEW_W + TS.rightW / 2, ty = 140;\n            const short = tip.length > 16 ? tip.slice(0, 16) + '…' : tip;\n            ctx.font = '700 8px \"Microsoft YaHei\", \"PingFang SC\", sans-serif';\n            ctx.fillText(short, tx, ty);\n        } else {\n            ctx.fillText(tip, VIEW_W / 2, y + 9);\n        }\n        ctx.restore();\n    }\n    // 摇杆（宽窗口时搬到画面外侧留白，见 ctrlLayout）\n    const lh = typeof LEFT_HAND !== 'undefined' && LEFT_HAND;\n"},
-    {"old":"    const keySoft = win ? 'rgba(49,226,200,' : 'rgba(255,94,122,';\n    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿\n    ctx.fillStyle = 'rgba(4,14,21,0.82)';\n    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);\n    // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光\n","new":"    const keySoft = win ? 'rgba(49,226,200,' : 'rgba(255,94,122,';\n    // 遮罩底：先设暗色再刷，别继承上一段的薄荷绿（横屏专属布局下连两侧留白一起暗掉）\n    const _side = HUD_TOP === 0 ? sideLayout() : null;\n    const _lx = _side ? -_side.leftW : 0;\n    const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;\n    ctx.fillStyle = 'rgba(4,14,21,0.82)';\n    ctx.fillRect(_lx, HUD_TOP, _lw, MAP_ROWS * CELL);\n    // 横屏专属布局（VIEW_H=312）：318 高结算卡按 overlayFit() 收一点并居中（竖屏 of=null 原样不动）\n    const _of = overlayFit();\n    if (_of) {\n        ctx.save();\n        ctx.translate(_of.cx, _of.screenCy);\n        ctx.scale(_of.k, _of.k);\n        ctx.translate(-_of.cx, -_of.cardCy);\n    }\n    // 水晶主卡：深空玻璃渐变 + 外发光 + 双层霓虹描边 + 顶部高光\n"},
-    {"old":"    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');\n}\n","new":"    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');\n    if (_of) ctx.restore();\n}\n"},
+    // drawOverlay 已在 4h-5 替换为 overlayNew（含横屏 _of 适配 + 分享按钮），此 BACKFILL 亦删除
+    // drawOverlay 已在 4h-5 替换为 overlayNew（含横屏 _of 适配 + 分享按钮），不再用 BACKFILL 修补
     {"old":"        if (worldW > viewW) x = Math.max(0, Math.min(worldW - viewW, hx - viewW / 2));\n        if (worldH > viewH) y = Math.max(0, Math.min(worldH - viewH, hy - viewH / 2));\n","new":"        if (worldW > viewW) x = Math.max(0, Math.min(worldW - viewW, hx - viewW / 2));\n        else x = (worldW - viewW) / 2; // 横屏宽视口中/大图（worldW<viewW）：水平居中显示（老泡儿 2026-12-28 C 档）\n        if (worldH > viewH) y = Math.max(0, Math.min(worldH - viewH, hy - viewH / 2));\n"},
     {"old":"}\nfunction render(ctx, app, options = {}) {\n","new":"}\n/** 首页 + 弹层绘制（老泡儿 2026-12-28）：\n *  - 竖屏：原样 1:1（drawHome + 弹层）；\n *  - 横屏首页（无弹层）：全宽专属布局 drawHomeLand（左品牌区 + 右按钮列，左右留白铺满）；\n *  - 横屏弹层（帮助/战绩/设置/好友榜）：仍按竖屏 312×600 等比缩进 312 高居中（homeFit），\n *    以专属首页为底、整屏压暗再画弹层。 */\nfunction drawHomeAndPanel(ctx, app) {\n    const fit = homeFit();\n    if (!fit) {\n        drawHome(ctx, app);\n        if (app.homePanel === 'help') drawHelpPage(ctx, app);\n        else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);\n        else if (app.homePanel === 'settings') drawSettingsPanel(ctx, app);\n        else if (app.homePanel === 'friends') drawFriendsPanel(ctx, app);\n        return;\n    }\n    const land = homeLandLayout();\n    if (land) {\n        drawHomeLand(ctx, app);\n        if (!app.homePanel) return;\n        ctx.save();\n        ctx.fillStyle = 'rgba(3,10,17,0.78)';\n        ctx.fillRect(land.fullLeft, 0, land.fullW, VIEW_H);\n        ctx.restore();\n    } else {\n        const vw0 = VIEW_W, vh0 = VIEW_H;\n        const bg = ctx.createLinearGradient(0, 0, 0, vh0);\n        bg.addColorStop(0, '#041024'); bg.addColorStop(0.45, '#091d3c'); bg.addColorStop(1, '#040d1e');\n        ctx.fillStyle = bg; ctx.fillRect(0, 0, vw0, vh0);\n    }\n    const savedW = VIEW_W, savedH = VIEW_H, savedLayout = globalThis.__wxLayout, savedTop = HUD_TOP, savedRows = MAP_ROWS;\n    VIEW_W = BASE_VIEW_W;\n    VIEW_H = BASE_VIEW_H;\n    HUD_TOP = BASE_HUD_TOP;\n    MAP_ROWS = BASE_MAP_ROWS;\n    globalThis.__wxLayout = null; // 让 sideLayout/viewDx 回落竖屏基准，页内布局与竖屏完全一致\n    ctx.save();\n    ctx.translate(fit.offX, 0);\n    ctx.scale(fit.k, fit.k);\n    try {\n        if (!land) drawHome(ctx, app);\n        if (app.homePanel === 'help') drawHelpPage(ctx, app);\n        else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);\n        else if (app.homePanel === 'settings') drawSettingsPanel(ctx, app);\n        else if (app.homePanel === 'friends') drawFriendsPanel(ctx, app);\n    } finally {\n        ctx.restore();\n        VIEW_W = savedW; VIEW_H = savedH; globalThis.__wxLayout = savedLayout; HUD_TOP = savedTop; MAP_ROWS = savedRows;\n    }\n}\nfunction render(ctx, app, options = {}) {\n"},
     {"old":"    if (app.screen === 'home') {\n        drawHome(ctx, app);\n        if (app.homePanel === 'help') drawHelpPage(ctx, app);\n        else if (app.homePanel === 'records') drawRecordsPanel(ctx, app);\n        else if (app.homePanel === 'settings') drawSettingsPanel(ctx, app);\n        else if (app.homePanel === 'friends') drawFriendsPanel(ctx, app);\n        void hud;\n","new":"    if (app.screen === 'home') {\n        drawHomeAndPanel(ctx, app);\n        void hud;\n"},
     {"old":"    if (app.generating) {\n        ctx.fillStyle = 'rgba(3,10,17,0.72)';\n        ctx.fillRect(0, HUD_TOP, VIEW_W, VIEW_H - HUD_TOP);\n        text(ctx, t('generating'), VIEW_W / 2, HUD_TOP + MAP_ROWS * CELL / 2, 18, '#8affdc', 'center', '700');\n","new":"    if (app.generating) {\n        const _side = HUD_TOP === 0 ? sideLayout() : null;\n        const _lx = _side ? -_side.leftW : 0;\n        const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;\n        ctx.fillStyle = 'rgba(3,10,17,0.72)';\n        ctx.fillRect(_lx, HUD_TOP, _lw, VIEW_H - HUD_TOP);\n        text(ctx, t('generating'), VIEW_W / 2, HUD_TOP + MAP_ROWS * CELL / 2, 18, '#8affdc', 'center', '700');\n"},
     {"old":"function drawPauseOverlay(ctx, started, app) {\n    ctx.fillStyle = 'rgba(3,10,17,0.66)';\n    ctx.fillRect(0, HUD_TOP, VIEW_W, MAP_ROWS * CELL);\n    const cx = VIEW_W / 2;\n","new":"function drawPauseOverlay(ctx, started, app) {\n    const _side = HUD_TOP === 0 ? sideLayout() : null;\n    const _lx = _side ? -_side.leftW : 0;\n    const _lw = _side ? _side.leftW + VIEW_W + _side.rightW : VIEW_W;\n    ctx.fillStyle = 'rgba(3,10,17,0.66)';\n    ctx.fillRect(_lx, HUD_TOP, _lw, MAP_ROWS * CELL);\n    const cx = VIEW_W / 2;\n"},
-    {"old":"        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,\n generating: false,\n","new":"        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,\n        sharePending: false, sharePendingAt: 0, // 分享面板拉起期间冻结对局（老泡儿 2026-12-28）\n        reviveArmed: false, // 分享完成、复活资格就绪，等玩家自己点「点此复活」（老泡儿 2026-12-28）\n generating: false,\n"},
-    {"old":"            const grant = () => {\n                reviveUsed++;\n                g.lives = 1;\n","new":"            const grant = () => {\n                app.reviveArmed = false;\n                reviveUsed++;\n                try { if (typeof globalThis.__mazeReviveGranted === 'function') globalThis.__mazeReviveGranted(); } catch (e) {}\n                g.lives = 1;\n"},
+    {"old":"        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,\n generating: false,\n","new":"        screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,\n        sharePending: false, sharePendingAt: 0, // 分享面板拉起期间冻结对局（老泡儿 2026-12-28）\n generating: false,\n"},
+    {"old":"            const grant = () => {\n                reviveUsed++;\n                g.lives = 1;\n","new":"            const grant = () => {\n                reviveUsed++;\n                g.lives = 1;\n"},
     {"old":"        // keepRun（N 键局内换图，老泡儿 2026-12-28）：换张同关新图而已，命/头命/爆头计数/尾巴长度/本轮分全部原样带着走，\n        // 不能因为换图白送满命、把本轮分清零。\n        const carry = keepRun || (app.game && app.game.phase === 'victory');\n","new":"        // keepRun（N 键局内换图，老泡儿 2026-12-28）：换张同关新图而已，命/头命/爆头计数/尾巴长度/本轮分全部原样带着走，\n        // 不能因为换图白送满命、把本轮分清零（旧写法走非 victory 分支，换一次图直接满血+分数归零）。\n        const carry = keepRun || (app.game && app.game.phase === 'victory');\n"},
     {"old":"        applyLevel(app.level, app.round);\n        if (prefetched && prefetched.level === app.level && prefetched.round === app.round) {\n            currentTemplate = prefetched.template;\n","new":"        applyLevel(app.level, app.round);\n        if (prefetched && prefetched.level === app.level && prefetched.round === app.round && templateMatchesView(prefetched.template)) {\n            currentTemplate = prefetched.template;\n"},
-    {"old":"        app.runActive = true;\n        shake = 0;\n","new":"        app.runActive = true;\n        app.reviveArmed = false; // 新开一关：分享复活资格作废，要复活得重新分享\n        shake = 0;\n"},
+    {"old":"        app.runActive = true;\n        shake = 0;\n","new":"        app.runActive = true;\n        shake = 0;\n"},
     {"old":"        if (generating) return;\n        const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level ? nextTemplateCache : null;\n        // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图\n","new":"        if (generating) return;\n        const cached = usePrefetched && nextTemplateCache && nextTemplateCache.level === level && templateMatchesView(nextTemplateCache.template) ? nextTemplateCache : null;\n        // 有预生成缓存命中：直接同步开新关，不闪“地图生成中”色块，过关无缝切图\n"},
     {"old":"    };\n    // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen\n","new":"    };\n    app.setBanner = setBanner; // wxCommon 分享结算回调里也要弹提示（老泡儿 2026-12-28）\n    // 键盘 P/Esc 专用暂停切换；点击分发统一走 app.setScreen\n"},
     {"old":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    // 初始：第 1 关，暂停等待「开始」\n    applyLevel(1);\n    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff)); // 启动先用小图秒开首页，中/大图点开始再异步生成\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    const nearPauseButton = (x, y) => Math.hypot(x - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    // 键盘\n","new":"    app.nextMap = () => { startLevelAsync(app.level, false, true); }; // N 键：再随机一张同关新图（命/分/尾巴原样保留，不白送满命）\n    /** 当前视口+档位下，模板的行列数是否吻合（横竖屏切换后旧模板列数对不上 → 需要重建） */\n    const templateMatchesView = (tpl) => {\n        if (!tpl || !tpl.rows || !tpl.rows[0]) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return tpl.rows.length === rows && tpl.rows[0].length === cols;\n    };\n    /** 当前局地图尺寸是否跟视口+档位对得上 */\n    const gameMatchesView = (g) => {\n        if (!g || !g.maze) return false;\n        const o = getSingleMapOpts();\n        const cols = o ? o.cols : MAP_COLS, rows = o ? o.rows : MAP_ROWS;\n        return g.maze.cols === cols && g.maze.rows === rows;\n    };\n    // 初始：第 1 关，暂停等待「开始」（竖屏 13×17；横屏 17×13，都是小图秒生成，点开始直接沿用不闪「生成中」）\n    applyLevel(1);\n    nextLifeAt = TUNING.extraLifeScore; nextHeadLifeAt = TUNING.killLifeEvery; // 首关 applyLevel 已压过 tuning.env，阈值同步取配置值（否则首条命按默认 200/3 算）\n    currentTemplate = generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());\n    hud.mapName = currentTemplate.name;\n    app.game = makeGame();\n    // 暂停键命中：竖屏按顶栏园钮（基准坐标）；横屏专属布局按左留白暂停卡矩形（原始逻辑坐标，含负 x）\n    const nearPauseButton = (x, y) => {\n        const L = landHudLayout();\n        if (L) { const b = L.pause; return x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4; }\n        const hx = x - viewDx();\n        return Math.hypot(hx - PAUSE_BUTTON.x, y - PAUSE_BUTTON.y) <= PAUSE_BUTTON.r + 3;\n    };\n    // 键盘\n"},
     {"old":"    app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();\n    const resetRunToIdle = () => {\n","new":"    app.recordsOpen = false; app.settingsOpen = false; app.records = loadRecords();\n    /** 把这一局彻底作废、退回「还没开局」的首页状态（不动本机最高分/战绩）：\n     *  阵亡后点了开始、或阵亡后在设置里换了地图档位，都走这里——死局不再保留，分享复活一并失效。\n     *  和「重玩游戏」（restartGame）的区别：不清档案、不关首页弹层。 */\n    const resetRunToIdle = () => {\n"},
-    {"old":"        app.runActive = false;\n        bgm.stop();\n","new":"        app.runActive = false;\n        app.reviveArmed = false; // 死局作废：分享复活资格一并失效\n        bgm.stop();\n"},
+    {"old":"        app.runActive = false;\n        bgm.stop();\n","new":"        app.runActive = false;\n        bgm.stop();\n"},
     {"old":"        nextTemplateCache = null;\n        currentTemplate = generateMaze(Date.now() & 0x7fffffff); // 重玩回首页先用小图秒开，中/大图点开始再异步生成\n        currentTemplate.level = 1; currentTemplate.round = 1;\n","new":"        nextTemplateCache = null;\n        // 回首页：小图按当前视口秒开（竖屏 13×17 / 横屏 17×13）；中/大图仍用默认小图秒开，点开始再异步生成\n        currentTemplate = generateMaze(Date.now() & 0x7fffffff, MAP_SIZE === 'small' ? getSingleMapOpts() : null);\n        currentTemplate.level = 1; currentTemplate.round = 1;\n"},
     {"old":"        control.fire = false; control.restart = false;\n        app.navGuide = null;\n        app.navGuide = null;\n","new":"        control.fire = false; control.restart = false;\n        app.navGuide = null;\n"},
     {"old":"    const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;\n    // 结算页按钮命中区（与 drawOverlay 对齐）\n    const overlayCy = HUD_TOP + MAP_ROWS * CELL / 2;\n    const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 30 && y <= overlayCy + 68;\n    const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCy + 76 && y <= overlayCy + 108;\n    const handleTapRaw = (x, y) => {\n        // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个\n","new":"    const nearMusicButton = (x, y) => Math.abs(x - MUSIC_BUTTON.x) <= MUSIC_BUTTON.w / 2 + 3 && Math.abs(y - MUSIC_BUTTON.y) <= MUSIC_BUTTON.h / 2 + 3;\n    // 结算页按钮命中区（与 drawOverlay 对齐；中心 y 随横竖屏 HUD_TOP/MAP_ROWS 实时算）\n    const overlayCenterY = () => HUD_TOP + MAP_ROWS * CELL / 2;\n    const inMainButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 30 && y <= overlayCenterY() + 68;\n    const inAdButton = (x, y) => Math.abs(x - VIEW_W / 2) <= 88 && y >= overlayCenterY() + 76 && y <= overlayCenterY() + 108;\n    const handleTapRaw = (x, y) => {\n        // 横屏专属布局：中间整块是场景（HUD_TOP=0、13 行，VIEW_H=312）；居中类 UI 仍按 312 基准布局，\n        // 命中前先减 viewDx() 折回基准坐标；弹层按 homeFit() 拟合缩放反算（竖屏原样 1:1）；\n        // 横屏首页（没开弹层）走全宽专属布局 homeLandLayout，直接用全宽逻辑坐标（x 可负、可超 VIEW_W）。\n        const hdx = viewDx();\n        const hx = x - hdx;\n        const _hf = homeFit();\n        const _landHome = !app.homePanel && app.screen === 'home' && !!homeLandLayout();\n        const tx = _landHome ? x : (_hf ? (x - _hf.offX) / _hf.k : hx); // 首页/弹层命中 x（竖屏 = x）\n        const ty = _landHome ? y : (_hf ? y / _hf.k : y);               // 首页/弹层命中 y（竖屏 = y）\n        // 暂停卡中心随视口实时算：命中 y 用 vy 折回竖屏基准（竖屏 268，横屏 156）\n        const vy = y - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);\n        // ① 首页弹层：帮助 / 本机战绩 / 设置，同一时刻只可能开一个\n"},
@@ -6280,7 +6236,6 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     {"old":"            }\n            if (nearHome(HOME_PRIVACY, x, y)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }\n            // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）\n            if (Math.hypot(x - HOME_AVATAR.x, y - HOME_AVATAR.y) <= HOME_AVATAR.r) {\n                if (!app.homeHearts) app.homeHearts = [];\n","new":"            }\n            if (nearHome(HOME_PRIVACY, tx, ty)) { if (typeof globalThis.__mazePrivacyLinkTap === 'function') globalThis.__mazePrivacyLinkTap(); return true; }\n            // 首页点头像（龙头徽章）：弹一颗淡淡的粉心上漂渐隐 + 软萌音效（老泡儿 2026-12-27）\n            const _av = homeAvatar();\n            if (Math.hypot(tx - _av.x, ty - _av.y) <= _av.r) {\n                if (!app.homeHearts) app.homeHearts = [];\n"},
     {"old":"                app.homeHearts.push({\n                    x, y,\n                    born: Date.now(),\n","new":"                app.homeHearts.push({\n                    x: tx, y: ty,\n                    born: Date.now(),\n"},
     {"old":"        if (app.game.phase === 'victory' || app.game.phase === 'dead') {\n            if (nearRect(OVERLAY_MAIN, x, y)) {\n                if (app.game.phase === 'victory') app.nextLevel(); else restart();\n","new":"        if (app.game.phase === 'victory' || app.game.phase === 'dead') {\n            // 横屏结算卡按 overlayFit() 缩放居中（drawOverlay 同口径），命中点先逆变换回未缩放坐标\n            const _of = overlayFit();\n            const _ox = _of ? _of.cx + (x - _of.cx) / _of.k : x;\n            const _oy = _of ? _of.cardCy + (y - _of.screenCy) / _of.k : y;\n            const ovx = _ox - hdx;\n            const ovy = _oy - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);\n            if (nearRect(OVERLAY_MAIN, ovx, ovy)) {\n                if (app.game.phase === 'victory') app.nextLevel(); else restart();\n"},
-    {"old":"            }\n            if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }\n            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {\n                app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });\n","new":"            }\n            if (nearRect(OVERLAY_HOME, ovx, ovy)) { app.setScreen('home'); return true; }\n            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, ovx, ovy)) {\n                app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });\n"},
     {"old":"        if (app.screen === 'paused') {\n            if (nearRect(PAUSE_RESUME, x, y)) { app.setScreen('playing'); return true; }\n            if (nearRect(PAUSE_HOME, x, y)) { app.setScreen('home'); return true; }\n            if (nearRect(RESTART_GAME, x, y)) { app.restartGame(); return true; }\n            return true;\n","new":"        if (app.screen === 'paused') {\n            if (nearRect(PAUSE_RESUME, hx, vy)) {\n                // 横竖屏切换后旧局地图列数对不上宽视口：继续时重建同关新图（命/分/尾巴原样带过去）\n                if (app.netMode !== 'net' && MAP_SIZE === 'small' && !gameMatchesView(app.game)) startLevelAsync(app.level, false, true);\n                else app.setScreen('playing');\n                return true;\n            }\n            if (nearRect(PAUSE_HOME, hx, vy)) { app.setScreen('home'); return true; }\n            if (nearRect(RESTART_GAME, hx, vy)) { app.restartGame(); return true; }\n            return true;\n"},
     {"old":"        }\n        if (y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < MAP_COLS * CELL) {\n            // 大地图摄像机平移：屏幕点 → 世界格（单机 cam=(0,0) 时与原算式一致）\n            const cam = cameraOf(app.game);\n            const gx = Math.floor((x + cam.x) / CELL), gy = Math.floor((y - HUD_TOP + cam.y) / CELL);\n            const path = navFindPath(app.game.maze, app.game.player.cells[0], { x: gx, y: gy });\n            if (path) {\n                app.navGuide = { path, stepsLeft: path.length - 1 };\n                app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });\n                if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });\n            }\n","new":"        }\n        // 点格引导：可视区域按当前宽视口（横屏宽迷宫 x 可到 VIEW_W）；屏幕点 → 世界格再按地图边界 guard\n        if (y >= HUD_TOP && y < HUD_TOP + MAP_ROWS * CELL && x >= 0 && x < VIEW_W) {\n            // 大地图摄像机平移：屏幕点 → 世界格（单机 cam=(0,0) 时与原算式一致）\n            const cam = cameraOf(app.game);\n            const maze = app.game.maze;\n            const gx = Math.floor((x + cam.x) / CELL), gy = Math.floor((y - HUD_TOP + cam.y) / CELL);\n            if (gx >= 0 && gy >= 0 && gx < maze.cols && gy < maze.rows) {\n                const path = navFindPath(maze, app.game.player.cells[0], { x: gx, y: gy });\n                if (path) {\n                    app.navGuide = { path, stepsLeft: path.length - 1 };\n                    app.game.setDirection({ x: path[1].x - path[0].x, y: path[1].y - path[0].y });\n                    if (devNet) devNet.sendIntent({ turn: { x: path[1].x - path[0].x, y: path[1].y - path[0].y } });\n                }\n            }\n"},
     {"old":"    surface.onTouchTap(handleTap);\n    surface.onPointerDown((x, y) => {\n","new":"    surface.onTouchTap(handleTap);\n    // 横屏/竖屏切换或 PC 拉窗口（老泡儿 2026-12-28 C 档）：视口列数变了 → 进行中的单机小图局按新视口重建同关图\n    // （startLevelAsync 自带 generating 守卫；首页/暂停/结算页不在这动，由「开始/继续」处按 gameMatchesView 决定）\n    globalThis.__mazeOnViewResize = () => {\n        try {\n            if (!app.game || generating || app.generating) return;\n            if (app.netMode === 'net' || MAP_SIZE !== 'small') return;\n            if (app.screen !== 'playing' || !app.runActive || app.paused) return;\n            if (app.game.phase !== 'playing' && app.game.phase !== 'victory_delay') return;\n            if (gameMatchesView(app.game)) return;\n            startLevelAsync(app.level, false, true);\n        } catch (e) {}\n    };\n    surface.onPointerDown((x, y) => {\n"},

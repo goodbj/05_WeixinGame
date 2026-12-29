@@ -3273,9 +3273,9 @@ const I18N = {
         paused: '已暂停',
         victory: '清场胜利', defeat: '猎手阵亡', victoryDesc: '消灭全部 {0} 条敌龙，星巢归于宁静',
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
-        nextLevel: '下一关', allClear: '全部通关！', reviveAd: '分享复活', adSoon: '分享复活暂不可用',
-        reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '分享复活（剩 {0} 次）',
-        reviveReady: '点此复活', reviveReadyTip: '分享完成！点「点此复活」再战',
+        nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
+        shareAchievement: '分享我的成就',
+        reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）', reviveReady: '', reviveReadyTip: '',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
         killHead: '爆头击杀 {0}，+{1} 分！', killLife3: '★ 每 3 次爆头奖励 1 颗头命（只有头，跑得最快）！',
@@ -3323,9 +3323,9 @@ const I18N = {
         paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All {0} foes cleared. The nest is quiet.',
         playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
-        nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Share to Revive', adSoon: 'Share revive unavailable',
-        reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Share to Revive ({0} left)',
-        reviveReady: 'Tap to Revive', reviveReadyTip: 'Shared! Tap "Tap to Revive" to continue',
+        nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
+        shareAchievement: 'Share My Achievement',
+        reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)', reviveReady: '', reviveReadyTip: '',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
         killHead: 'Headshot {0} +{1} pts!', killLife3: '★ 3 headshots: +1 Head Life (head only, fastest)!',
@@ -9493,6 +9493,7 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };
     const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
+    const OVERLAY_SHARE = { x: 156, y: 458, w: 200, h: 26 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
     const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
@@ -9585,15 +9586,16 @@ function drawOverlay(ctx, app) {
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
     text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
-    // 失败时：看广告续命（预留接口，y cy+128 高 36，热区 OVERLAY_AD 对齐）
-    if (!win) {
-        uiGlass(ctx, cx - 100, cy + 128, 200, 36, 10, 0.7);
-        ctx.save(); ctx.strokeStyle = 'rgba(155,123,255,0.7)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 35, 10); ctx.stroke(); ctx.restore();
-        // 分享完成后按钮换成「点此复活」：分享完不自动复活，玩家自己按一下才开始（老泡儿 2026-12-28）
-        text(ctx, (app && app.reviveArmed) ? t('reviveReady') : t('reviveAd'), cx, cy + 146, 12, '#d2c4ff', 'center', '700');
-    }
+    // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
+    // 保留 tapRestart 下方空位，将来接回”看广告续命”只需在此补回按钮绘制 + OVERLAY_AD 命中。
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
+    // 分享我的成就（合规方案一，2026-12-29）：结算页左下角小按钮，不承诺奖励、不红点，
+    // 点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
+    const shareLabel = t('shareAchievement');
+    uiGlass(ctx, cx - 100, cy + 196, 200, 26, 9, 0.42);
+    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.5)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 99.5, cy + 196.5, 199, 25, 9); ctx.stroke(); ctx.restore();
+    text(ctx, shareLabel, cx, cy + 209, 10, '#b5d8f0', 'center', '600');
     if (_of) ctx.restore();
 }
 /** 摄像机目标位置：地图比视口大时跟随本机玩家插值后的连续头坐标，玩家始终居中；
@@ -10091,7 +10093,6 @@ function boot() {
         game: null, hud, control, surface, level: 1, round: 1,
         screen: 'home', homePanel: null, runActive: false, setScreen, openHomePanel, closeHomePanel, openFriendsPanel,
         sharePending: false, sharePendingAt: 0, // 分享面板拉起期间冻结对局（老泡儿 2026-12-28）
-        reviveArmed: false, // 分享完成、复活资格就绪，等玩家自己点「点此复活」（老泡儿 2026-12-28）
  generating: false,
         paused: true, started: false, netMode: 'single', shake: 0, restart: () => { }, nextMap: () => { }, nextLevel: () => { }, togglePause: () => { },
         get musicOn() { return MUSIC_ON; },
@@ -10114,9 +10115,7 @@ function boot() {
             if (!g || g.phase !== 'dead') { done(false); return; }
             if (reviveUsed >= TUNING.reviveMaxPerRun) { setBanner(t('reviveLimit')); done(false); return; }
             const grant = () => {
-                app.reviveArmed = false;
                 reviveUsed++;
-                try { if (typeof globalThis.__mazeReviveGranted === 'function') globalThis.__mazeReviveGranted(); } catch (e) {}
                 g.lives = 1;
                 g.headLives = 0;
                 g.phase = 'playing';
@@ -10133,13 +10132,9 @@ function boot() {
                 setBanner(t('reviveOk'));
                 done(true);
             };
-            // 分享完成后的复活资格（老泡儿 2026-12-28）：分享完不自动复活，玩家自己点「点此复活」才续命
-            if (app.reviveArmed) { grant(); return; }
-            // 老泡儿 2026-12-28：流量主未开通，看广告续命先停用；改分享复活（wxCommon 注入 __mazeReviveByShare）
+            // 续命：看广告续命（流量主未开通时走下面的 done(false)，不卡续命入口）
             if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {
                 globalThis.__mazeAd.show(grant);
-            } else if (typeof globalThis.__mazeReviveByShare === 'function') {
-                globalThis.__mazeReviveByShare(grant);
             } else { setBanner(t('adSoon')); done(false); }
         },
     };
@@ -10341,7 +10336,6 @@ function boot() {
         app.paused = false;
         app.screen = 'playing';
         app.runActive = true;
-        app.reviveArmed = false; // 新开一关：分享复活资格作废，要复活得重新分享
         shake = 0;
         app.shake = 0;
         app.cam = null;
@@ -10490,7 +10484,6 @@ function boot() {
         paused = true; app.paused = true;
         started = false; app.started = false;
         app.runActive = false;
-        app.reviveArmed = false; // 死局作废：分享复活资格一并失效
         bgm.stop();
         app.level = 1; app.round = 1;
         applyLevel(1);
@@ -10693,9 +10686,21 @@ function boot() {
                 if (app.game.phase === 'victory') app.nextLevel(); else restart();
                 return true;
             }
-            if (nearRect(OVERLAY_HOME, ovx, ovy)) { app.setScreen('home'); return true; }
-            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, ovx, ovy)) {
-                app.provideRevive((ok) => { if (ok) { /* 以后接真广告：这里满血复活 */ } });
+            if (nearRect(OVERLAY_HOME, x, y)) { app.setScreen('home'); return true; }
+            if (app.game.phase === 'dead' && nearRect(OVERLAY_AD, x, y)) {
+                // 选 C：续命入口已下线（分享复活/看广告续命均不露出），点此处只吞掉不做任何事
+                return true;
+            }
+            // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
+            if (nearRect(OVERLAY_SHARE, ovx, ovy)) {
+                try { beginSharePause(); } catch (e) {}
+                if (typeof wx.shareAppMessage === 'function') {
+                    wx.shareAppMessage({
+                        title: '蛟龙大战 · 我挑战了第 ' + app.level + ' 关，来一起盘它！',
+                        imageUrl: 'assets/share-friend-600x480.jpg', // 5:4 转发卡面（自带品牌+得分，无复活表述）
+                        query: 'from=share&invite=1'
+                    });
+                }
                 return true;
             }
             return true;
@@ -10990,8 +10995,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     }
     if (typeof wx.onShareTimeline === 'function') {
         wx.onShareTimeline(() => {
-            // 分享朋友圈也算复活条件（老泡儿 2026-12-28）：记一笔，切回前台时结算
-            try { reviveState.timelineShared = true; reviveState.timelineCalls++; } catch (e) {}
+            // 朋友圈分享只做纯分享（选 C：不再给复活条件），面板拉起期间冻结对局
             try { beginSharePause(); } catch (e) {} // 朋友圈分享同样冻结对局（老泡儿 2026-12-28）
             return {
                 title: SHARE_TITLE,
@@ -11066,19 +11070,10 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             wx.onShow((res) => {
                 const q = (res && res.query) || {};
                 if (q.from) saveString('maze-hunter-launch-from', String(q.from) + (q.invite ? '&invite=' + String(q.invite) : ''));
-                // 分享回到前台（老泡儿 2026-12-28）：先解冻对局；分享复活只给资格、不自动复活，等玩家自己按「点此复活」。
-                // 局内分享时 beginSharePause 已把 screen 切到 paused，这里保持暂停，玩家按「继续游戏」才开跑。
+                // 分享回到前台（老泡儿 2026-12-28）：先解冻对局；选 C：不再按分享复活，只解冻并保持暂停，玩家按「继续游戏」才开跑。
+                // 局内分享时 beginSharePause 已把 screen 切到 paused，这里保持暂停。
                 try {
                     endSharePause();
-                    if (revivePendingCb) { finishRevive('onshow'); return; }
-                    if (reviveState.timelineShared) {
-                        reviveState.timelineShared = false;
-                        const app = globalThis.__mazeHunter;
-                        if (app && app.game && app.game.phase === 'dead' && typeof app.provideRevive === 'function') {
-                            reviveState.grantNext = true;
-                            app.provideRevive((ok) => { if (!ok) reviveState.grantNext = false; });
-                        }
-                    }
                 } catch (e) {}
             });
         }
@@ -11276,18 +11271,12 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
-    // ⑩ 分享复活（老泡儿 2026-12-28）：流量主还没开通，看广告续命先停用（__mazeAd 代码原样留着，MAZE_REVIVE_BY_AD 改 true + 填 AD_UNIT_ID 即切回）
-    //    点「分享复活」→ wx.shareAppMessage 拉起转发给好友；分享面板关掉回来（wx.onShow）或 2.5 秒兜底即复活。
-    //    朋友圈：小游戏只能走右上角菜单（onShareTimeline 已挂），从菜单分享后回到前台、还停在阵亡页也照样复活。
-    globalThis.MAZE_REVIVE_BY_AD = false; // 流量主开通后：填 AD_UNIT_ID + 改这里 true
-    const reviveState = { pending: false, mode: '', shareCalls: 0, timelineCalls: 0, timelineShared: false, grantNext: false, granted: 0, result: '', armed: false, sharePending: false };
-    let revivePendingCb = null, reviveTimer = null;
-    globalThis.__mazeReviveGranted = () => { reviveState.granted++; }; // boot 里的 grant() 实际续命时回调记数
+    // ⑩ 续命开关（老泡儿选 C，2026-12-29）：分享复活已下线，__mazeAd / MAZE_REVIVE_BY_AD / AD_UNIT_ID 代码原样留着，
+    //    流量主开通后回填 AD_UNIT_ID + MAZE_REVIVE_BY_AD=true 即切回看广告续命。
+    globalThis.MAZE_REVIVE_BY_AD = false;
     // 分享期间暂停对局（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
-    // ① 局内（phase=playing）点分享 → 直接切暂停卡，分享回来玩家自己按「继续游戏」才开跑；
-    // ② 阵亡页点「分享复活」→ 本来就停在阵亡页，不动 screen，只挂 sharePending 冻结主循环。
+    // 右上角菜单/朋友圈分享 → 面板拉起期间冻结对局，回来按「继续游戏」才开跑（选 C：不再触发复活）
     const beginSharePause = () => {
-        reviveState.sharePending = true;
         const app = globalThis.__mazeHunter;
         if (!app) return;
         app.sharePending = true;
@@ -11297,65 +11286,8 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         } catch (e) {}
     };
     const endSharePause = () => {
-        reviveState.sharePending = false;
         const app = globalThis.__mazeHunter;
         if (app) app.sharePending = false;
-    };
-    const finishRevive = (why) => {
-        if (!revivePendingCb) return;
-        revivePendingCb = null;
-        reviveState.pending = false;
-        reviveState.mode = '';
-        reviveState.result = why || 'shared';
-        if (reviveTimer) { clearTimeout(reviveTimer); reviveTimer = null; }
-        endSharePause();
-        // 老泡儿 2026-12-28：分享完成不自动复活——只给「复活资格」，玩家自己按「点此复活」才续命
-        // （之前 onShow/2.5s 兜底直接复活，分享面板还没关游戏就开跑，回来人已经死了）
-        reviveState.armed = true;
-        const app = globalThis.__mazeHunter;
-        if (app) {
-            app.reviveArmed = true;
-            try { if (typeof app.setBanner === 'function' && typeof t === 'function') app.setBanner(t('reviveReadyTip')); } catch (e) {}
-        }
-    };
-    globalThis.__mazeReviveByShare = (grant) => {
-        if (typeof grant !== 'function') return;
-        if (reviveState.grantNext) {
-            reviveState.grantNext = false;
-            revivePendingCb = grant;
-            reviveState.pending = true;
-            reviveState.mode = 'timeline';
-            finishRevive('timeline');
-            return;
-        }
-        revivePendingCb = grant;
-        reviveState.pending = true;
-        reviveState.mode = 'friend';
-        beginSharePause();
-        let called = false;
-        if (typeof wx.shareAppMessage === 'function') {
-            try {
-                wx.shareAppMessage({
-                    title: '蛟龙大战 · 帮我续一条命，一起盘它！',
-                    imageUrl: 'assets/share-friend-600x480.jpg',
-                    query: 'from=revive&invite=1'
-                });
-                reviveState.shareCalls++;
-                called = true;
-            } catch (e) {}
-        }
-        if (!called) {
-            // 没有分享 API（降级）：没得分享就直接复活，不用再点一次
-            revivePendingCb = null;
-            reviveState.pending = false;
-            reviveState.mode = '';
-            reviveState.result = 'direct';
-            endSharePause();
-            grant();
-            return;
-        }
-        if (reviveTimer) clearTimeout(reviveTimer);
-        reviveTimer = setTimeout(() => { reviveTimer = null; finishRevive('timeout'); }, 2500);
     };
     // ⑪ 订阅消息（老泡儿 2026-12-28）：MP 后台「版本更新提醒」一次性订阅模板
     //    模板字段：版本号 character_string1 / 更新内容 thing7 / 更新日期 date3 / 更新时间 time4 / 温馨提示 thing5
@@ -11527,7 +11459,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         club: clubState,
         privacy: privacyState,
         replay: replayState,
-        revive: reviveState,
+        // 选 C（2026-12-29）：分享复活已下线，revive 探针保留为 null（不再暴露 reviveState）；
+        // 流量主开通后回填看广告续命时可在此恢复。
+        revive: null,
         subscribe: subscribeState,
         get gameClubBtn() { return gameClubBtn; },
         get shareBtn() { return shareBtn; },
@@ -11630,6 +11564,7 @@ globalThis.__mazeTest.PANEL_CLOSE = PANEL_CLOSE;
 globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;
 globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;
 globalThis.__mazeTest.OVERLAY_AD = OVERLAY_AD;
+globalThis.__mazeTest.OVERLAY_SHARE = OVERLAY_SHARE;
 globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;
 globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;
 globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;
