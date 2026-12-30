@@ -11379,21 +11379,26 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
     //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
-    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, started: false };
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, localMs: 0, started: false };
     let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
-    // 回放剪辑区间（operateGameRecorderVideo 与原生 share.timeRange 通用）：
-    // 末尾取「真实录制长度」：timeUpdate 累计的 currentTime（最准）> stop 回调 duration > 本地录制时长兜底（留 1s 余量，start 是异步的）；
-    // 窗口 58s（官方上限 60s，留 2s 余量防边界报 22633/22623），至少 2 秒（22643）。
+    // 本地累计录制时长（ms）：暂停/继续分段累加（replayState.localMs 存已结束段，recordingSince 存当前段起点），只当上界用（start 异步，实际录像只会更短）
+    const replayLocalMs = (now) => (replayState.localMs || 0) + (replayState.recordingSince ? Math.max(0, (now || Date.now()) - replayState.recordingSince) : 0);
+    // 回放剪辑区间（operateGameRecorderVideo 与原生 share.timeRange 通用，单位 ms）：
+    // 2026-12-31 老泡儿真机再报错：屏显 RP 诊断 t2369.1 / c237.5 —— timeUpdate.currentTime 是跨局累计的会话秒数（本局实际只录了 237.5s），
+    // 拿它当视频长度会把区间甩到 2311s~2369s，远超录像 → 22623/22633。改回以 stop 回调 duration（官方文档=视频时长 ms）为准：
+    // cbMs（stop duration）> recordedMs（timeUpdate，仅 cbMs 缺失时）> localMs（本地累计兜底）；end 再按 localMs 上界夹一道，末尾留 0.5s 余量；
+    // 窗口 56s（官方上限 60s，留余量防 22633/22623），至少 2 秒（22643）。
     const replayClipRange = () => {
-        const tu = replayState.recordedMs || 0;
         const cb = replayState.cbMs || 0;
-        const dur = replayState.duration || 0;
+        const tu = replayState.recordedMs || 0;
+        const loc = replayState.localMs || 0;
         let end;
-        if (tu >= 2000) end = tu;
-        else if (cb >= 2000) end = cb;
-        else end = Math.max(2000, dur - 1000);
-        end = Math.floor(end);
-        return [[Math.max(0, end - 58000), end]];
+        if (cb >= 2000) end = cb;
+        else if (tu >= 2000) end = tu;
+        else end = loc >= 2000 ? loc : (replayState.duration || 0);
+        if (loc >= 2000 && end > loc) end = loc;
+        end = Math.max(2000, Math.floor(end) - 500);
+        return [[Math.max(0, end - 56000), end]];
     };
     const shareCfg = (score, range) => ({
         query: 'from=replay',
@@ -11415,19 +11420,20 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             if (!ok) return;
             if (typeof recorder.on === 'function') {
                 recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; replayState.started = true; });
-                // timeUpdate：录制过程中回报「当前视频录制到第几秒」，是真实录像长度最可靠的来源
+                // timeUpdate：官方文档写「当前视频录制到第几秒」，但真机实测跨局累计（本局录 237.5s 它报 2369s），只留作 cbMs 缺失时的兜底+诊断
                 recorder.on('timeUpdate', (res) => {
                     const t = res && typeof res.currentTime === 'number' ? res.currentTime : 0;
                     if (t > 0) replayState.recordedMs = Math.max(replayState.recordedMs || 0, Math.round(t * 1000));
                 });
                 recorder.on('stop', (res) => {
                     replayState.state = 'idle';
-                    const localMs = replayState.recordingSince ? (Date.now() - replayState.recordingSince) : 0;
+                    const localMs = replayLocalMs(Date.now());
                     const cbMs = (res && res.duration) || 0;
                     const tuMs = replayState.recordedMs || 0;
                     replayState.cbMs = cbMs;
-                    // 兜底：部分真机 stop 回调不带/带错 duration，用 timeUpdate 累计时长 / 本地录制时长补足（只用于「能不能亮按钮」，剪辑区间另按 replayClipRange 取真实值）
-                    replayState.duration = Math.max(cbMs, tuMs, localMs);
+                    replayState.localMs = localMs;
+                    // stop 回调 duration（官方=视频时长 ms）为准；缺失/不足 2 秒才用本地累计/timeUpdate 兜底（timeUpdate 跨局累计不可信，只在没有别的来源时认）
+                    replayState.duration = Math.max(cbMs, localMs, cbMs >= 2000 ? 0 : tuMs);
                     replayState.ready = replayState.duration >= 2000;
                     replayState.recordingSince = 0;
                 });
@@ -11634,6 +11640,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.duration = 0;
                     replayState.recordedMs = 0;
                     replayState.cbMs = 0;
+                    replayState.localMs = 0;
                     replayState.started = false;
                     replayState.recordingSince = now;
                     const p = recorder.start({ duration: 300 });
@@ -11645,15 +11652,19 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
                 } else if (app.screen === 'paused' && (replayState.state === 'recording' || replayState.state === 'starting')) {
                     replayState.state = 'paused';
+                    replayState.localMs = replayLocalMs(now);
+                    replayState.recordingSince = 0;
                     const p3 = recorder.pause();
                     if (p3 && typeof p3.catch === 'function') p3.catch(() => {});
                 } else if (over && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'stopping';
                     replayState.stopAt = now;
                     const p4 = recorder.stop();
-                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地录制时长补足 duration 并判定就绪
+                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地累计录制时长补足 duration 并判定就绪
                     if (replayState.recordingSince) {
-                        const localMs = now - replayState.recordingSince;
+                        const localMs = replayLocalMs(now);
+                        replayState.localMs = localMs;
+                        replayState.recordingSince = 0;
                         if (localMs > (replayState.duration || 0)) replayState.duration = localMs;
                         if (localMs >= 2000) replayState.ready = true;
                     }
@@ -11664,6 +11675,8 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.duration = 0;
                     replayState.recordedMs = 0;
                     replayState.cbMs = 0;
+                    replayState.localMs = 0;
+                    replayState.recordingSince = 0;
                     replayState.started = false;
                     if (typeof recorder.abort === 'function') recorder.abort();
                 }
@@ -11677,7 +11690,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
         const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
         app.replayShareReady = !!(overPage && replayState.ready && hasOpVideo);
-        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' ' + (replayState.error || '').slice(0, 20);
+        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' ' + (replayState.error || '').slice(0, 24);
         const wantShare = !!(overPage && replayState.ready && !hasOpVideo);
         if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);

@@ -3569,22 +3569,40 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     recH.stop({ duration: 8000 });
     env.tick();
     assert(env.W.replay.ready === true && shareShow === 1, '录像 ≥2 秒结算页应显示分享按钮，实为 ready=' + env.W.replay.ready + ' show=' + shareShow);
-    assert(env.W.replay.timeRange && env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 8000,
-        '8 秒录像 timeRange 应 [[0,8000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
-    assert(shareBtn.share && shareBtn.share.timeRange && shareBtn.share.timeRange[0][1] === 8000, '按钮 share.timeRange 应同步更新，实为 ' + JSON.stringify(shareBtn.share && shareBtn.share.timeRange));
+    assert(env.W.replay.timeRange && env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 7500,
+        '8 秒录像 timeRange 应 [[0,7500]]（末尾留 0.5s 余量），实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(shareBtn.share && shareBtn.share.timeRange && shareBtn.share.timeRange[0][1] === 7500, '按钮 share.timeRange 应同步更新，实为 ' + JSON.stringify(shareBtn.share && shareBtn.share.timeRange));
     assert(shareBtn.share.title && shareBtn.share.title.template === 'default.score' && shareBtn.share.title.data.score === 456,
         '分享标题应带最高分 456，实为 ' + JSON.stringify(shareBtn.share.title));
-    // 超过 60 秒：只截最后 58 秒（官方上限 60s，留 2s 余量防边界报 22633/22623）
+    // 超过 60 秒：只截最后 56 秒（官方上限 60s，留余量防边界报 22633/22623）
     recH.stop({ duration: 75000 });
     env.tick();
-    assert(env.W.replay.timeRange[0][0] === 17000 && env.W.replay.timeRange[0][1] === 75000,
-        '超 60 秒录像应截最后 58 秒 [[17000,75000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
-    // 2026-12-31：剪辑区间以 timeUpdate 累计的真实录制秒数为准（stop 回调 duration 不可靠时不再用本地计时硬算）
+    assert(env.W.replay.timeRange[0][0] === 18500 && env.W.replay.timeRange[0][1] === 74500,
+        '超 60 秒录像应截最后 56 秒 [[18500,74500]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    // 2026-12-31 真机回归（1.0.14 再报错）：timeUpdate.currentTime 是跨局累计的会话秒数（本局只录 237.5s 却报 2369.1s），
+    // 剪辑区间必须以 stop 回调 duration（官方=视频时长 ms）为准，不能被累计值带偏
+    recH.timeUpdate && recH.timeUpdate({ currentTime: 2369.1 });
+    recH.stop({ duration: 237500 });
+    env.tick();
+    assert(env.W.replay.timeRange[0][0] === 181000 && env.W.replay.timeRange[0][1] === 237000,
+        '累计 timeUpdate=2369.1s + stop duration=237.5s 应取 [[181000,237000]]（不被累计值甩飞），实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(env.W.replay.timeRange[0][1] <= 237500 && env.W.replay.timeRange[0][1] - env.W.replay.timeRange[0][0] <= 60000,
+        'timeRange 必须落在视频长度内且总长 ≤60s，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    // stop 回调缺失 duration 时：timeUpdate 累计值按本地累计上界夹一道
+    env.W.replay.localMs = 237000;
+    recH.timeUpdate && recH.timeUpdate({ currentTime: 2369.1 });
+    recH.stop({});
+    env.tick();
+    assert(env.W.replay.timeRange[0][0] === 180500 && env.W.replay.timeRange[0][1] === 236500,
+        'stop 缺 duration 时累计 timeUpdate 应被本地累计 237s 夹回 [[180500,236500]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    // 只有 timeUpdate 12.5s（无 stop duration、本地未累计）→ 兜底认 timeUpdate
+    env.W.replay.localMs = 0;
+    env.W.replay.recordedMs = 0;
     recH.timeUpdate && recH.timeUpdate({ currentTime: 12.5 });
     recH.stop({ duration: 500 });
     env.tick();
-    assert(env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 12500,
-        'timeUpdate=12.5s 时 timeRange 应 [[0,12500]]（不被假的 stop duration 带偏），实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 12000,
+        'cb 不足 2s 且本地无累计时兜底认 timeUpdate=12.5s → [[0,12000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
     assert(env.W.replay.ready === true, 'timeUpdate 12.5s 应判定就绪（≥2s），实为 ' + env.W.replay.ready);
     // 回首页隐藏 + 新局中止
     env.app.game.phase = 'playing';
