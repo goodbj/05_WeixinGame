@@ -583,14 +583,20 @@ ok('真机音效：无 AudioContext 时用 wx.createWebAudioContext 发声（不
     b0 = oscCount; n0 = noiseCount;
     sfx.play('victory');
     {
-        // 凯旋号四音+和弦+余韵 18 osc；之后每 1.1s 一组「凯旋回响」8 osc，铺满整段等待（老泡儿 2026-12-30）
-        const ts = sb3.__mazeTest.TUNING.timeScale || 1;
+        // 喜悦胜利曲（老泡儿 2026-12-31）：表驱动 4 小节（VICTORY_TUNE），拍速按等待时长 span 自适应
+        const T3 = sb3.__mazeTest;
+        const tune = T3.VICTORY_TUNE;
+        const ts = T3.TUNING.timeScale || 1;
         const span = Math.max(2.5, 5 * ts - 0.15);
-        let echoes = 0;
-        for (let at = 2.90, k = 0; at + 0.80 < span; at += 1.10, k++) { if (0.26 - k * 0.03 <= 0.06) break; echoes++; }
-        const expOsc = 18 + echoes * 8;
-        assert(oscCount - b0 === expOsc && noiseCount - n0 === 5, 'victory 应新增 ' + expOsc + ' osc（凯旋号四音+和弦+余韵+凯旋回响×' + echoes + '）+ 5 noise，实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
-        assert(echoes >= 1, '等待期（span=' + span.toFixed(2) + 's）应至少补 1 组凯旋回响，实为 ' + echoes);
+        const beat = Math.max(0.30, Math.min(0.52, span / tune.beats));
+        const longNotes = tune.mel.filter(n => n[2] >= 0.8).length;
+        const expOsc = tune.mel.length + longNotes + tune.bass.length + tune.chord.reduce((a, c) => a + c[1].length, 0) + tune.bubble.length;
+        assert(oscCount - b0 === expOsc && noiseCount - n0 === tune.noise.length,
+            'victory 应新增 ' + expOsc + ' osc（旋律 ' + tune.mel.length + ' + 长音泛音 ' + longNotes + ' + 低音 ' + tune.bass.length + ' + 和弦 + 泡泡）+ ' + tune.noise.length + ' noise，实为 ' + (oscCount - b0) + '/' + (noiseCount - n0));
+        assert(tune.beats === 16 && tune.mel.length >= 20 && tune.bass.length >= 8 && tune.chord.length >= 4,
+            '喜悦胜利曲应为 4 小节完整旋律（≥20 音符 + 低音 + 和弦）');
+        assert(beat >= 0.30 && beat <= 0.52 && beat * tune.beats >= span - 0.01,
+            '拍速应自适应铺满等待（beat=' + beat.toFixed(3) + ' span=' + span.toFixed(2) + '）');
     }
     b0 = oscCount; n0 = noiseCount;
     sfx.play('death');
@@ -1153,13 +1159,19 @@ ok('老泡儿三项⑤⑥⑦：胜利音乐4秒 + 吐弹嘴再大一倍 + 1头�
     // ⑤ 胜利音乐：blip 支持延时排程 + victory case 4 秒旋律 + 清场即播。
     assert(src.indexOf('const blip = (freq, dur, type, gain, slideTo, delay) =>') >= 0, 'blip 应支持第6参 delay 排程');
     assert(src.indexOf('const t0 = ac.currentTime + (delay || 0)') >= 0, '音频时钟应按 delay 排程整段旋律');
-    assert(src.indexOf('// 胜利结算 = 泡泡凯旋号') >= 0 && src.indexOf('// 凯旋回响：每 1.1 秒一组') >= 0, 'victory 应为泡泡凯旋号 + 凯旋回响铺满等待时长');
-    assert(src.indexOf("const span = Math.max(2.5, 5 * (TUNING.timeScale || 1) - 0.15);") >= 0 && src.indexOf('if (span > 2.4) {') >= 0,
-        'victory 长等待（span>2.4s）应补柔和 C 和弦余韵');
-    assert(src.indexOf('for (let at = 2.90, k = 0; at + 0.80 < span; at += 1.10, k++) {') >= 0,
-        'victory 应按等待整段时长（span）循环补凯旋回响，不能 2.5 秒就完事（老泡儿 2026-12-30）');
-    assert(src.indexOf("blip(1046.5, 0.60, 'sine', 0.42, undefined, 0.48)") >= 0 && src.indexOf("blip(523.25, 0.66, 'sine', 0.30, undefined, 0.48)") >= 0,
-        'victory 应含凯旋号和弦（C6/E6/G6/C7 + 低音 C5）');
+    assert(src.indexOf('// 过关「喜悦胜利曲」') >= 0 && src.indexOf('const VICTORY_TUNE = {') >= 0,
+        'victory 应为表驱动的「喜悦胜利曲」（4 小节 C 大调 I–IV–V–I，老泡儿 2026-12-31 换长一点的喜悦曲）');
+    assert(src.indexOf('const beat = Math.max(0.30, Math.min(0.52, span / VICTORY_TUNE.beats));') >= 0,
+        '胜利曲拍速应按等待时长 span 自适应（1-1 约 117 BPM ≈ 8.2s 铺满）');
+    assert(src.indexOf("if (n[2] >= 0.8) blip(n[1] * 2") >= 0 && src.indexOf("blip(n[1], n[2] * beat, 'triangle', n[3]") >= 0,
+        '胜利曲应含长音高八度亮泛音与低音线');
+    {
+        const tune = sandbox.__mazeTest.VICTORY_TUNE;
+        assert(tune && tune.beats === 16 && tune.mel.length >= 20 && tune.mel.some(n => n[1] === 1046.5) && tune.mel.some(n => n[1] === 659.25) && tune.mel.some(n => n[1] === 783.99),
+            '胜利曲旋律应含 C 大调喜悦音（E5/G5/C6 等，≥20 音符）');
+        assert(tune.chord.some(c => c[0] === 14 && c[1].indexOf(523.25) >= 0 && c[1].indexOf(659.25) >= 0),
+            '胜利曲末拍应有 C 大和弦收尾（C4 E4 G4 C5 E5）');
+    }
     assert(src.indexOf("sfx.play('victory'); // 清场即播，旋律铺满整段等待下一关生图时间") >= 0, '敌龙清零那一刻应播胜利音乐');
     assert(src.indexOf("onVictory: () => { setBanner(t('victoryBanner', TUNING.killsToWin)); }") >= 0, '结算界面不应重复播胜利音乐');
     // ⑥ 吐弹嘴再大一倍：O 嘴椭圆系数 0.10→0.20、0.14→0.28；常态 ω 不动。
@@ -4858,9 +4870,9 @@ ok('玩家打 NPC 尾巴照旧（老泡儿 2026-12-30：NPC 出生/无敌不挡�
     assert(e.cells.length === 8 - t.TUNING.hitShrink, '玩家子弹打中 NPC 尾巴应消尾（e.invincible=0.6 不挡），实为 ' + e.cells.length + ' 节');
 });
 
-ok('过关胜利音乐铺满自由活动等待时长（老泡儿 2026-12-30：清完 NPC 等下一关时听不到胜利感、太短）', () => {
-    // 泡泡凯旋号本体 ~2.5s，清场后自由活动要等 5×timeScale（1-1≈8.3s）→ 后半段静音。
-    // 现在 1.9s 余韵之后每 1.1s 补一组「凯旋回响」，一直铺到等待结束前。
+ok('过关喜悦胜利曲：4 小节长旋律铺满自由活动等待、高轮次拍速自适应不拖尾（老泡儿 2026-12-31：换长一点、喜悦一点的，替代原凯旋号+回响循环）', () => {
+    // 原凯旋号 2.5s + 每 1.1s 回响循环太单调；现换表驱动「喜悦胜利曲」（VICTORY_TUNE，16 拍），
+    // 拍速 = span/16（夹在 0.30~0.52s），1-1 约 117 BPM 整曲 ≈ 8.2s，铺满 5×timeScale 等待。
     const starts = [];
     let maxEnd = 0;
     const stub = {
@@ -4893,19 +4905,19 @@ ok('过关胜利音乐铺满自由活动等待时长（老泡儿 2026-12-30：�
     starts.length = 0; maxEnd = 0;
     const sfx = T.createSfx();
     sfx.play('victory');
-    assert(maxEnd > 2.5, '胜利音乐应超过原 2.5 秒（实为 ' + maxEnd.toFixed(2) + 's）');
-    assert(maxEnd >= wait - 1.2 && maxEnd <= wait + 0.05, '胜利音乐应铺满整段等待（wait=' + wait.toFixed(2) + 's，实为铺到 ' + maxEnd.toFixed(2) + 's）');
-    const late = starts.filter((t) => t >= 2.9);
-    assert(late.length >= 8, '2.9s 之后应有凯旋回响起音（≥8 个），实为 ' + late.length);
+    assert(maxEnd > 4.0, '胜利曲应明显长于原 2.5 秒（实为 ' + maxEnd.toFixed(2) + 's）');
+    assert(maxEnd >= wait - 1.2 && maxEnd <= wait + 0.05, '胜利曲应铺满整段等待（wait=' + wait.toFixed(2) + 's，实为铺到 ' + maxEnd.toFixed(2) + 's）');
+    const late = starts.filter((t) => t >= 2.5);
+    assert(late.length >= 20, '2.5s 之后仍应有大量起音（≥20 个），实为 ' + late.length);
     const lastStart = Math.max.apply(null, starts);
     assert(lastStart >= wait - 1.6, '最后一个起音应在等待后段（≥' + (wait - 1.6).toFixed(2) + 's），实为 ' + lastStart.toFixed(2) + 's');
-    // 高轮次等待变短（timeScale 变小）时回响组数随之减少，但不至于溢出等待
+    // 高轮次等待变短（timeScale 变小）时拍速自动加快，整曲仍铺满且不拖尾
     T.applyLevel(1, 5);
     const wait5 = 5 * (T.TUNING.timeScale || 1);
     starts.length = 0; maxEnd = 0;
     sfx.play('victory');
-    assert(maxEnd <= wait5 + 0.05, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利音乐不应拖尾（实为 ' + maxEnd.toFixed(2) + 's）');
-    assert(maxEnd >= wait5 - 1.2, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利音乐也要铺满（实为 ' + maxEnd.toFixed(2) + 's）');
+    assert(maxEnd <= wait5 + 0.05, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利曲不应拖尾（实为 ' + maxEnd.toFixed(2) + 's）');
+    assert(maxEnd >= wait5 - 1.2, '第5轮等待 ' + wait5.toFixed(2) + 's 时胜利曲也要铺满（实为 ' + maxEnd.toFixed(2) + 's）');
 });
 
 ok('过关自由活动期停关卡 BGM 让凯旋号单独响，下一关自动重播（老泡儿 2026-12-30 按建议改）', () => {
