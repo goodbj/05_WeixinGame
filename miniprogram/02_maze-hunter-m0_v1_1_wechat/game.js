@@ -9601,11 +9601,13 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const SET_MAP_SMALL = { x: 152, y: 422, w: 40, h: 28 };
     const SET_MAP_MEDIUM = { x: 196, y: 422, w: 40, h: 28 };
     const SET_MAP_LARGE = { x: 240, y: 422, w: 40, h: 28 };
-    const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };
+    // 2026-12-30 老泡儿调位：「分享我的成就」挪到「下一关」右边，主钮变窄（104×40 左半），分享成就 88×40 右半（亮金色）
+    const OVERLAY_MAIN = { x: 108, y: 316, w: 104, h: 40 };
     const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
-    const OVERLAY_SHARE = { x: 105, y: 413, w: 98, h: 34 };
-    const OVERLAY_REPLAY = { x: 207, y: 413, w: 98, h: 34 };
+    const OVERLAY_SHARE = { x: 212, y: 316, w: 88, h: 40 };
+    // 分享回放独占分享行（cy+128 高 34，200 宽居中）
+    const OVERLAY_REPLAY = { x: 156, y: 413, w: 200, h: 34 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
     const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
@@ -9679,7 +9681,7 @@ function drawOverlay(ctx, app) {
     } else {
         text(ctx, t('best') + ' ' + app.hud.best, cx, cy, 11, '#9fc3d1', 'center');
     }
-    // 主按钮（y cy+28 高 40，热区 OVERLAY_MAIN 对齐）：玻璃渐变 + 霓虹描边 + 光晕
+    // 主按钮（2026-12-30 老泡儿调位：变窄到 104 宽占左半，y cy+28 高 40，热区 OVERLAY_MAIN 对齐）：玻璃渐变 + 霓虹描边 + 光晕
     const mainLabel = win ? (app.level >= 5 ? t('playAgain') : t('nextLevel')) : t('playAgain');
     ctx.save();
     ctx.shadowColor = keySoft + '0.55)'; ctx.shadowBlur = 16;
@@ -9687,35 +9689,43 @@ function drawOverlay(ctx, app) {
     bg.addColorStop(0, win ? '#7ff0d8' : '#ff9aac');
     bg.addColorStop(1, win ? '#31c9ac' : '#e04560');
     ctx.fillStyle = bg;
-    roundedRect(ctx, cx - 100, cy + 28, 200, 40, 11); ctx.fill();
+    roundedRect(ctx, cx - 100, cy + 28, 104, 40, 11); ctx.fill();
     clearShadow(ctx);
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99, cy + 29, 198, 38, 10); ctx.stroke();
+    roundedRect(ctx, cx - 99, cy + 29, 102, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, mainLabel, cx, cy + 48, 15, '#07131d', 'center', '700');
+    text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700');
+    // 分享我的成就（合规方案一，2026-12-29；2026-12-30 老泡儿调位：挪到主按钮右边 cx+12..cx+100、88×40、改明亮金色，热区 OVERLAY_SHARE 对齐）
+    // 不承诺奖励、不红点，点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
+    const shareLabel = t('shareAchievement');
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,200,60,0.55)'; ctx.shadowBlur = 14;
+    const shBg = ctx.createLinearGradient(cx + 12, cy + 28, cx + 12, cy + 68);
+    shBg.addColorStop(0, '#fff3a8');
+    shBg.addColorStop(1, '#ffb52e');
+    ctx.fillStyle = shBg;
+    roundedRect(ctx, cx + 12, cy + 28, 88, 40, 11); ctx.fill();
+    clearShadow(ctx);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx + 13, cy + 29, 86, 38, 10); ctx.stroke();
+    ctx.restore();
+    text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700');
     // 返回首页：主按钮正下方独立入口（y cy+82 高 34，热区 OVERLAY_HOME 对齐），胜/负都有，不靠点屏幕任意处猜意图
     uiGlass(ctx, cx - 100, cy + 82, 200, 34, 10, 0.72);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
     text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
     // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
-    // 续命按钮原位置（cy+128 高 34）现给合规「分享我的成就」，仍在 318 高结算卡内（卡底 cy+192）。
-    // 分享我的成就（合规方案一，2026-12-29）：不承诺奖励、不红点，
-    // 点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
-    const shareLabel = t('shareAchievement');
-    uiGlass(ctx, cx - 100, cy + 128, 98, 34, 10, 0.55);
-    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.5)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99.5, cy + 128.5, 97, 33, 10); ctx.stroke(); ctx.restore();
-    text(ctx, shareLabel, cx - 51, cy + 145, 12, '#b5d8f0', 'center', '600');
     // 分享回放（2026-12-30 老泡儿：改走官方 wx.operateGameRecorderVideo，自绘绿钮，不再依赖原生浮钮）
+    // 2026-12-30 老泡儿调位：分享我的成就挪到主按钮右边后，本行只剩分享回放，独占 200×34 居中（热区 OVERLAY_REPLAY 对齐）
     if (app.replayShareReady) {
-        const rpBg = ctx.createLinearGradient(cx + 2, cy + 128, cx + 2, cy + 162);
+        const rpBg = ctx.createLinearGradient(cx - 100, cy + 128, cx - 100, cy + 162);
         rpBg.addColorStop(0, '#2fd6b4'); rpBg.addColorStop(1, '#0e8a78');
         ctx.fillStyle = rpBg;
-        roundedRect(ctx, cx + 2, cy + 128, 98, 34, 10); ctx.fill();
+        roundedRect(ctx, cx - 100, cy + 128, 200, 34, 10); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx + 2.5, cy + 128.5, 97, 33, 10); ctx.stroke();
-        text(ctx, t('replayShare'), cx + 51, cy + 145, 12, '#ffffff', 'center', '700');
+        roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke();
+        text(ctx, t('replayShare'), cx, cy + 145, 13, '#ffffff', 'center', '700');
     }
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
