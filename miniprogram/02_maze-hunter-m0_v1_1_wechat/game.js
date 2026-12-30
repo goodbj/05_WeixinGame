@@ -9604,7 +9604,8 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const OVERLAY_MAIN = { x: 156, y: 316, w: 200, h: 40 };
     const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
-    const OVERLAY_SHARE = { x: 156, y: 413, w: 200, h: 34 };
+    const OVERLAY_SHARE = { x: 105, y: 413, w: 98, h: 34 };
+    const OVERLAY_REPLAY = { x: 207, y: 413, w: 98, h: 34 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
     const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
@@ -9702,12 +9703,23 @@ function drawOverlay(ctx, app) {
     // 分享我的成就（合规方案一，2026-12-29）：不承诺奖励、不红点，
     // 点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
     const shareLabel = t('shareAchievement');
-    uiGlass(ctx, cx - 100, cy + 128, 200, 34, 10, 0.55);
+    uiGlass(ctx, cx - 100, cy + 128, 98, 34, 10, 0.55);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.5)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke(); ctx.restore();
-    text(ctx, shareLabel, cx, cy + 145, 12, '#b5d8f0', 'center', '600');
+    roundedRect(ctx, cx - 99.5, cy + 128.5, 97, 33, 10); ctx.stroke(); ctx.restore();
+    text(ctx, shareLabel, cx - 51, cy + 145, 12, '#b5d8f0', 'center', '600');
+    // 分享回放（2026-12-30 老泡儿：改走官方 wx.operateGameRecorderVideo，自绘绿钮，不再依赖原生浮钮）
+    if (app.replayShareReady) {
+        const rpBg = ctx.createLinearGradient(cx + 2, cy + 128, cx + 2, cy + 162);
+        rpBg.addColorStop(0, '#2fd6b4'); rpBg.addColorStop(1, '#0e8a78');
+        ctx.fillStyle = rpBg;
+        roundedRect(ctx, cx + 2, cy + 128, 98, 34, 10); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx + 2.5, cy + 128.5, 97, 33, 10); ctx.stroke();
+        text(ctx, t('replayShare'), cx + 51, cy + 145, 12, '#ffffff', 'center', '700');
+    }
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
+    if (app.replayDiag) text(ctx, app.replayDiag, cx, VIEW_H - 10, 9, '#ffd27a', 'center');
 }
 /** 摄像机目标位置：地图比视口大时跟随本机玩家插值后的连续头坐标，玩家始终居中；
  *  走到地图边缘不再居中，可以走到屏幕边缘（cam 夹在 [0, 地图尺寸-视口尺寸]）。
@@ -10812,6 +10824,27 @@ function boot() {
                 }
                 return true;
             }
+            // 分享回放（2026-12-30 官方 wx.operateGameRecorderVideo，须在点击行为内调用）
+            if (app.replayShareReady && nearRect(OVERLAY_REPLAY, ovx, ovy)) {
+                try {
+                    const _dur = replayState.duration || 0;
+                    const _range = replayState.timeRange || [[Math.max(0, _dur - 60000), _dur]];
+                    wx.operateGameRecorderVideo({
+                        title: '蛟龙大战 · 第 ' + app.level + ' 关的精彩回放',
+                        query: 'from=replay',
+                        bgm: 'assets/replay-bgm.mp3',
+                        timeRange: _range,
+                        fail: (err) => {
+                            const em = (err && err.errMsg) || 'fail';
+                            replayState.error = String(em).slice(0, 40);
+                            try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享失败:' + String(em).slice(0, 30), icon: 'none', duration: 2400 }); } catch (e) {}
+                        }
+                    });
+                } catch (e) {
+                    try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享出错', icon: 'none', duration: 2000 }); } catch (e2) {}
+                }
+                return true;
+            }
             return true;
         }
         // victory_delay 阶段不拦截：与战斗中一样支持点格引导与开火，玩家可自由吃果子。
@@ -11319,10 +11352,11 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; });
                 recorder.on('stop', (res) => {
                     replayState.state = 'idle';
-                    replayState.duration = (res && res.duration) || 0;
+                    const localMs = replayState.recordingSince ? (Date.now() - replayState.recordingSince) : 0;
+                    const cbMs = (res && res.duration) || 0;
+                    // 兜底：部分真机 stop 回调不带/带错 duration，用本地录制时长补足（timeRange 也要用）
+                    replayState.duration = Math.max(cbMs, localMs);
                     replayState.ready = replayState.duration >= 2000;
-                    // 兜底：部分真机 stop 回调不带/带错 duration，按本地录制时长≥2s 也判定就绪
-                    if (!replayState.ready && replayState.recordingSince && Date.now() - replayState.recordingSince >= 2000) replayState.ready = true;
                     replayState.recordingSince = 0;
                 });
                 recorder.on('error', (res) => {
@@ -11542,8 +11576,12 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'stopping';
                     replayState.stopAt = now;
                     const p4 = recorder.stop();
-                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地录制时长≥2s 先判定就绪
-                    if (!replayState.ready && replayState.recordingSince && now - replayState.recordingSince >= 2000) replayState.ready = true;
+                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地录制时长补足 duration 并判定就绪
+                    if (replayState.recordingSince) {
+                        const localMs = now - replayState.recordingSince;
+                        if (localMs > (replayState.duration || 0)) replayState.duration = localMs;
+                        if (localMs >= 2000) replayState.ready = true;
+                    }
                     if (p4 && typeof p4.catch === 'function') p4.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'idle';
@@ -11552,11 +11590,17 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 }
             } catch (e) { replayState.state = 'idle'; replayFailAt = Date.now(); }
         }
-        // 「分享回放」原生按钮：只在胜利/阵亡结算页、且录像 >= 2 秒时显示
+        // 「分享回放」按钮：只在胜利/阵亡结算页、且录像 >= 2 秒时显示
+        // 2026-12-30 老泡儿反馈真机原生浮钮不亮 → 改走官方 wx.operateGameRecorderVideo（2.26.1+，点击行为内调用）：
+        // 能调 operateGameRecorderVideo 时用结算卡里自绘的绿色「分享回放」按钮（drawOverlay 画，handleTapRaw 命中），
+        // 调不了（老基础库/工具）才回退原生 GameRecorderShareButton。app.replayDiag 是临时诊断行。
         const phase2 = app.game && app.game.phase;
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
-        const wantShare = !!(overPage && replayState.ready);
-        if (wantShare) {
+        const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
+        app.replayShareReady = !!(overPage && replayState.ready && hasOpVideo);
+        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' ' + (replayState.error || '').slice(0, 14);
+        const wantShare = !!(overPage && replayState.ready && !hasOpVideo);
+        if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);
             refreshShareText();
         }
@@ -11683,6 +11727,7 @@ globalThis.__mazeTest.OVERLAY_MAIN = OVERLAY_MAIN;
 globalThis.__mazeTest.OVERLAY_HOME = OVERLAY_HOME;
 globalThis.__mazeTest.OVERLAY_AD = OVERLAY_AD;
 globalThis.__mazeTest.OVERLAY_SHARE = OVERLAY_SHARE;
+globalThis.__mazeTest.OVERLAY_REPLAY = OVERLAY_REPLAY;
 globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;
 globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;
 globalThis.__mazeTest.PAUSE_HOME = PAUSE_HOME;

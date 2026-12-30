@@ -2319,14 +2319,15 @@ ok('猎手阵亡结算页三按钮重排：宽 200、间距拉开、热区与绘
         set() { return true; },
     });
     T.drawOverlay(rctx, app);
-    const btns = rects.filter(r => Math.abs(r.w - 200) < 0.01);
-    assert(btns.length === 3, '阵亡页应绘制 3 个宽 200 的按钮（主/首页/分享），实绘 ' + JSON.stringify(btns));
+    // 2026-12-30：分享行改左右两钮（分享我的成就 98 + 分享回放 98），主/首页仍是 200 宽
+    let btns = rects.filter(r => Math.abs(r.w - 200) < 0.01);
+    assert(btns.length === 2, '阵亡页应绘制 2 个宽 200 的按钮（主/首页），实绘 ' + JSON.stringify(btns));
     btns.sort((a, b) => a.y - b.y);
-    const [m, h, s] = btns;
-    assert(m.h === 40 && h.h === 34 && s.h === 34,
-        '三按钮高度应为主 40 / 首页 34 / 分享 34，实为 ' + [m.h, h.h, s.h].join('/'));
-    assert(h.y - (m.y + m.h) >= 12 && s.y - (h.y + h.h) >= 10,
-        '按钮垂直间距应拉开（≥12/≥10），实为 ' + (h.y - (m.y + m.h)) + '/' + (s.y - (h.y + h.h)));
+    const [m, h] = btns;
+    assert(m.h === 40 && h.h === 34,
+        '两按钮高度应为主 40 / 首页 34，实为 ' + m.h + '/' + h.h);
+    assert(h.y - (m.y + m.h) >= 12,
+        '按钮垂直间距应拉开（≥12），实为 ' + (h.y - (m.y + m.h)));
     const align = (name, b, r) => {
         assert(Math.abs(b.x - (r.x + r.w / 2)) < 0.01 && Math.abs(b.y - (r.y + r.h / 2)) < 0.01 &&
                b.w === r.w && b.h === r.h,
@@ -2334,14 +2335,30 @@ ok('猎手阵亡结算页三按钮重排：宽 200、间距拉开、热区与绘
     };
     align('OVERLAY_MAIN', T.OVERLAY_MAIN, m);
     align('OVERLAY_HOME', T.OVERLAY_HOME, h);
-    align('OVERLAY_SHARE', T.OVERLAY_SHARE, s);
+    // 分享我的成就：左半 98×34
+    const shareBtn = rects.find(r => Math.abs(r.w - 98) < 0.01 && Math.abs(r.h - 34) < 0.01 && r.y > h.y);
+    assert(!!shareBtn, '阵亡页应绘制 98 宽「分享我的成就」钮，实绘 ' + JSON.stringify(rects.filter(r => r.y > h.y)));
+    align('OVERLAY_SHARE', T.OVERLAY_SHARE, shareBtn);
+    // 分享回放：replayShareReady 时右半 98×34 出现（官方 operateGameRecorderVideo 自绘钮）
+    const replayBefore = rects.filter(r => Math.abs(r.w - 98) < 0.01).length;
+    assert(replayBefore === 1, '未就绪时不应画分享回放钮，实画 98 宽钮 ' + replayBefore + ' 个');
+    app.replayShareReady = true;
+    rects.length = 0;
+    T.drawOverlay(rctx, app);
+    app.replayShareReady = false;
+    const rp = rects.find(r => Math.abs(r.w - 98) < 0.01 && r.h === 34 && r.x > T.OVERLAY_SHARE.x);
+    assert(!!rp, 'replayShareReady 时应绘制右半 98 宽「分享回放」钮，实绘 ' + JSON.stringify(rects.filter(r => Math.abs(r.w - 98) < 0.01)));
+    align('OVERLAY_REPLAY', T.OVERLAY_REPLAY, rp);
+    // 左右两钮热区不重叠、都在分享行内
+    assert(T.OVERLAY_SHARE.x + T.OVERLAY_SHARE.w / 2 + 4 < T.OVERLAY_REPLAY.x - T.OVERLAY_REPLAY.w / 2 + 4,
+        '分享我的成就与分享回放热区不应重叠');
     const hit = (b) => ({ top: b.y - b.h / 2 - 4, bot: b.y + b.h / 2 + 4 });
-    assert(hit(m).bot <= hit(h).top && hit(h).bot <= hit(s).top, '三按钮命中区（含 4px 宽容）不应重叠');
+    assert(hit(m).bot <= hit(h).top, '主/首页按钮命中区（含 4px 宽容）不应重叠');
     const card = rects.find(r => Math.abs(r.w - 300) < 0.01 && Math.abs(r.h - 318) < 0.01);
     assert(card, '应绘制 300×318 的结算主卡');
     assert(card.y >= T.HUD_TOP && card.y + card.h <= T.HUD_TOP + 17 * T.CELL,
         '结算卡应在迷宫区域内，实为 y ' + card.y + '..' + (card.y + card.h));
-    assert(s.y + s.h <= card.y + card.h && m.y >= card.y + 100, '三按钮应落在卡片内且与顶部信息留足间隔');
+    assert(shareBtn.y + shareBtn.h <= card.y + card.h && m.y >= card.y + 100 && rp.y + rp.h <= card.y + card.h, '分享两钮应落在卡片内且与顶部信息留足间隔');
     app.restartGame();
 });
 
