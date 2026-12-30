@@ -3616,6 +3616,56 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     sandbox.__mazeWechatTick();
 });
 
+ok('分享回放真机路径：结算卡点「分享回放」→ touchend 同步栈才调 wx.operateGameRecorderVideo（touchstart 只 arm），区间/参数合规', () => {
+    const recH = {};
+    const recStub = {
+        isFrameSupported: () => true,
+        on: (ev, cb) => { recH[ev] = cb; },
+        start: () => Promise.resolve(), stop: () => Promise.resolve(),
+        pause: () => Promise.resolve(), resume: () => Promise.resolve(), abort: () => {},
+    };
+    const opCalls = [], toasts = [], modals = [];
+    const env = makeWxEnv({
+        getGameRecorder: () => recStub,
+        operateGameRecorderVideo: (o) => { opCalls.push(o); },
+        showToast: (o) => { toasts.push(o); },
+        showModal: (o) => { modals.push(o); },
+    });
+    const T = env.T, app = env.app;
+    // 进局 → 开录 → 结算 stop（真机同款：timeUpdate 跨局累计 2369.1s，stop duration 237.5s）
+    env.tap(T.HOME_START.x, T.HOME_START.y);
+    env.tick();
+    recH.start && recH.start();
+    app.game.phase = 'victory';
+    env.tick();
+    recH.timeUpdate && recH.timeUpdate({ currentTime: 2369.1 });
+    recH.stop({ duration: 237500 });
+    env.tick();
+    assert(app.replayShareReady === true, '结算页录像就绪应亮自绘「分享回放」钮，实为 ' + app.replayShareReady + ' replay=' + JSON.stringify(env.W.replay));
+    // 真机一次点击 = touchstart + touchend：只派发 touchstart 时绝不能调（wx.operateGameRecorderVideo 只认 touchend 同步栈，touchstart 里调报 require user interaction）
+    const L = env.sb.__wxLayout;
+    const px = (L.ox + T.OVERLAY_REPLAY.x * L.scale) / L.dpr;
+    const py = (L.oy + T.OVERLAY_REPLAY.y * L.scale) / L.dpr;
+    env.touches.start[0]({ touches: [{ clientX: px, clientY: py, identifier: 1 }] });
+    assert(opCalls.length === 0, 'touchstart 里不应调 operateGameRecorderVideo，实为 ' + opCalls.length);
+    assert(toasts.length === 0 && modals.length === 0, 'touchstart 不应弹错（不许再抛 ReferenceError 被吞成「分享出错」），实为 toasts=' + JSON.stringify(toasts) + ' modals=' + JSON.stringify(modals));
+    env.touches.end[0]({ changedTouches: [{ clientX: px, clientY: py, identifier: 1 }] });
+    assert(opCalls.length === 1, 'touchend 同步栈应调一次 operateGameRecorderVideo，实为 ' + opCalls.length + ' toasts=' + JSON.stringify(toasts) + ' modals=' + JSON.stringify(modals));
+    const o = opCalls[0];
+    assert(o.query === 'from=replay' && o.bgm === 'assets/replay-bgm.mp3', '参数应带 query=from=replay / bgm=assets/replay-bgm.mp3，实为 ' + JSON.stringify({ query: o.query, bgm: o.bgm }));
+    assert(typeof o.title === 'string' && o.title.indexOf('回放') >= 0, 'title 应带回放文案，实为 ' + o.title);
+    assert(Array.isArray(o.timeRange) && o.timeRange.length === 1 && o.timeRange[0][0] === 181000 && o.timeRange[0][1] === 237000,
+        'timeRange 应取 stop duration 的末段 [[181000,237000]]（不被累计 timeUpdate 甩飞），实为 ' + JSON.stringify(o.timeRange));
+    // 再点一次（touchstart+touchend 完整点击）：每次都该正常拉起，且 touchstart 不重复调
+    env.tap(T.OVERLAY_REPLAY.x, T.OVERLAY_REPLAY.y);
+    assert(opCalls.length === 2, '再点一次应再调一次，实为 ' + opCalls.length);
+    // 失败回调：弹窗带错误码原文
+    opCalls[1].fail({ errCode: 22623, errMsg: 'operateGameRecorderVideo:fail time range invalid' });
+    assert(modals.length === 1 && String(modals[0].content).indexOf('[22623]') >= 0, '失败应 showModal 显示 [errCode] 原文，实为 ' + JSON.stringify(modals[0]));
+    // 主沙箱无 API 不报错
+    sandbox.__mazeWechatTick();
+});
+
 ok('好友榜：入口 2026-12-29 隐藏（老泡儿选 B），弹层/开放数据域/云分数上报代码保留', () => {
     const kv = [];
     const msgs = [];

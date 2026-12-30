@@ -10870,30 +10870,12 @@ function boot() {
                 }
                 return true;
             }
-            // 分享回放（2026-12-30 官方 wx.operateGameRecorderVideo，须在点击行为内调用）
+            // 分享回放（2026-12-31 老泡儿真机再报「点分享回放就出错」的两层根因，都在这一处）：
+            // ① 本函数在 boot() 里，摸不到顶层 wx 块里块级作用域的 replayState / replayClipRange → 直接在这调会抛 ReferenceError，被 catch 吞成「分享出错」toast（所以弹窗一直没出来、诊断行 err 一直空）；
+            // ② wx.operateGameRecorderVideo 跟订阅消息一样只认「用户点击的 touchend 同步栈」，touchstart 里调会被微信拒（fail require user interaction (only in touchend event)）。
+            // 所以这里（touchstart）只 arm，真正的调用在顶层块的 __mazeReplayShareFlush，由 surface.onTouchEnd 同步 flush。
             if (app.replayShareReady && nearRect(OVERLAY_REPLAY, ovx, ovy)) {
-                try {
-                    // 2026-12-31 老泡儿报点分享回放出错：剪辑区间改按真实录制长度（timeUpdate/stop 回调）+ 58s 窗口，
-                    // 不再用本地计时硬算 60s 顶格（官方上限 60s，顶格/越界会报 22633/22623）
-                    wx.operateGameRecorderVideo({
-                        title: '蛟龙大战 · 第 ' + app.level + ' 关的精彩回放',
-                        query: 'from=replay',
-                        bgm: 'assets/replay-bgm.mp3',
-                        timeRange: replayClipRange(),
-                        success: () => { replayState.error = ''; },
-                        fail: (err) => {
-                            const code = (err && (err.errCode || (err.error && err.error.code))) || 0;
-                            const em = (err && (err.errMsg || (err.error && err.error.message))) || 'fail';
-                            replayState.error = (code ? '[' + code + '] ' : '') + em;
-                            try {
-                                if (typeof wx.showModal === 'function') wx.showModal({ title: '分享回放失败', content: String(replayState.error).slice(0, 140), showCancel: false });
-                                else if (typeof wx.showToast === 'function') wx.showToast({ title: '分享失败:' + String(em).slice(0, 30), icon: 'none', duration: 2400 });
-                            } catch (e) {}
-                        }
-                    });
-                } catch (e) {
-                    try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享出错', icon: 'none', duration: 2000 }); } catch (e2) {}
-                }
+                try { if (typeof globalThis.__mazeReplayShareArm === 'function') globalThis.__mazeReplayShareArm(); } catch (e) {}
                 return true;
             }
             return true;
@@ -10970,6 +10952,8 @@ function boot() {
     surface.onPointerDown((x, y) => {
         sfx.unlock();
         handleTap(x, y);
+        // 浏览器/工具鼠标点击没有 touchend：pointerdown 里直接 flush 分享回放（微信端本回调被禁用，不会双发）
+        try { if (typeof globalThis.__mazeReplayShareFlush === 'function') globalThis.__mazeReplayShareFlush(); } catch (e) {}
     });
     // 触屏：左下虚拟摇杆 / 左半屏滑动转向；右下开火；暂停键切换暂停；结算页点击重开
     let touchId = -1;
@@ -11045,8 +11029,10 @@ function boot() {
         touchOrigin = { x, y };
     });
     // 订阅消息：小游戏端 wx.requestSubscribeMessage 必须在用户点击的 touchend 同步栈里调（touchstart 里调会被拒 require user interaction）
+    // 分享回放：wx.operateGameRecorderVideo 同规矩（真机 touchstart 里调报 require user interaction (only in touchend event)），一并 flush
     surface.onTouchEnd((id) => {
         try { if (typeof globalThis.__mazeSubscribeFlush === 'function') globalThis.__mazeSubscribeFlush(); } catch (e) {}
+        try { if (typeof globalThis.__mazeReplayShareFlush === 'function') globalThis.__mazeReplayShareFlush(); } catch (e) {}
         if (id === touchId)
             touchId = -1;
         if (id === control.joyId) {
@@ -11496,6 +11482,43 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
+    // 分享回放点击桥（2026-12-31 老泡儿真机再报「点分享回放就出错」）：
+    // boot() 里的 handleTapRaw 摸不到本块的 replayState / replayClipRange（块级作用域，直接调会抛 ReferenceError 被吞成「分享出错」toast），
+    // 且 wx.operateGameRecorderVideo 只认「用户点击的 touchend 同步栈」（touchstart 里调报 require user interaction (only in touchend event)）。
+    // → touchstart 里只 arm（__mazeReplayShareArm），boot 的 surface.onTouchEnd 里同步 flush（__mazeReplayShareFlush）才真正调 API。
+    let replayShareArmedAt = 0;
+    globalThis.__mazeReplayShareArm = () => { replayShareArmedAt = Date.now(); };
+    globalThis.__mazeReplayShareFlush = () => {
+        if (!replayShareArmedAt) return;
+        const at = replayShareArmedAt;
+        replayShareArmedAt = 0;
+        // 按住超过 5 秒算过期，别在之后的无关点击里误拉分享
+        if (Date.now() - at > 5000) return;
+        const app = globalThis.__mazeHunter;
+        if (!app || !app.replayShareReady) return;
+        if (typeof wx.operateGameRecorderVideo !== 'function') return;
+        try {
+            wx.operateGameRecorderVideo({
+                title: '蛟龙大战 · 第 ' + app.level + ' 关的精彩回放',
+                query: 'from=replay',
+                bgm: 'assets/replay-bgm.mp3',
+                timeRange: replayClipRange(),
+                success: () => { replayState.error = ''; },
+                fail: (err) => {
+                    const code = (err && (err.errCode || (err.error && err.error.code))) || 0;
+                    const em = (err && (err.errMsg || (err.error && err.error.message))) || 'fail';
+                    replayState.error = (code ? '[' + code + '] ' : '') + em;
+                    try {
+                        if (typeof wx.showModal === 'function') wx.showModal({ title: '分享回放失败', content: String(replayState.error).slice(0, 140), showCancel: false });
+                        else if (typeof wx.showToast === 'function') wx.showToast({ title: '分享失败:' + String(em).slice(0, 30), icon: 'none', duration: 2400 });
+                    } catch (e) {}
+                }
+            });
+        } catch (e) {
+            replayState.error = (e && e.message) || 'exception';
+            try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享出错', icon: 'none', duration: 2000 }); } catch (e2) {}
+        }
+    };
     // ⑩ 续命开关（老泡儿选 C，2026-12-29）：分享复活已下线，__mazeAd / MAZE_REVIVE_BY_AD / AD_UNIT_ID 代码原样留着，
     //    流量主开通后回填 AD_UNIT_ID + MAZE_REVIVE_BY_AD=true 即切回看广告续命。
     globalThis.MAZE_REVIVE_BY_AD = false;
