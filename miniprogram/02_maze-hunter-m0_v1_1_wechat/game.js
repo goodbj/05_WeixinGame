@@ -9638,11 +9638,12 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const SET_MAP_LARGE = { x: 240, y: 422, w: 40, h: 28 };
     // 2026-12-30 老泡儿调位：「分享我的成就」挪到「下一关」右边，主钮变窄（104×40 左半），分享成就 88×40 右半（亮金色）
     const OVERLAY_MAIN = { x: 108, y: 316, w: 104, h: 40 };
-    const OVERLAY_HOME = { x: 156, y: 367, w: 200, h: 34 };
+    // 2026-12-31 老泡儿：返回首页挪到最下面（cy+128），分享回放占主按钮下一行（cy+82）
+    const OVERLAY_HOME = { x: 156, y: 413, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
     const OVERLAY_SHARE = { x: 212, y: 316, w: 88, h: 40 };
-    // 分享回放独占分享行（cy+128 高 34，200 宽居中）
-    const OVERLAY_REPLAY = { x: 156, y: 413, w: 200, h: 34 };
+    // 分享回放：主按钮下一行（cy+82 高 34，200 宽居中）
+    const OVERLAY_REPLAY = { x: 156, y: 367, w: 200, h: 34 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
     const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };
@@ -9745,23 +9746,23 @@ function drawOverlay(ctx, app) {
     roundedRect(ctx, cx + 13, cy + 29, 86, 38, 10); ctx.stroke();
     ctx.restore();
     text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700');
-    // 返回首页：主按钮正下方独立入口（y cy+82 高 34，热区 OVERLAY_HOME 对齐），胜/负都有，不靠点屏幕任意处猜意图
-    uiGlass(ctx, cx - 100, cy + 82, 200, 34, 10, 0.72);
-    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke(); ctx.restore();
-    text(ctx, t('backHome'), cx, cy + 99, 12, '#c5eaff', 'center', '700');
-    // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
     // 分享回放（2026-12-30 老泡儿：改走官方 wx.operateGameRecorderVideo，自绘绿钮，不再依赖原生浮钮）
-    // 2026-12-30 老泡儿调位：分享我的成就挪到主按钮右边后，本行只剩分享回放，独占 200×34 居中（热区 OVERLAY_REPLAY 对齐）
+    // 2026-12-31 老泡儿调位：返回首页挪到最下面，分享回放占主按钮下一行（y cy+82 高 34，热区 OVERLAY_REPLAY 对齐）
     if (app.replayShareReady) {
-        const rpBg = ctx.createLinearGradient(cx - 100, cy + 128, cx - 100, cy + 162);
+        const rpBg = ctx.createLinearGradient(cx - 100, cy + 82, cx - 100, cy + 116);
         rpBg.addColorStop(0, '#2fd6b4'); rpBg.addColorStop(1, '#0e8a78');
         ctx.fillStyle = rpBg;
-        roundedRect(ctx, cx - 100, cy + 128, 200, 34, 10); ctx.fill();
+        roundedRect(ctx, cx - 100, cy + 82, 200, 34, 10); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke();
-        text(ctx, t('replayShare'), cx, cy + 145, 13, '#ffffff', 'center', '700');
+        roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke();
+        text(ctx, t('replayShare'), cx, cy + 99, 13, '#ffffff', 'center', '700');
     }
+    // 返回首页：卡片最下面的独立入口（2026-12-31 老泡儿：挪到最下面，y cy+128 高 34，热区 OVERLAY_HOME 对齐），胜/负都有，不靠点屏幕任意处猜意图
+    // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
+    uiGlass(ctx, cx - 100, cy + 128, 200, 34, 10, 0.72);
+    ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
+    roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke(); ctx.restore();
+    text(ctx, t('backHome'), cx, cy + 145, 12, '#c5eaff', 'center', '700');
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
     if (app.replayDiag) text(ctx, app.replayDiag, cx, VIEW_H - 10, 9, '#ffd27a', 'center');

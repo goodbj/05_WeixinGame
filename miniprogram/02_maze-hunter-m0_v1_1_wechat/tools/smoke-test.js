@@ -2303,7 +2303,7 @@ ok('结算/开始只认按钮：取消点屏幕任意处推进下一关或重开
         '中/大地图（或横竖屏切换后模板列数对不上）点「开始游戏」应走异步生成（先画地图生成中）');
 });
 
-ok('猎手阵亡结算页按钮重排：主钮变窄 104×40 + 分享我的成就挪右侧 88×40 亮金同行、返回首页 200×34、分享回放独占分享行 200×34，热区与绘制对齐且在卡片内（老泡儿 2026-12-30 调位）', () => {
+ok('猎手阵亡结算页按钮重排：主钮变窄 104×40 + 分享我的成就右侧 88×40 亮金同行、分享回放 200×34 第二行、返回首页 200×34 最下面，热区与绘制对齐且在卡片内（老泡儿 2026-12-30/31 调位）', () => {
     const T = sandbox.__mazeTest;
     const app = sandbox.__mazeHunter;
     app.restartGame();
@@ -2357,20 +2357,24 @@ ok('猎手阵亡结算页按钮重排：主钮变窄 104×40 + 分享我的成�
     // 主钮与分享我的成就热区（含 4px 宽容）不重叠
     assert(Math.abs(T.OVERLAY_MAIN.x - T.OVERLAY_SHARE.x) >= (T.OVERLAY_MAIN.w + T.OVERLAY_SHARE.w) / 2 + 4,
         '主钮与分享我的成就热区不应重叠，实差 ' + Math.abs(T.OVERLAY_MAIN.x - T.OVERLAY_SHARE.x));
-    // 分享回放：replayShareReady 时独占分享行 200×34（官方 operateGameRecorderVideo 自绘钮）
-    const replayBefore = rects.filter(r => Math.abs(r.h - 34) < 0.01 && r.y > h.y).length;
-    assert(replayBefore === 0, '未就绪时不应画分享回放钮，实画 ' + replayBefore + ' 个');
+    // 分享回放：replayShareReady 时占主按钮下一行 200×34（官方 operateGameRecorderVideo 自绘钮）；返回首页在最下面
+    const replayBefore = rects.filter(r => Math.abs(r.h - 34) < 0.01).length;
+    assert(replayBefore === 1, '未就绪时应只有返回首页一个 34 高钮，实画 ' + replayBefore + ' 个');
     app.replayShareReady = true;
     rects.length = 0;
     T.drawOverlay(rctx, app);
     app.replayShareReady = false;
-    const rp = rects.find(r => Math.abs(r.w - 200) < 0.01 && Math.abs(r.h - 34) < 0.01 && r.y > h.y);
-    assert(!!rp, 'replayShareReady 时应绘制 200 宽「分享回放」钮（独占分享行），实绘 ' + JSON.stringify(rects.filter(r => Math.abs(r.h - 34) < 0.01)));
+    const rp = rects.find(r => Math.abs(r.w - 200) < 0.01 && Math.abs(r.h - 34) < 0.01 && r.y < h.y);
+    assert(!!rp, 'replayShareReady 时应绘制 200 宽「分享回放」钮（在返回首页上方），实绘 ' + JSON.stringify(rects.filter(r => Math.abs(r.h - 34) < 0.01)));
     align('OVERLAY_REPLAY', T.OVERLAY_REPLAY, rp);
-    assert(rp.y - (h.y + h.h) >= 8, '分享回放行与返回首页间距应 ≥8，实为 ' + (rp.y - (h.y + h.h)));
+    assert(rp.y - (m.y + m.h) >= 12, '分享回放行应在主按钮下方（间距 ≥12），实为 ' + (rp.y - (m.y + m.h)));
+    assert(h.y - (rp.y + rp.h) >= 8, '返回首页应在分享回放下方（间距 ≥8），实为 ' + (h.y - (rp.y + rp.h)));
+    // 返回首页必须在最下面（卡片内所有按钮里 y 最大）
+    const allBtns = [m, shareBtn, rp, h];
+    assert(allBtns.every(b => b === h || b.y + b.h <= h.y + 0.01), '返回首页应排在最下面，实为 ' + JSON.stringify(allBtns.map(b => [b.x, b.y, b.w, b.h])));
     const hit = (b) => ({ top: b.y - b.h / 2 - 4, bot: b.y + b.h / 2 + 4 });
-    assert(hit(m).bot <= hit(h).top, '主钮/返回首页命中区（含 4px 宽容）不应重叠');
-    assert(hit(h).bot <= hit(rp).top, '返回首页/分享回放命中区不应重叠');
+    assert(hit(m).bot <= hit(rp).top, '主钮/分享回放命中区（含 4px 宽容）不应重叠');
+    assert(hit(rp).bot <= hit(h).top, '分享回放/返回首页命中区不应重叠');
     const card = rects.find(r => Math.abs(r.w - 300) < 0.01 && Math.abs(r.h - 318) < 0.01);
     assert(card, '应绘制 300×318 的结算主卡');
     assert(card.y >= T.HUD_TOP && card.y + card.h <= T.HUD_TOP + 17 * T.CELL,
