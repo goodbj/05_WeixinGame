@@ -10872,17 +10872,22 @@ function boot() {
             // 分享回放（2026-12-30 官方 wx.operateGameRecorderVideo，须在点击行为内调用）
             if (app.replayShareReady && nearRect(OVERLAY_REPLAY, ovx, ovy)) {
                 try {
-                    const _dur = replayState.duration || 0;
-                    const _range = replayState.timeRange || [[Math.max(0, _dur - 60000), _dur]];
+                    // 2026-12-31 老泡儿报点分享回放出错：剪辑区间改按真实录制长度（timeUpdate/stop 回调）+ 58s 窗口，
+                    // 不再用本地计时硬算 60s 顶格（官方上限 60s，顶格/越界会报 22633/22623）
                     wx.operateGameRecorderVideo({
                         title: '蛟龙大战 · 第 ' + app.level + ' 关的精彩回放',
                         query: 'from=replay',
                         bgm: 'assets/replay-bgm.mp3',
-                        timeRange: _range,
+                        timeRange: replayClipRange(),
+                        success: () => { replayState.error = ''; },
                         fail: (err) => {
-                            const em = (err && err.errMsg) || 'fail';
-                            replayState.error = String(em).slice(0, 40);
-                            try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享失败:' + String(em).slice(0, 30), icon: 'none', duration: 2400 }); } catch (e) {}
+                            const code = (err && (err.errCode || (err.error && err.error.code))) || 0;
+                            const em = (err && (err.errMsg || (err.error && err.error.message))) || 'fail';
+                            replayState.error = (code ? '[' + code + '] ' : '') + em;
+                            try {
+                                if (typeof wx.showModal === 'function') wx.showModal({ title: '分享回放失败', content: String(replayState.error).slice(0, 140), showCancel: false });
+                                else if (typeof wx.showToast === 'function') wx.showToast({ title: '分享失败:' + String(em).slice(0, 30), icon: 'none', duration: 2400 });
+                            } catch (e) {}
                         }
                     });
                 } catch (e) {
@@ -11373,8 +11378,22 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
     //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
-    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0 };
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, started: false };
     let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
+    // 回放剪辑区间（operateGameRecorderVideo 与原生 share.timeRange 通用）：
+    // 末尾取「真实录制长度」：timeUpdate 累计的 currentTime（最准）> stop 回调 duration > 本地录制时长兜底（留 1s 余量，start 是异步的）；
+    // 窗口 58s（官方上限 60s，留 2s 余量防边界报 22633/22623），至少 2 秒（22643）。
+    const replayClipRange = () => {
+        const tu = replayState.recordedMs || 0;
+        const cb = replayState.cbMs || 0;
+        const dur = replayState.duration || 0;
+        let end;
+        if (tu >= 2000) end = tu;
+        else if (cb >= 2000) end = cb;
+        else end = Math.max(2000, dur - 1000);
+        end = Math.floor(end);
+        return [[Math.max(0, end - 58000), end]];
+    };
     const shareCfg = (score, range) => ({
         query: 'from=replay',
         bgm: 'assets/replay-bgm.mp3',
@@ -11394,13 +11413,20 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             replayState.supported = ok;
             if (!ok) return;
             if (typeof recorder.on === 'function') {
-                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; });
+                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; replayState.started = true; });
+                // timeUpdate：录制过程中回报「当前视频录制到第几秒」，是真实录像长度最可靠的来源
+                recorder.on('timeUpdate', (res) => {
+                    const t = res && typeof res.currentTime === 'number' ? res.currentTime : 0;
+                    if (t > 0) replayState.recordedMs = Math.max(replayState.recordedMs || 0, Math.round(t * 1000));
+                });
                 recorder.on('stop', (res) => {
                     replayState.state = 'idle';
                     const localMs = replayState.recordingSince ? (Date.now() - replayState.recordingSince) : 0;
                     const cbMs = (res && res.duration) || 0;
-                    // 兜底：部分真机 stop 回调不带/带错 duration，用本地录制时长补足（timeRange 也要用）
-                    replayState.duration = Math.max(cbMs, localMs);
+                    const tuMs = replayState.recordedMs || 0;
+                    replayState.cbMs = cbMs;
+                    // 兜底：部分真机 stop 回调不带/带错 duration，用 timeUpdate 累计时长 / 本地录制时长补足（只用于「能不能亮按钮」，剪辑区间另按 replayClipRange 取真实值）
+                    replayState.duration = Math.max(cbMs, tuMs, localMs);
                     replayState.ready = replayState.duration >= 2000;
                     replayState.recordingSince = 0;
                 });
@@ -11449,7 +11475,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         try {
             const dur = replayState.duration || 0;
             if (dur < 2000) return;
-            const range = [[Math.max(0, dur - 60000), dur]];
+            const range = replayClipRange();
             replayState.timeRange = range;
             shareBtn.share = shareCfg(score, range);
         } catch (e) {}
@@ -11605,6 +11631,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'starting';
                     replayState.ready = false;
                     replayState.duration = 0;
+                    replayState.recordedMs = 0;
+                    replayState.cbMs = 0;
+                    replayState.started = false;
                     replayState.recordingSince = now;
                     const p = recorder.start({ duration: 300 });
                     if (p && typeof p.catch === 'function') p.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
@@ -11631,6 +11660,10 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'idle';
                     replayState.ready = false;
+                    replayState.duration = 0;
+                    replayState.recordedMs = 0;
+                    replayState.cbMs = 0;
+                    replayState.started = false;
                     if (typeof recorder.abort === 'function') recorder.abort();
                 }
             } catch (e) { replayState.state = 'idle'; replayFailAt = Date.now(); }
@@ -11643,7 +11676,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
         const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
         app.replayShareReady = !!(overPage && replayState.ready && hasOpVideo);
-        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' ' + (replayState.error || '').slice(0, 14);
+        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' ' + (replayState.error || '').slice(0, 20);
         const wantShare = !!(overPage && replayState.ready && !hasOpVideo);
         if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);

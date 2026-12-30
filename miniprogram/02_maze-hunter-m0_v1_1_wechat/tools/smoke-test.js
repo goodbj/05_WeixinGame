@@ -3570,11 +3570,18 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     assert(shareBtn.share && shareBtn.share.timeRange && shareBtn.share.timeRange[0][1] === 8000, '按钮 share.timeRange 应同步更新，实为 ' + JSON.stringify(shareBtn.share && shareBtn.share.timeRange));
     assert(shareBtn.share.title && shareBtn.share.title.template === 'default.score' && shareBtn.share.title.data.score === 456,
         '分享标题应带最高分 456，实为 ' + JSON.stringify(shareBtn.share.title));
-    // 超过 60 秒：只截最后 60 秒
+    // 超过 60 秒：只截最后 58 秒（官方上限 60s，留 2s 余量防边界报 22633/22623）
     recH.stop({ duration: 75000 });
     env.tick();
-    assert(env.W.replay.timeRange[0][0] === 15000 && env.W.replay.timeRange[0][1] === 75000,
-        '超 60 秒录像应截最后 60 秒 [[15000,75000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(env.W.replay.timeRange[0][0] === 17000 && env.W.replay.timeRange[0][1] === 75000,
+        '超 60 秒录像应截最后 58 秒 [[17000,75000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    // 2026-12-31：剪辑区间以 timeUpdate 累计的真实录制秒数为准（stop 回调 duration 不可靠时不再用本地计时硬算）
+    recH.timeUpdate && recH.timeUpdate({ currentTime: 12.5 });
+    recH.stop({ duration: 500 });
+    env.tick();
+    assert(env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 12500,
+        'timeUpdate=12.5s 时 timeRange 应 [[0,12500]]（不被假的 stop duration 带偏），实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(env.W.replay.ready === true, 'timeUpdate 12.5s 应判定就绪（≥2s），实为 ' + env.W.replay.ready);
     // 回首页隐藏 + 新局中止
     env.app.game.phase = 'playing';
     env.tick();
