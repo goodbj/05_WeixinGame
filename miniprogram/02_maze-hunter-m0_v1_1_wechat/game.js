@@ -11295,7 +11295,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
     //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
-    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0 };
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0 };
     let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
     const shareCfg = (score, range) => ({
         query: 'from=replay',
@@ -11321,6 +11321,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'idle';
                     replayState.duration = (res && res.duration) || 0;
                     replayState.ready = replayState.duration >= 2000;
+                    // 兜底：部分真机 stop 回调不带/带错 duration，按本地录制时长≥2s 也判定就绪
+                    if (!replayState.ready && replayState.recordingSince && Date.now() - replayState.recordingSince >= 2000) replayState.ready = true;
+                    replayState.recordingSince = 0;
                 });
                 recorder.on('error', (res) => {
                     replayState.error = (res && res.error && res.error.message) || (res && res.errMsg) || 'error';
@@ -11523,10 +11526,12 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'starting';
                     replayState.ready = false;
                     replayState.duration = 0;
+                    replayState.recordingSince = now;
                     const p = recorder.start({ duration: 300 });
                     if (p && typeof p.catch === 'function') p.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (playing && replayState.state === 'paused') {
                     replayState.state = 'recording';
+                    replayState.recordingSince = now;
                     const p2 = recorder.resume();
                     if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
                 } else if (app.screen === 'paused' && (replayState.state === 'recording' || replayState.state === 'starting')) {
@@ -11537,6 +11542,8 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'stopping';
                     replayState.stopAt = now;
                     const p4 = recorder.stop();
+                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地录制时长≥2s 先判定就绪
+                    if (!replayState.ready && replayState.recordingSince && now - replayState.recordingSince >= 2000) replayState.ready = true;
                     if (p4 && typeof p4.catch === 'function') p4.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'idle';
