@@ -3537,9 +3537,10 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     assert(env.app.screen === 'playing', '应进入 playing');
     env.tick();
     assert(recCalls.length === 1 && recCalls[0][0] === 'start', '进局首帧应开录，实为 ' + JSON.stringify(recCalls));
-    assert(recCalls[0][1] && recCalls[0][1].duration >= 5, 'start 应带合法 duration，实为 ' + JSON.stringify(recCalls[0][1]));
+    assert(recCalls[0][1] === undefined, '1.0.18 起 start 不传 duration（默认 7200s，避开 300s 上限按会话累计算的坑），实为 ' + JSON.stringify(recCalls[0][1]));
     recH.start && recH.start();
     assert(env.W.replay.state === 'recording', 'start 事件后应为 recording，实为 ' + env.W.replay.state);
+    assert(env.W.replay.evLog.indexOf('sS') >= 0, '事件流水应记下发起 start + 收到 start 事件，实为 ' + env.W.replay.evLog);
     // 暂停 / 继续
     env.app.setScreen('paused');
     env.tick();

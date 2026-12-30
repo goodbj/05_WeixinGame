@@ -11365,10 +11365,15 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
     //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
-    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, localMs: 0, started: false };
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, localMs: 0, started: false, evLog: '', errCode: 0, sdk: '' };
     let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
     // 本地累计录制时长（ms）：暂停/继续分段累加（replayState.localMs 存已结束段，recordingSince 存当前段起点），只当上界用（start 异步，实际录像只会更短）
     const replayLocalMs = (now) => (replayState.localMs || 0) + (replayState.recordingSince ? Math.max(0, (now || Date.now()) - replayState.recordingSince) : 0);
+    // 2026-12-31 1.0.18：真机 1.0.17 弹窗「operateGameRecorderVideo:fail GameRecorder.share:fail no recorded video」(22603) —— stop 回调有 duration 但微信说没有录好的视频。
+    // 头号嫌疑：start({duration:300}) 的时长上限被录屏内部时钟按「会话累计」算（真机 timeUpdate.currentTime 报 2000s/2369s，远超 300s）→ 到达上限后不再录入 → 录像为空。
+    // → 改回官方示例写法 recorder.start()（不传 duration，默认 7200 秒）；并加事件流水 evLog（小写=发起的调用 s/p/r/x/a，大写=收到的事件 S/P/R/X/A，E+码=error，!+码=Promise 拒绝），下轮真机一眼看全。
+    const replayLog = (tag) => { replayState.evLog = ((replayState.evLog || '') + tag).slice(-40); };
+    const replayErrOf = (e) => (e && (e.errCode || e.code || (e.error && e.error.code))) || 0;
     // 回放剪辑区间（operateGameRecorderVideo 与原生 share.timeRange 通用，单位 ms）：
     // 2026-12-31 老泡儿真机再报错：屏显 RP 诊断 t2369.1 / c237.5 —— timeUpdate.currentTime 是跨局累计的会话秒数（本局实际只录了 237.5s），
     // 拿它当视频长度会把区间甩到 2311s~2369s，远超录像 → 22623/22633。改回以 stop 回调 duration（官方文档=视频时长 ms）为准：
@@ -11405,13 +11410,21 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             replayState.supported = ok;
             if (!ok) return;
             if (typeof recorder.on === 'function') {
-                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; replayState.started = true; });
+                try {
+                    const bi = (typeof wx.getAppBaseInfo === 'function') ? wx.getAppBaseInfo() : ((typeof wx.getSystemInfoSync === 'function') ? wx.getSystemInfoSync() : null);
+                    replayState.sdk = (bi && bi.SDKVersion) || '';
+                } catch (e) {}
+                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; replayState.started = true; replayLog('S'); });
+                recorder.on('pause', () => replayLog('P'));
+                recorder.on('resume', () => replayLog('R'));
+                recorder.on('abort', () => replayLog('A'));
                 // timeUpdate：官方文档写「当前视频录制到第几秒」，但真机实测跨局累计（本局录 237.5s 它报 2369s），只留作 cbMs 缺失时的兜底+诊断
                 recorder.on('timeUpdate', (res) => {
                     const t = res && typeof res.currentTime === 'number' ? res.currentTime : 0;
                     if (t > 0) replayState.recordedMs = Math.max(replayState.recordedMs || 0, Math.round(t * 1000));
                 });
                 recorder.on('stop', (res) => {
+                    replayLog('X');
                     replayState.state = 'idle';
                     const localMs = replayLocalMs(Date.now());
                     const cbMs = (res && res.duration) || 0;
@@ -11424,6 +11437,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.recordingSince = 0;
                 });
                 recorder.on('error', (res) => {
+                    const code = replayErrOf(res);
+                    replayLog('E' + code);
+                    replayState.errCode = code;
                     replayState.error = (res && res.error && res.error.message) || (res && res.errMsg) || 'error';
                     replayState.state = 'idle';
                     replayFailAt = Date.now();
@@ -11666,22 +11682,27 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.localMs = 0;
                     replayState.started = false;
                     replayState.recordingSince = now;
-                    const p = recorder.start({ duration: 300 });
-                    if (p && typeof p.catch === 'function') p.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
+                    replayLog('s');
+                    // 不传 duration（默认 7200 秒）：1.0.17 前传 {duration:300}，真机 timeUpdate 累计 2000s+ → 嫌疑是时长上限按会话累计算、超限后不再录入导致 22603
+                    const p = recorder.start();
+                    if (p && typeof p.catch === 'function') p.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (playing && replayState.state === 'paused') {
                     replayState.state = 'recording';
                     replayState.recordingSince = now;
+                    replayLog('r');
                     const p2 = recorder.resume();
-                    if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+                    if (p2 && typeof p2.catch === 'function') p2.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); });
                 } else if (app.screen === 'paused' && (replayState.state === 'recording' || replayState.state === 'starting')) {
                     replayState.state = 'paused';
                     replayState.localMs = replayLocalMs(now);
                     replayState.recordingSince = 0;
+                    replayLog('p');
                     const p3 = recorder.pause();
-                    if (p3 && typeof p3.catch === 'function') p3.catch(() => {});
+                    if (p3 && typeof p3.catch === 'function') p3.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); });
                 } else if (over && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'stopping';
                     replayState.stopAt = now;
+                    replayLog('x');
                     const p4 = recorder.stop();
                     // 兜底：stop 回调可能不回/回的 duration 不准，按本地累计录制时长补足 duration 并判定就绪
                     if (replayState.recordingSince) {
@@ -11691,7 +11712,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                         if (localMs > (replayState.duration || 0)) replayState.duration = localMs;
                         if (localMs >= 2000) replayState.ready = true;
                     }
-                    if (p4 && typeof p4.catch === 'function') p4.catch(() => { replayState.state = 'idle'; replayFailAt = Date.now(); });
+                    if (p4 && typeof p4.catch === 'function') p4.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'idle';
                     replayState.ready = false;
@@ -11701,6 +11722,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.localMs = 0;
                     replayState.recordingSince = 0;
                     replayState.started = false;
+                    replayLog('a');
                     if (typeof recorder.abort === 'function') recorder.abort();
                 }
             } catch (e) { replayState.state = 'idle'; replayFailAt = Date.now(); }
@@ -11713,7 +11735,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
         const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
         app.replayShareReady = !!(overPage && replayState.ready && hasOpVideo);
-        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' b:' + replayState.btnState + ' r' + (replayState.ready ? 1 : 0) + ' d' + Math.round((replayState.duration || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' ' + (replayState.error || '').slice(0, 24);
+        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' r' + (replayState.ready ? 1 : 0) + ' l' + Math.round((replayState.localMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' h:' + (replayState.evLog || '-') + ' e' + (replayState.errCode || 0) + ' v' + (replayState.sdk || '?') + ' ' + (replayState.error || '').slice(0, 24);
         const wantShare = !!(overPage && replayState.ready && !hasOpVideo);
         if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);
