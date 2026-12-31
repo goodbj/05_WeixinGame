@@ -27,7 +27,7 @@
 ├── openDataContext/
 │   └── index.js                  # 开放数据域好友榜：拉好友分、排序、画 sharedCanvas（ES5）
 ├── assets/                       # 包内资源：分享卡面图、首页龙头图、回放配乐 replay-bgm.mp3
-├── project.config.json           # 微信开发者工具项目配置（测试号，不碰生产）
+├── project.config.json           # 微信开发者工具项目配置（正式 AppID wx9e9af85fa1dd2884，操作前确认环境）
 ├── 金豆与随机事件-实施计划书.md  # 实施门禁：粉丝数达 1000 人后激活（2026-12-29 覆盖旧门禁，老泡儿已拍板）
 ├── scripts/
 │   └── build-wechat-v1_1.js      # 转换脚本：从网页版真源抽 JS + 微信端适配 + 深空水晶舱 UI
@@ -109,10 +109,11 @@ server/
 - **真源**：`../02_maze-hunter-m0_web/蛟龙大战-网页版V1.1.html`（只读，禁止改）
 - 改玩法 → 改网页版真源 → `node scripts/build-wechat-v1_1.js` 重新抽 JS → 单机态跑 smoke/coord，联网态跑 local-relay/dev-net-snapshot。
 - 本目录 `game.js` 是构建产物，勿手改。
+- **构建同步铁律（2026-12-31 增补）**：微信端专属补丁（回放/订阅/横屏/胜利曲等）统一落在 `scripts/build-wechat-v1_1.js` 的 `wxCommon` 模板与「9. 横屏回填」`BACKFILL` 段；**绝不允许只改 `game.js`**。脚本末尾「9b. 构建同步自检」会校验关键标记，缺标记直接 `die` 中止构建，防止重建静默回退已修 Bug。改完务必跑 `node tools/smoke-test.js` 验证回放/结算/胜负全链路。
 
 ## 五、运行
 
-微信开发者工具 → 导入项目 → 项目目录选本目录 → AppID 选测试号（不碰生产）。
+微信开发者工具 → 导入项目 → 项目目录选本目录（project.config.json 已填正式 AppID `wx9e9af85fa1dd2884`，本地联调/送审前请确认所用 AppID 与环境，勿误操作生产）。
 编译设置：关闭 ES6 转 ES5（产物已是 ES2019，基础库 2.32.3 直接跑）。
 真机预览：扫码体验版，测摇杆移动、开火、暂停/继续、结算重开、5 关切换。
 

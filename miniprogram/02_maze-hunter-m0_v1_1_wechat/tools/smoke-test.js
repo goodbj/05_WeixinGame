@@ -3596,15 +3596,17 @@ ok('对局回放：开局自动录、暂停/继续跟随、结算 stop 后 ≥2s
     env.tick();
     assert(env.W.replay.timeRange[0][0] === 180500 && env.W.replay.timeRange[0][1] === 236500,
         'stop 缺 duration 时累计 timeUpdate 应被本地累计 237s 夹回 [[180500,236500]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
-    // 只有 timeUpdate 12.5s（无 stop duration、本地未累计）→ 兜底认 timeUpdate
+    assert(env.W.replay.ready === false && env.W.replay.stopped === false,
+        'stop 回调无 duration 说明微信未产出视频，绝不能靠本地累计置 ready（否则 22603 no recorded video）');
+    // 只有 timeUpdate 12.5s（无 stop duration、本地未累计）→ timeRange 兜底认 timeUpdate，但分享仍不可就绪
     env.W.replay.localMs = 0;
     env.W.replay.recordedMs = 0;
     recH.timeUpdate && recH.timeUpdate({ currentTime: 12.5 });
     recH.stop({ duration: 500 });
     env.tick();
     assert(env.W.replay.timeRange[0][0] === 0 && env.W.replay.timeRange[0][1] === 12000,
-        'cb 不足 2s 且本地无累计时兜底认 timeUpdate=12.5s → [[0,12000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
-    assert(env.W.replay.ready === true, 'timeUpdate 12.5s 应判定就绪（≥2s），实为 ' + env.W.replay.ready);
+        'cb 不足 2s 且本地无累计时 timeRange 兜底认 timeUpdate=12.5s → [[0,12000]]，实为 ' + JSON.stringify(env.W.replay.timeRange));
+    assert(env.W.replay.ready === false && env.W.replay.stopped === false, 'stop duration 不足 2s 不应判定就绪');
     // 回首页隐藏 + 新局中止
     env.app.game.phase = 'playing';
     env.tick();
@@ -3639,10 +3641,14 @@ ok('分享回放真机路径：结算卡点「分享回放」→ touchend 同步
     recH.start && recH.start();
     app.game.phase = 'victory';
     env.tick();
+    // 22603 回归：结算页刚 stop、on('stop') 还没回调（视频尚未产出）时点分享回放，绝不调 operateGameRecorderVideo
+    assert(app.replayShareReady === false && env.W.replay.stopped === false, 'stop 事件未回调前不应亮分享回放钮（22603 根因）');
+    env.tap(T.OVERLAY_REPLAY.x, T.OVERLAY_REPLAY.y);
+    assert(opCalls.length === 0, '视频未产出时点分享回放不能调 operateGameRecorderVideo，实为 ' + opCalls.length);
     recH.timeUpdate && recH.timeUpdate({ currentTime: 2369.1 });
     recH.stop({ duration: 237500 });
     env.tick();
-    assert(app.replayShareReady === true, '结算页录像就绪应亮自绘「分享回放」钮，实为 ' + app.replayShareReady + ' replay=' + JSON.stringify(env.W.replay));
+    assert(app.replayShareReady === true && env.W.replay.stopped === true, 'stop 回调给出 >=2s 视频时长后才亮自绘「分享回放」钮，实为 ' + app.replayShareReady + ' replay=' + JSON.stringify(env.W.replay));
     // 真机一次点击 = touchstart + touchend：只派发 touchstart 时绝不能调（wx.operateGameRecorderVideo 只认 touchend 同步栈，touchstart 里调报 require user interaction）
     const L = env.sb.__wxLayout;
     const px = (L.ox + T.OVERLAY_REPLAY.x * L.scale) / L.dpr;

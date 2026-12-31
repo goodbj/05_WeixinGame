@@ -261,6 +261,8 @@ server.on('upgrade', (req, socket) => {
     conns.add(conn);
 
     let buf = Buffer.alloc(0);
+    let fragOp = 0;          // 分片消息的起始 opcode（0x1 文本 / 0x2 二进制）
+    let fragChunks = [];     // 分片载荷累积
     let player = null;
     let winStart = Date.now(); // 输入限流滑动窗口起点
     let winCount = 0;          // 窗口内消息计数
@@ -300,6 +302,7 @@ server.on('upgrade', (req, socket) => {
     socket.on('data', (chunk) => {
         buf = Buffer.concat([buf, chunk]);
         while (buf.length >= 2) {
+            const fin = (buf[0] & 0x80) !== 0;
             const op = buf[0] & 0x0f;
             const masked = (buf[1] & 0x80) !== 0;
             let len = buf[1] & 0x7f, off = 2;
@@ -314,12 +317,25 @@ server.on('upgrade', (req, socket) => {
                 payload = buf.slice(off + 4, off + 4 + len);
                 for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i % 4];
             } else {
-                payload = buf.slice(off, off + len);
+                payload = Buffer.from(buf.slice(off, off + len));
             }
             buf = buf.slice(off + (masked ? 4 : 0) + len);
             if (op === 0x8) { close(); socket.destroy(); return; }
             if (op === 0x9) { socket.write(Buffer.from([0x8a, 0])); continue; }
-            if (op !== 0x1) continue;
+            if (op === 0xa) continue;
+            // RFC6455 分片帧：首帧 opcode=0x1/0x2 且 FIN=0，后续 opcode=0x0，末帧 FIN=1 才合成完整消息
+            if (op === 0x1 || op === 0x2) {
+                if (!fin) { fragOp = op; fragChunks = [payload]; continue; }
+                fragOp = 0; fragChunks = [];
+            } else if (op === 0x0) {
+                if (!fragOp) continue;
+                fragChunks.push(payload);
+                if (!fin) continue;
+                payload = Buffer.concat(fragChunks);
+                const finalOp = fragOp;
+                fragOp = 0; fragChunks = [];
+                if (finalOp !== 0x1) continue;
+            } else continue;
             let msg;
             try { msg = JSON.parse(payload.toString('utf8')); } catch (e) { continue; }
             // 输入限流：单连接每秒超过 60 条消息直接丢弃（不处理、不回复、不断线），
@@ -333,17 +349,18 @@ server.on('upgrade', (req, socket) => {
                 const roomId = String(msg.roomId || PUBLIC_ROOM_ID);
                 let room = rooms.get(roomId);
                 if (!room) room = createRoom(roomId, (Date.now() + Math.floor(Math.random() * 100000)) >>> 0);
+                // 重连接管优先：带同一 token 回来且存档未过期 → 原龙原位置续上，不受满房阻挡
+                // （掉线玩家的龙位已暂存在 room.gone，重连是拿回自己的位置，不是新占一个槽）
+                const token = String(msg.token || '').slice(0, 64) || ('t' + (++connSeq) + '-' + Date.now().toString(36));
+                const resume = room.gone.get(token) || null;
                 // 房间满员：回 full 后直接断开，客户端据 t==='full' 提示换房
-                if (room.players.size >= MAX_PLAYERS) {
+                if (!resume && room.players.size >= MAX_PLAYERS) {
                     send(ws, { t: 'full', roomId, max: MAX_PLAYERS });
                     ws.readyState = 3;
                     conns.delete(conn); // 没走 close()，这里手动摘连接登记，别漏在清扫表里
                     try { socket.end(); } catch (e) {}
                     return;
                 }
-                // 重连接管：客户端带同一 token 回来，且存档未过期 → 原龙原位置续上
-                const token = String(msg.token || '').slice(0, 64) || ('t' + (++connSeq) + '-' + Date.now().toString(36));
-                const resume = room.gone.get(token) || null;
                 const first = room.players.size === 0;
                 const id = resume ? resume.id : 'p' + (++connSeq);
                 const color = resume ? resume.color

@@ -3865,50 +3865,37 @@ function createBgm() {
         get trackCount() { return Object.keys(BGM_TRACKS).length; }
     };
 }
-// 过关「喜悦胜利曲」（老泡儿 2026-12-31：换一条长一点、喜悦的；原凯旋号 2.5s + 回响循环太单调）。
-// 4 小节 × 4 拍 = 16 拍，C 大调 I–IV–V–I（C–F–G–C）；拍速按自由活动等待时长 span 自适应（1-1 约 117 BPM、整曲≈8.2s 铺满），
-// 八分音符蹦跳旋律 + 低音根五度 + 柔和和弦垫 + 泡泡上滑 + 彩屑气声，末拍 C6 大和弦收尾。
-// 表项：mel/bass [拍, 频率, 时值(拍), 音量]；chord [拍, [频率...], 时值(拍), 音量]；
-//       bubble [拍, 起频, 滑到, 时值(拍), 音量]；noise [拍, 时值(拍), 音量, 滤波类型, 频率]。
+
+// 过关「喜悦胜利曲」（2026-12-31）：4 小节 C 大调 I–IV–V–I，拍速按自由活动等待时长自适应
 const VICTORY_TUNE = {
     beats: 16,
     mel: [
-        // 第1小节（C）
         [0.00, 659.25, 0.45, 0.50], [0.50, 659.25, 0.45, 0.46], [1.00, 783.99, 0.90, 0.55],
         [2.00, 880.00, 0.45, 0.50], [2.50, 783.99, 0.45, 0.46], [3.00, 659.25, 0.45, 0.48], [3.50, 587.33, 0.45, 0.44],
-        // 第2小节（F）
         [4.00, 698.46, 0.45, 0.50], [4.50, 698.46, 0.45, 0.46], [5.00, 880.00, 0.90, 0.55],
         [6.00, 783.99, 0.45, 0.48], [6.50, 698.46, 0.45, 0.44], [7.00, 659.25, 0.45, 0.46], [7.50, 698.46, 0.45, 0.44],
-        // 第3小节（G）
         [8.00, 783.99, 0.45, 0.52], [8.50, 783.99, 0.45, 0.48], [9.00, 987.77, 0.90, 0.58],
         [10.00, 880.00, 0.45, 0.50], [10.50, 783.99, 0.45, 0.46], [11.00, 698.46, 0.45, 0.48], [11.50, 587.33, 0.45, 0.46],
-        // 第4小节（C）收尾：E-G-C-G 上行后 C6 长音定格
         [12.00, 659.25, 0.45, 0.52], [12.50, 783.99, 0.45, 0.50], [13.00, 1046.50, 0.45, 0.58], [13.50, 783.99, 0.45, 0.46],
         [14.00, 1046.50, 1.80, 0.62],
     ],
     bass: [
-        [0.00, 130.81, 1.8, 0.34], [2.00, 196.00, 1.8, 0.30],   // C3 → G3
-        [4.00, 174.61, 1.8, 0.34], [6.00, 130.81, 1.8, 0.30],   // F3 → C3
-        [8.00, 196.00, 1.8, 0.34], [10.00, 146.83, 1.8, 0.30],  // G3 → D3
-        [12.00, 130.81, 1.8, 0.34], [14.00, 130.81, 1.8, 0.36], // C3 收尾
+        [0.00, 130.81, 1.8, 0.34], [2.00, 196.00, 1.8, 0.30],
+        [4.00, 174.61, 1.8, 0.34], [6.00, 130.81, 1.8, 0.30],
+        [8.00, 196.00, 1.8, 0.34], [10.00, 146.83, 1.8, 0.30],
+        [12.00, 130.81, 1.8, 0.34], [14.00, 130.81, 1.8, 0.36],
     ],
     chord: [
-        [0.00, [261.63, 329.63, 392.00], 3.6, 0.12],             // C4 E4 G4
-        [4.00, [349.23, 440.00, 523.25], 3.6, 0.12],             // F4 A4 C5
-        [8.00, [392.00, 493.88, 587.33], 3.6, 0.12],             // G4 B4 D5
-        [12.00, [261.63, 329.63, 392.00], 1.8, 0.12],            // C4 E4 G4
-        [14.00, [261.63, 329.63, 392.00, 523.25, 659.25], 1.9, 0.16], // 末拍大和弦 C4 E4 G4 C5 E5
+        [0.00, [261.63, 329.63, 392.00], 3.6, 0.12],
+        [4.00, [349.23, 440.00, 523.25], 3.6, 0.12],
+        [8.00, [392.00, 493.88, 587.33], 3.6, 0.12],
+        [12.00, [261.63, 329.63, 392.00], 1.8, 0.12],
+        [14.00, [261.63, 329.63, 392.00, 523.25, 659.25], 1.9, 0.16],
     ],
-    bubble: [
-        [0.00, 520, 1700, 0.14, 0.26],
-        [4.00, 560, 1600, 0.12, 0.20],
-        [14.00, 520, 2100, 0.16, 0.26],
-    ],
+    bubble: [[0.00, 520, 1700, 0.14, 0.26], [4.00, 560, 1600, 0.12, 0.20], [14.00, 520, 2100, 0.16, 0.26]],
     noise: [
-        [0.00, 0.06, 0.12, 'highpass', 2800],
-        [4.00, 0.05, 0.09, 'highpass', 3000],
-        [8.00, 0.05, 0.10, 'highpass', 3000],
-        [12.00, 0.06, 0.11, 'highpass', 2800],
+        [0.00, 0.06, 0.12, 'highpass', 2800], [4.00, 0.05, 0.09, 'highpass', 3000],
+        [8.00, 0.05, 0.10, 'highpass', 3000], [12.00, 0.06, 0.11, 'highpass', 2800],
         [14.00, 0.30, 0.16, 'bandpass', 3400],
     ],
 };
@@ -5642,13 +5629,13 @@ class Game {
         const inField = this.bullets.filter((b) => b.owner === 'player').length;
         if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
             return;
-        this.shootCooldown = 0.1;
-        this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
         // 老泡儿 2026-12-27：玩家已阵亡不许开火——有命死亡后等 2 秒重生预告期（alive=false / respawnTimer>0）
         // 原来这里不查，死了点开火还能从旧头位置吐子弹；全命没了（phase=dead）已由上一行挡掉。
         const lpShoot = this.getLocalPlayer();
         if (!lpShoot || !lpShoot.alive || (this.respawnTimer || 0) > 0 || !lpShoot.cells || !lpShoot.cells.length)
             return;
+        this.shootCooldown = 0.1;
+        lpShoot.shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）
         (_b = (_a = this.events).onShoot) === null || _b === void 0 ? void 0 : _b.call(_a);
         // 从第一节（头）发射，出膛点跟着朝向走：永远从「脖子那侧」（朝向的反方向）的头格边缘、
         // 往头心里收 0.15 格出膛（b 坐标渲染在 +0.5 处，所以边缘是 ±0.5、内收 0.15 得 ±0.35）：
@@ -6283,7 +6270,8 @@ class Game {
                 } else if (hereOnRing) {
                     if (targetOnRing) {
                         weights[i] *= escapingRing ? 0.04 : TUNING.ringStayWeight;
-                        if (escapingRing) weights[i] *= Math.max(0.15, 1 / (distToInner(nx, ny) - 1));
+                        // distToInner 返回 1 表示邻格一步可进内圈，直接 1/(1-1) 会得 Infinity 权重让加权随机退化成固定选末项
+                        if (escapingRing) weights[i] *= Math.max(0.15, 1 / Math.max(1, distToInner(nx, ny) - 1));
                     } else if (escapingRing || this.rng.next() < TUNING.ringInnerExitChance) {
                         weights[i] *= escapingRing ? 8 : 4;
                     }
@@ -6412,7 +6400,7 @@ class Game {
             // 尾巴判定用整段线段扫掠（防快弹穿透），墙判定按真实墙砖实体圆-矩形相交，采样步长远小于子弹半径。
             const segLen = Math.hypot(b.x - prevX, b.y - prevY);
             const samples = Math.max(1, Math.ceil(segLen / 0.12));
-            let hitU = -1, hitType = '';
+            let hitU = -1, hitType = '', hitPlayer = null;
             for (let s = 0; s <= samples; s++) {
                 const u = s / samples;
                 const sx = prevX + (b.x - prevX) * u;
@@ -6421,8 +6409,10 @@ class Game {
                 if (b.owner === 'player') {
                     const victim = this.enemies.find((e) => e.alive && e.warning <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, e));
                     if (victim) { hitU = u; hitType = 'tail'; break; }
-                } else if (this.phase !== 'victory_delay' && this.getLocalPlayer().alive && (this.getLocalPlayer().invincible || 0) <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, this.getLocalPlayer())) {
-                    hitU = u; hitType = 'tail'; break;
+                } else if (this.phase !== 'victory_delay') {
+                    // 多人房：敌弹对所有存活玩家生效，不只是 'local' 锚点
+                    const p = this.getPlayers().find((pl) => pl.alive && (pl.invincible || 0) <= 0 && Game.bulletHitsTail(prevX, prevY, sx, sy, pl));
+                    if (p) { hitU = u; hitType = 'tail'; hitPlayer = p; break; }
                 }
                 if (Game.bulletHitsWall(this.maze, sx, sy)) { hitU = u; hitType = 'wall'; break; }
             }
@@ -6455,8 +6445,16 @@ class Game {
                         (_b = (_a = this.events).onHit) === null || _b === void 0 ? void 0 : _b.call(_a, victim, 'enemy'); // 玩家打掉敌人尾巴 → 啵唧弹射
                     }
                 } else {
-                    const p = this.getLocalPlayer();
+                    const p = hitPlayer || this.getLocalPlayer();
                     this.tailBurst(b.x, b.y, '#ff8a5c');
+                    // 多人房非本机玩家：命/复活仍是全局单机口径，这里只消尾（或单头出局），不扣全局命
+                    if (p !== this.getLocalPlayer()) {
+                        if (p.cells.length > 1) { p.cells.length -= 1; this.syncTrail(p); }
+                        else p.alive = false;
+                        (_f = (_e = this.events).onHit) === null || _f === void 0 ? void 0 : _f.call(_e, p, 'player');
+                        this.bullets.splice(i, 1);
+                        continue;
+                    }
                     // 2026-12-21 老泡儿拍板：消尾不要免疫，被打掉尾巴立刻可再受击（删除了原 p.invincible = 0.5）
                     if (p.cells.length <= 1) {
                         this.burst(p.cells[0].x, p.cells[0].y, p.color, 20);
@@ -6695,7 +6693,9 @@ class Game {
             this.spawnFruit();
         }
         const playerLenBefore = this.getLocalPlayer().cells.length; // 吃果前节数（吃果后 push 会让 1 节变 2 节，不能用它判断）
-        const eaters = [{ c: this.getLocalPlayer(), isPlayer: true }].concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
+        // 多人房：所有存活玩家都能吃果（单机等价于 local 一条），只有本机玩家计分
+        const eaters = this.getPlayers().map((c) => ({ c, isPlayer: c === this.getLocalPlayer() }))
+            .concat(this.enemies.filter((e) => e.alive && e.warning <= 0).map((e) => ({ c: e, isPlayer: false })));
         for (let i = this.fruits.length - 1; i >= 0; i--) {
             const f = this.fruits[i];
             let eaten = null;
@@ -6738,7 +6738,7 @@ class Game {
             const y = 1 + this.rng.int(this.maze.rows - 2);
             if (this.maze.isWall(x, y))
                 continue;
-            const occupied = [this.getLocalPlayer(), ...this.enemies].some((c) => c.alive && c.cells.some((p) => p.x === x && p.y === y));
+            const occupied = [...this.getPlayers(), ...this.enemies].some((c) => c.alive && c.cells.some((p) => p.x === x && p.y === y));
             if (occupied || this.fruits.some((f) => f.x === x && f.y === y))
                 continue;
             this.fruits.push({ x, y, kind: this.rng.int(3), born: this.elapsed });
@@ -6934,7 +6934,7 @@ class Game {
     }
     get occupiedKeys() {
         const set = new Set();
-        for (const c of [this.getLocalPlayer(), ...this.enemies]) {
+        for (const c of [...this.getPlayers(), ...this.enemies]) {
             if (!c.alive)
                 continue;
             for (const cell of c.cells)
@@ -9636,13 +9636,10 @@ const MUSIC_BUTTON = { x: 163, y: 46, w: 26, h: 26 }; // 首页设置项，局�
     const SET_MAP_SMALL = { x: 152, y: 422, w: 40, h: 28 };
     const SET_MAP_MEDIUM = { x: 196, y: 422, w: 40, h: 28 };
     const SET_MAP_LARGE = { x: 240, y: 422, w: 40, h: 28 };
-    // 2026-12-30 老泡儿调位：「分享我的成就」挪到「下一关」右边，主钮变窄（104×40 左半），分享成就 88×40 右半（亮金色）
     const OVERLAY_MAIN = { x: 108, y: 316, w: 104, h: 40 };
-    // 2026-12-31 老泡儿：返回首页挪到最下面（cy+128），分享回放占主按钮下一行（cy+82）
     const OVERLAY_HOME = { x: 156, y: 413, w: 200, h: 34 };
     const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };
     const OVERLAY_SHARE = { x: 212, y: 316, w: 88, h: 40 };
-    // 分享回放：主按钮下一行（cy+82 高 34，200 宽居中）
     const OVERLAY_REPLAY = { x: 156, y: 367, w: 200, h: 34 };
     const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };
     const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };
@@ -9717,7 +9714,7 @@ function drawOverlay(ctx, app) {
     } else {
         text(ctx, t('best') + ' ' + app.hud.best, cx, cy, 11, '#9fc3d1', 'center');
     }
-    // 主按钮（2026-12-30 老泡儿调位：变窄到 104 宽占左半，y cy+28 高 40，热区 OVERLAY_MAIN 对齐）：玻璃渐变 + 霓虹描边 + 光晕
+    // 主按钮（2026-12-30 调位：变窄到 104 宽占左半，y cy+28 高 40，热区 OVERLAY_MAIN 对齐）
     const mainLabel = win ? (app.level >= 5 ? t('playAgain') : t('nextLevel')) : t('playAgain');
     ctx.save();
     ctx.shadowColor = keySoft + '0.55)'; ctx.shadowBlur = 16;
@@ -9731,8 +9728,7 @@ function drawOverlay(ctx, app) {
     roundedRect(ctx, cx - 99, cy + 29, 102, 38, 10); ctx.stroke();
     ctx.restore();
     text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700');
-    // 分享我的成就（合规方案一，2026-12-29；2026-12-30 老泡儿调位：挪到主按钮右边 cx+12..cx+100、88×40、改明亮金色，热区 OVERLAY_SHARE 对齐）
-    // 不承诺奖励、不红点，点击调 wx.shareAppMessage 返回成就分享配置（配图自带品牌+得分，无复活表述）。
+    // 分享我的成就（合规方案一，2026-12-30 调位：挪到主按钮右边 88×40、明亮金色，热区 OVERLAY_SHARE 对齐）
     const shareLabel = t('shareAchievement');
     ctx.save();
     ctx.shadowColor = 'rgba(255,200,60,0.55)'; ctx.shadowBlur = 14;
@@ -9746,8 +9742,7 @@ function drawOverlay(ctx, app) {
     roundedRect(ctx, cx + 13, cy + 29, 86, 38, 10); ctx.stroke();
     ctx.restore();
     text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700');
-    // 分享回放（2026-12-30 老泡儿：改走官方 wx.operateGameRecorderVideo，自绘绿钮，不再依赖原生浮钮）
-    // 2026-12-31 老泡儿调位：返回首页挪到最下面，分享回放占主按钮下一行（y cy+82 高 34，热区 OVERLAY_REPLAY 对齐）
+    // 分享回放（2026-12-30 改走 wx.operateGameRecorderVideo，12-31 调位到主按钮下一行 200×34）
     if (app.replayShareReady) {
         const rpBg = ctx.createLinearGradient(cx - 100, cy + 82, cx - 100, cy + 116);
         rpBg.addColorStop(0, '#2fd6b4'); rpBg.addColorStop(1, '#0e8a78');
@@ -9757,8 +9752,7 @@ function drawOverlay(ctx, app) {
         roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke();
         text(ctx, t('replayShare'), cx, cy + 99, 13, '#ffffff', 'center', '700');
     }
-    // 返回首页：卡片最下面的独立入口（2026-12-31 老泡儿：挪到最下面，y cy+128 高 34，热区 OVERLAY_HOME 对齐），胜/负都有，不靠点屏幕任意处猜意图
-    // 失败时：不再画续命入口（老泡儿选 C，分享复活已下线，看广告续命等流量主开通后回填）。
+    // 返回首页：卡片最下面的独立入口（y cy+128 高 34，热区 OVERLAY_HOME 对齐）
     uiGlass(ctx, cx - 100, cy + 128, 200, 34, 10, 0.72);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke(); ctx.restore();
@@ -10844,7 +10838,7 @@ function boot() {
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
-        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就），点屏幕其他位置一律吞掉
+        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就、分享回放），点屏幕其他位置一律吞掉
         //    选 C：续命入口已整条下线，OVERLAY_AD 不再参与命中（否则会盖住同位置的分享按钮）
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
             // 横屏结算卡按 overlayFit() 缩放居中（drawOverlay 同口径），命中点先逆变换回未缩放坐标
@@ -10870,10 +10864,7 @@ function boot() {
                 }
                 return true;
             }
-            // 分享回放（2026-12-31 老泡儿真机再报「点分享回放就出错」的两层根因，都在这一处）：
-            // ① 本函数在 boot() 里，摸不到顶层 wx 块里块级作用域的 replayState / replayClipRange → 直接在这调会抛 ReferenceError，被 catch 吞成「分享出错」toast（所以弹窗一直没出来、诊断行 err 一直空）；
-            // ② wx.operateGameRecorderVideo 跟订阅消息一样只认「用户点击的 touchend 同步栈」，touchstart 里调会被微信拒（fail require user interaction (only in touchend event)）。
-            // 所以这里（touchstart）只 arm，真正的调用在顶层块的 __mazeReplayShareFlush，由 surface.onTouchEnd 同步 flush。
+            // 分享回放：touchstart 只 arm，真正调用在 surface.onTouchEnd 同步 flush（wx 只认 touchend 同步栈）
             if (app.replayShareReady && nearRect(OVERLAY_REPLAY, ovx, ovy)) {
                 try { if (typeof globalThis.__mazeReplayShareArm === 'function') globalThis.__mazeReplayShareArm(); } catch (e) {}
                 return true;
@@ -11029,9 +11020,9 @@ function boot() {
         touchOrigin = { x, y };
     });
     // 订阅消息：小游戏端 wx.requestSubscribeMessage 必须在用户点击的 touchend 同步栈里调（touchstart 里调会被拒 require user interaction）
-    // 分享回放：wx.operateGameRecorderVideo 同规矩（真机 touchstart 里调报 require user interaction (only in touchend event)），一并 flush
     surface.onTouchEnd((id) => {
         try { if (typeof globalThis.__mazeSubscribeFlush === 'function') globalThis.__mazeSubscribeFlush(); } catch (e) {}
+        // 分享回放：wx.operateGameRecorderVideo 同规矩（仅 touchend 同步栈），一并 flush
         try { if (typeof globalThis.__mazeReplayShareFlush === 'function') globalThis.__mazeReplayShareFlush(); } catch (e) {}
         if (id === touchId)
             touchId = -1;
@@ -11365,20 +11356,16 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     // ⑨ 对局回放录制 + 结算页「分享回放」按钮（老泡儿 2026-12-28）
     //    wx.getGameRecorder 录屏（开局自动开录、暂停停录、回首页丢弃）；结算时 stop，录像 >= 2 秒才亮分享按钮
-    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, localMs: 0, started: false, evLog: '', errCode: 0, sdk: '' };
+    // stopped=true 仅由 recorder.on('stop') 给出 >=2s 视频时长时置位：官方「stop 事件触发才表示已有录制好的视频」，
+    // 不能用本地累计时长冒充有视频，否则分享时必报 22603 no recorded video（尤其过关立刻点分享回放）。
+    const replayState = { supported: false, state: 'idle', duration: 0, ready: false, stopped: false, error: '', btnState: 'none', btnVisible: false, timeRange: null, bgm: 'assets/replay-bgm.mp3', query: 'from=replay', stopAt: 0, recordingSince: 0, recordedMs: 0, cbMs: 0, localMs: 0, started: false, evLog: '', errCode: 0, sdk: '' };
     let recorder = null, shareBtn = null, shareVisible = false, replayFailAt = 0;
-    // 本地累计录制时长（ms）：暂停/继续分段累加（replayState.localMs 存已结束段，recordingSince 存当前段起点），只当上界用（start 异步，实际录像只会更短）
+    // 本地累计录制时长（ms）：暂停/继续分段累加，只作诊断上界，不用于判定有视频
     const replayLocalMs = (now) => (replayState.localMs || 0) + (replayState.recordingSince ? Math.max(0, (now || Date.now()) - replayState.recordingSince) : 0);
-    // 2026-12-31 1.0.18：真机 1.0.17 弹窗「operateGameRecorderVideo:fail GameRecorder.share:fail no recorded video」(22603) —— stop 回调有 duration 但微信说没有录好的视频。
-    // 头号嫌疑：start({duration:300}) 的时长上限被录屏内部时钟按「会话累计」算（真机 timeUpdate.currentTime 报 2000s/2369s，远超 300s）→ 到达上限后不再录入 → 录像为空。
-    // → 改回官方示例写法 recorder.start()（不传 duration，默认 7200 秒）；并加事件流水 evLog（小写=发起的调用 s/p/r/x/a，大写=收到的事件 S/P/R/X/A，E+码=error，!+码=Promise 拒绝），下轮真机一眼看全。
+    // 2026-12-31 1.0.18：不传 duration（默认 7200s），避免会话累计时钟提前触顶导致无录像；evLog 记录事件流水便于真机排查
     const replayLog = (tag) => { replayState.evLog = ((replayState.evLog || '') + tag).slice(-40); };
     const replayErrOf = (e) => (e && (e.errCode || e.code || (e.error && e.error.code))) || 0;
-    // 回放剪辑区间（operateGameRecorderVideo 与原生 share.timeRange 通用，单位 ms）：
-    // 2026-12-31 老泡儿真机再报错：屏显 RP 诊断 t2369.1 / c237.5 —— timeUpdate.currentTime 是跨局累计的会话秒数（本局实际只录了 237.5s），
-    // 拿它当视频长度会把区间甩到 2311s~2369s，远超录像 → 22623/22633。改回以 stop 回调 duration（官方文档=视频时长 ms）为准：
-    // cbMs（stop duration）> recordedMs（timeUpdate，仅 cbMs 缺失时）> localMs（本地累计兜底）；end 再按 localMs 上界夹一道，末尾留 0.5s 余量；
-    // 窗口 56s（官方上限 60s，留余量防 22633/22623），至少 2 秒（22643）。
+    // 回放剪辑区间（单位 ms）：以 stop 回调 duration 为准，窗口 ≤56s、末尾留 0.5s 余量
     const replayClipRange = () => {
         const cb = replayState.cbMs || 0;
         const tu = replayState.recordedMs || 0;
@@ -11414,11 +11401,23 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     const bi = (typeof wx.getAppBaseInfo === 'function') ? wx.getAppBaseInfo() : ((typeof wx.getSystemInfoSync === 'function') ? wx.getSystemInfoSync() : null);
                     replayState.sdk = (bi && bi.SDKVersion) || '';
                 } catch (e) {}
-                recorder.on('start', () => { if (replayState.state === 'starting') replayState.state = 'recording'; replayState.started = true; replayLog('S'); });
+                recorder.on('start', () => {
+                    if (replayState.state === 'starting') replayState.state = 'recording';
+                    replayState.started = true;
+                    replayState.recordingSince = Date.now(); // 真正开始录制才起算本地时长
+                    replayState.stopped = false;
+                    replayState.ready = false;
+                    replayLog('S');
+                });
                 recorder.on('pause', () => replayLog('P'));
                 recorder.on('resume', () => replayLog('R'));
-                recorder.on('abort', () => replayLog('A'));
-                // timeUpdate：官方文档写「当前视频录制到第几秒」，但真机实测跨局累计（本局录 237.5s 它报 2369s），只留作 cbMs 缺失时的兜底+诊断
+                recorder.on('abort', () => {
+                    replayState.started = false;
+                    replayState.stopped = false;
+                    replayState.ready = false;
+                    replayState.duration = 0;
+                    replayLog('A');
+                });
                 recorder.on('timeUpdate', (res) => {
                     const t = res && typeof res.currentTime === 'number' ? res.currentTime : 0;
                     if (t > 0) replayState.recordedMs = Math.max(replayState.recordedMs || 0, Math.round(t * 1000));
@@ -11428,13 +11427,20 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.state = 'idle';
                     const localMs = replayLocalMs(Date.now());
                     const cbMs = (res && res.duration) || 0;
-                    const tuMs = replayState.recordedMs || 0;
                     replayState.cbMs = cbMs;
                     replayState.localMs = localMs;
-                    // stop 回调 duration（官方=视频时长 ms）为准；缺失/不足 2 秒才用本地累计/timeUpdate 兜底（timeUpdate 跨局累计不可信，只在没有别的来源时认）
-                    replayState.duration = Math.max(cbMs, localMs, cbMs >= 2000 ? 0 : tuMs);
-                    replayState.ready = replayState.duration >= 2000;
+                    // 官方：stop 事件触发才表示已经产出录制好的视频，res.duration 为视频时长(ms)。
+                    // 只有 stop 回调给出 >=2000ms 才允许分享；本地累计 / timeUpdate 不可作为「有视频」依据（22603 根因）。
+                    replayState.duration = cbMs;
+                    replayState.stopped = cbMs >= 2000;
+                    replayState.ready = replayState.stopped;
+                    // 每次 stop 都刷新一次剪辑区间（含未就绪的兜底路径：缺 duration 时按 timeUpdate/本地累计夹回），只作诊断/兜底，不代表有视频
+                    replayState.timeRange = replayClipRange();
                     replayState.recordingSince = 0;
+                    if (!replayState.stopped) {
+                        replayState.errCode = cbMs ? 22643 : 22603;
+                        replayState.error = cbMs ? 'time range too short' : 'no recorded video';
+                    }
                 });
                 recorder.on('error', (res) => {
                     const code = replayErrOf(res);
@@ -11442,6 +11448,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.errCode = code;
                     replayState.error = (res && res.error && res.error.message) || (res && res.errMsg) || 'error';
                     replayState.state = 'idle';
+                    replayState.stopped = false;
+                    replayState.ready = false;
+                    replayState.duration = 0;
                     replayFailAt = Date.now();
                 });
             }
@@ -11484,7 +11493,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         try {
             const dur = replayState.duration || 0;
             if (dur < 2000) return;
-            const range = replayClipRange();
+            const range = replayClipRange(); // 以 stop 回调 duration 为准，窗口 ≤56s、至少 2s（22603/22633/22643 一并兜住）
             replayState.timeRange = range;
             shareBtn.share = shareCfg(score, range);
         } catch (e) {}
@@ -11498,20 +11507,17 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     };
     initReplay();
     initShareButton();
-    // 分享回放点击桥（2026-12-31 老泡儿真机再报「点分享回放就出错」）：
-    // boot() 里的 handleTapRaw 摸不到本块的 replayState / replayClipRange（块级作用域，直接调会抛 ReferenceError 被吞成「分享出错」toast），
-    // 且 wx.operateGameRecorderVideo 只认「用户点击的 touchend 同步栈」（touchstart 里调报 require user interaction (only in touchend event)）。
-    // → touchstart 里只 arm（__mazeReplayShareArm），boot 的 surface.onTouchEnd 里同步 flush（__mazeReplayShareFlush）才真正调 API。
+    // 分享回放点击桥（2026-12-31）：touchstart 只 arm，boot 的 surface.onTouchEnd 同步 flush 才调 wx.operateGameRecorderVideo
     let replayShareArmedAt = 0;
     globalThis.__mazeReplayShareArm = () => { replayShareArmedAt = Date.now(); };
     globalThis.__mazeReplayShareFlush = () => {
         if (!replayShareArmedAt) return;
         const at = replayShareArmedAt;
         replayShareArmedAt = 0;
-        // 按住超过 5 秒算过期，别在之后的无关点击里误拉分享
         if (Date.now() - at > 5000) return;
         const app = globalThis.__mazeHunter;
-        if (!app || !app.replayShareReady) return;
+        // 必须等 recorder.on('stop') 确认产出 >=2s 视频才允许分享，避免 22603 no recorded video
+        if (!app || !app.replayShareReady || !replayState.stopped || !replayState.ready) return;
         if (typeof wx.operateGameRecorderVideo !== 'function') return;
         try {
             wx.operateGameRecorderVideo({
@@ -11676,6 +11682,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 if (playing && replayState.state === 'idle' && now - replayFailAt > 3000) {
                     replayState.state = 'starting';
                     replayState.ready = false;
+                    replayState.stopped = false;
                     replayState.duration = 0;
                     replayState.recordedMs = 0;
                     replayState.cbMs = 0;
@@ -11683,7 +11690,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     replayState.started = false;
                     replayState.recordingSince = now;
                     replayLog('s');
-                    // 不传 duration（默认 7200 秒）：1.0.17 前传 {duration:300}，真机 timeUpdate 累计 2000s+ → 嫌疑是时长上限按会话累计算、超限后不再录入导致 22603
+                    // 不传 duration（默认 7200 秒）：避免会话累计时钟提前触顶导致无录像
                     const p = recorder.start();
                     if (p && typeof p.catch === 'function') p.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (playing && replayState.state === 'paused') {
@@ -11700,22 +11707,30 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                     const p3 = recorder.pause();
                     if (p3 && typeof p3.catch === 'function') p3.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); });
                 } else if (over && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
-                    replayState.state = 'stopping';
-                    replayState.stopAt = now;
-                    replayLog('x');
-                    const p4 = recorder.stop();
-                    // 兜底：stop 回调可能不回/回的 duration 不准，按本地累计录制时长补足 duration 并判定就绪
-                    if (replayState.recordingSince) {
-                        const localMs = replayLocalMs(now);
-                        replayState.localMs = localMs;
-                        replayState.recordingSince = 0;
-                        if (localMs > (replayState.duration || 0)) replayState.duration = localMs;
-                        if (localMs >= 2000) replayState.ready = true;
+                    // 未真正收到 on('start') 就结算：abort 而不是 stop，避免 22503 + 无录像
+                    if (!replayState.started) {
+                        replayState.state = 'idle';
+                        replayState.ready = false;
+                        replayState.stopped = false;
+                        replayState.duration = 0;
+                        replayLog('a');
+                        if (typeof recorder.abort === 'function') recorder.abort();
+                    } else {
+                        replayState.state = 'stopping';
+                        replayState.stopAt = now;
+                        replayLog('x');
+                        const p4 = recorder.stop();
+                        // 本地累计只记诊断上界，绝不据此提前置 ready（22603 根因）
+                        if (replayState.recordingSince) {
+                            replayState.localMs = replayLocalMs(now);
+                            replayState.recordingSince = 0;
+                        }
+                        if (p4 && typeof p4.catch === 'function') p4.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); replayState.state = 'idle'; replayState.stopped = false; replayState.ready = false; replayFailAt = Date.now(); });
                     }
-                    if (p4 && typeof p4.catch === 'function') p4.catch((e) => { replayState.errCode = replayErrOf(e); replayLog('!' + replayState.errCode); replayState.state = 'idle'; replayFailAt = Date.now(); });
                 } else if (app.screen === 'home' && (replayState.state === 'recording' || replayState.state === 'paused' || replayState.state === 'starting')) {
                     replayState.state = 'idle';
                     replayState.ready = false;
+                    replayState.stopped = false;
                     replayState.duration = 0;
                     replayState.recordedMs = 0;
                     replayState.cbMs = 0;
@@ -11727,16 +11742,13 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 }
             } catch (e) { replayState.state = 'idle'; replayFailAt = Date.now(); }
         }
-        // 「分享回放」按钮：只在胜利/阵亡结算页、且录像 >= 2 秒时显示
-        // 2026-12-30 老泡儿反馈真机原生浮钮不亮 → 改走官方 wx.operateGameRecorderVideo（2.26.1+，点击行为内调用）：
-        // 能调 operateGameRecorderVideo 时用结算卡里自绘的绿色「分享回放」按钮（drawOverlay 画，handleTapRaw 命中），
-        // 调不了（老基础库/工具）才回退原生 GameRecorderShareButton。app.replayDiag 是临时诊断行。
+        // 「分享回放」按钮：只在 stop 事件确认产出 >=2s 视频后的胜利/阵亡结算页显示
         const phase2 = app.game && app.game.phase;
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
         const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
-        app.replayShareReady = !!(overPage && replayState.ready && hasOpVideo);
-        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' r' + (replayState.ready ? 1 : 0) + ' l' + Math.round((replayState.localMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' h:' + (replayState.evLog || '-') + ' e' + (replayState.errCode || 0) + ' v' + (replayState.sdk || '?') + ' ' + (replayState.error || '').slice(0, 24);
-        const wantShare = !!(overPage && replayState.ready && !hasOpVideo);
+        app.replayShareReady = !!(overPage && replayState.stopped && replayState.ready && hasOpVideo);
+        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' r' + (replayState.ready ? 1 : 0) + ' st' + (replayState.stopped ? 1 : 0) + ' l' + Math.round((replayState.localMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' h:' + (replayState.evLog || '-') + ' e' + (replayState.errCode || 0) + ' v' + (replayState.sdk || '?') + ' ' + (replayState.error || '').slice(0, 24);
+        const wantShare = !!(overPage && replayState.stopped && replayState.ready && !hasOpVideo);
         if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);
             refreshShareText();
