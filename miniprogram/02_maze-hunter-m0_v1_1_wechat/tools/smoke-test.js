@@ -5044,6 +5044,16 @@ ok('过关自由活动期停关卡 BGM 让凯旋号单独响，下一关自动�
     assert(made.length === 2 && made[1].src === 'assets/bgm/02_candy_path.mp3' && made[1].played === 1, '下一关应重建并起播新关 BGM');
 });
 
+ok('首页版本号同步：首页图标下方版本号 = 构建脚本 RELEASE_VERSION（每次发版一起改）', () => {
+    const bsrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-wechat-v1_1.js'), 'utf8');
+    const m = bsrc.match(/const RELEASE_VERSION = '([^']+)';/);
+    assert(m, '构建脚本应有 RELEASE_VERSION 常量');
+    const ver = m[1];
+    const hits = src.split("'MAZE HUNTER · V" + ver + "'").length - 1;
+    assert(hits === 2, '竖屏+横屏首页应各画一处 MAZE HUNTER · V' + ver + '，实为 ' + hits);
+    assert(src.indexOf("'MAZE HUNTER · V1.1'") < 0, '首页不应再残留旧的 V1.1 版本号');
+});
+
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
 process.exit(fail > 0 ? 1 : 0);
 

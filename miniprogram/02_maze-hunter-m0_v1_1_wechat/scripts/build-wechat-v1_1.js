@@ -11,6 +11,12 @@ const path = require('path');
 const WEB_HTML = path.resolve(__dirname, '..', '..', '02_maze-hunter-m0_web', '蛟龙大战-网页版V1.1.html');
 const OUT_JS = path.join(__dirname, '..', 'game.js');
 
+// 发布版本号（老泡儿 2026-12-31：每次发布前同步首页图标下面的版本号）：
+// 改这一个号，构建时自动把首页「MAZE HUNTER · V…」竖屏/横屏两处都写成它；CLI upload -v 用同一个号。
+const RELEASE_VERSION = '1.0.20';
+// 临时诊断行 app.replayDiag（屏底黄字 RP s1 r1 ...）：发版/提审前关掉；真机排查回放再临时开 true
+const REPLAY_DIAG = false;
+
 // 集中难度配置（tuning.env，老泡儿改这一个文件即可全局调难度）。
 // 解析成 KEY=VALUE 映射；值保留原样（数字/算术表达式原样注入，其他做字符串）。
 const ENV_FILE = path.join(__dirname, '..', 'tuning.env');
@@ -6616,6 +6622,26 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
 }
 
 // ============================================================
+// 9c. 首页版本号同步（老泡儿 2026-12-31：每次发布前把首页图标下面的版本号同步成发布号）
+//     首页竖屏 drawHome 与横屏 drawHomeLand 各画一处 'MAZE HUNTER · V1.1'，统一换成 RELEASE_VERSION。
+// ============================================================
+{
+    const HOME_VER_OLD = "'MAZE HUNTER · V1.1'";
+    const homeVerCnt = js.split(HOME_VER_OLD).length - 1;
+    if (homeVerCnt < 2) die('首页版本号锚点不足 2 处（竖屏+横屏各一），实为 ' + homeVerCnt);
+    js = js.split(HOME_VER_OLD).join("'MAZE HUNTER · V" + RELEASE_VERSION + "'");
+}
+
+// ============================================================
+// 9d. 临时诊断行开关（REPLAY_DIAG=false 时把 app.replayDiag 赋值清成空串，屏底黄字不再显示）
+// ============================================================
+if (!REPLAY_DIAG) {
+    const reDiag = /^        app\.replayDiag = 'RP s'[^\r\n]*\.slice\(0, 24\);/m;
+    if (!reDiag.test(js)) die('replayDiag 诊断行锚点未找到（9d）');
+    js = js.replace(reDiag, "        app.replayDiag = '';");
+}
+
+// ============================================================
 // 9b. 构建同步自检（防「只改 game.js 忘了回填构建脚本」导致重建丢修复）
 //     2026-12-30/31 曾因直改 game.js 未回填，重跑构建会回退回放分享/胜利曲/结算按钮等修复。
 //     凡新增「只改产物」的补丁，必须同步进本脚本并在此登记关键标记。
@@ -6629,6 +6655,7 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
         'Math.max(1, distToInner(nx, ny) - 1)',
         'const eaters = this.getPlayers().map(',
         'const p = hitPlayer || this.getLocalPlayer();',
+        'MAZE HUNTER · V' + RELEASE_VERSION,
     ];
     for (const k of REQUIRED_MARKERS) {
         if (!js.includes(k)) die('构建同步自检失败：产物缺少关键标记 ' + k + '（检查是否直改了 game.js 未回填本脚本）');

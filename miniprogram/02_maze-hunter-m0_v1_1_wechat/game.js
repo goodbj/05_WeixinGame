@@ -7992,7 +7992,7 @@ function drawHome(ctx, app) {
     uiGlow(ctx, title, cx, 236, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(cx - 62, 260); ctx.lineTo(cx + 62, 260); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.1', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.0.20', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 主按钮：开始游戏（保持尺寸）
     const startY = 332;
     uiGlass(ctx, cx - 106, startY, 212, 50, 16, 0.82);
@@ -8081,7 +8081,7 @@ function drawHomeLand(ctx, app) {
     uiGlow(ctx, title, L.brandCx, L.titleY, 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(L.brandCx - 72, L.titleY + 28); ctx.lineTo(L.brandCx + 72, L.titleY + 28); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.1', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.0.20', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 右：开始按钮（青绿发光主按钮 + 播放三角）
     const st = L.start;
     uiGlass(ctx, st.x - st.w / 2, st.y - st.h / 2, st.w, st.h, 14, 0.82);
@@ -11747,7 +11747,7 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         const overPage = app.screen === 'playing' && (phase2 === 'victory' || phase2 === 'dead');
         const hasOpVideo = typeof wx.operateGameRecorderVideo === 'function';
         app.replayShareReady = !!(overPage && replayState.stopped && replayState.ready && hasOpVideo);
-        app.replayDiag = 'RP s' + (replayState.supported ? 1 : 0) + ' r' + (replayState.ready ? 1 : 0) + ' st' + (replayState.stopped ? 1 : 0) + ' l' + Math.round((replayState.localMs || 0) / 100) / 10 + ' c' + Math.round((replayState.cbMs || 0) / 100) / 10 + ' t' + Math.round((replayState.recordedMs || 0) / 100) / 10 + ' o' + (hasOpVideo ? 1 : 0) + ' g' + Math.round(replayClipRange()[0][0] / 1000) + '-' + Math.round(replayClipRange()[0][1] / 1000) + ' h:' + (replayState.evLog || '-') + ' e' + (replayState.errCode || 0) + ' v' + (replayState.sdk || '?') + ' ' + (replayState.error || '').slice(0, 24);
+        app.replayDiag = '';
         const wantShare = !!(overPage && replayState.stopped && replayState.ready && !hasOpVideo);
         if (wantShare || app.replayShareReady) {
             refreshShareBtn((app.hud && app.hud.best) || 0);
