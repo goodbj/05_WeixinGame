@@ -1,0 +1,40 @@
+Multiplication Duel King: Western Showdown (v1.1.0)
+===================================================
+
+Genre: Educational / Kids / Casual (times-table math practice, ages 6+)
+Platform: HTML5 - desktop and mobile browsers, single self-contained file, works offline
+Package: index.html (game) + description.txt (this file) + icon.png (512x512)
+
+Short description (under 200 characters):
+Draw, aim, and blast the right answer! A fast, friendly Western math duel that helps kids master the times tables from 1 to 9.
+
+Full description:
+Step into a dusty Western town and face off against the Bounty Hunter in a lightning-fast multiplication duel. Every round shows a times-table question and a row of falling answer blocks. Tap the correct block to draw your revolver, smash the answer, score a hit and push your opponent back. Tap the wrong one - or let the timer run out - and the Bounty Hunter fires back, taking 20 HP.
+
+Seven progressive levels run from morning to the final Dawn Showdown, with bigger multipliers, more answer blocks and less time each round. Three hits in a row build a combo that deals extra damage. Miss an answer and the game teaches you: the correct block glows green and the full equation is read aloud in the current language.
+
+Features:
+- 7 progressive levels (Morning, Noon, Afternoon, Dusk, Night, Midnight, Dawn Showdown)
+- Times tables 1-9, 100 HP duel bars, combo damage up to +25
+- Built-in teaching moment: correct answer highlights and the equation is spoken aloud
+- 6 languages: English, Chinese (Simplified), Spanish, Portuguese, German, French
+  Switch with the URL parameter ?lang=en | zh | es | pt | de | fr (English fallback for missing strings)
+- Flat cartoon cowboy heroes with a fresh outfit on every level
+- All art, sound effects, whistle music and voice are generated in code - zero external assets
+- Works completely offline: just open index.html or embed it in your portal
+
+Controls:
+Mouse or touch. Tap or click the block with the correct answer. The music button sits in the bottom-right corner.
+
+Privacy & COPPA compliance:
+- No personal information is collected, stored or transmitted.
+- No accounts, no login, no chat, no user-generated content.
+- No analytics, no cookies, no tracking pixels, no third-party requests and no external links.
+- No advertisements, no in-app purchases, no virtual currency and no forced sharing.
+- The spoken equation uses the browser's built-in speechSynthesis API locally; when no matching voice is available the game degrades silently.
+- Safe for children under 13 (COPPA compliant): the game runs entirely on the user's device.
+
+Technical:
+- Single HTML file, zero external resources (no CDN, no web fonts, no remote images, no network calls).
+- Audio: Web Audio API synthesized sound effects and music; browser speechSynthesis for the spoken equation.
+- Localization: ?lang=xx URL parameter, English fallback for any missing string.

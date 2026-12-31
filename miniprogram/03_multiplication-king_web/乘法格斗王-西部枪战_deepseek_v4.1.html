@@ -23,36 +23,24 @@ body{
 #world{position:absolute;inset:0;}
 #bg{position:absolute;left:0;top:0;z-index:0;}
 
-/* ============ 角色 ============ */
+/* ============ 角色（扁平卡通牛仔，照微信版 game.js drawCowboy 移植，旧像素牛仔退役） ============ */
 .cowboy{
-  position:absolute;width:128px;height:192px;
-  transform-origin:50% 100%;
+  position:absolute;width:140px;height:200px;
+  transform-origin:40px 180px; /* 脚底锚点：与画布里 drawCowboy 的锚点 (40,180) 对齐，倒地旋转不飘 */
   z-index:3;
   transition:transform .12s ease-out;
   will-change:transform;
 }
-#playerCowboy{left:86px;bottom:20px;}
-#npcCowboy{left:1066px;bottom:20px;}
-.cowboy canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;}
-.cowboy .gun{
-  position:absolute;width:46px;height:15px;
-  background:linear-gradient(180deg,#a0a0ac 0%,#6a6a74 45%,#3a3a44 100%);
-  border-radius:3px 7px 7px 3px;
-  box-shadow:0 2px 4px rgba(0,0,0,.6);
-  opacity:0;transform:scale(.5);transform-origin:0% 50%;
-  transition:opacity .08s linear,transform .08s cubic-bezier(.2,1.8,.5,1);
-  pointer-events:none;
-}
-.cowboy .gun.on{opacity:1;transform:scale(1);}
-#playerCowboy .gun{left:94px;top:90px;}
-#npcCowboy .gun{right:94px;top:90px;transform-origin:100% 50%;}
+#playerCowboy{left:46px;top:458px;}   /* 锚点 = 舞台 (86,638)，与微信版 drawCowboy(86,638) 一致 */
+#npcCowboy{left:966px;top:458px;transform-origin:100px 180px;} /* 锚点 = 舞台 (1066,638)，水平镜像 */
+.cowboy canvas{display:block;}
 .cowboy .muzzle{
   position:absolute;width:40px;height:40px;border-radius:50%;
   background:radial-gradient(circle,#fffbe0 0%,#ffd24a 30%,#ff8a1a 58%,rgba(255,120,20,0) 76%);
   opacity:0;pointer-events:none;
 }
-#playerCowboy .muzzle{left:130px;top:86px;}
-#npcCowboy .muzzle{right:130px;top:86px;}
+#playerCowboy .muzzle{left:98px;top:64px;}  /* 枪口 = 锚点 + (78,-96) */
+#npcCowboy .muzzle{left:2px;top:64px;}
 .cowboy .muzzle.on{animation:muzzleFlash .18s ease-out;}
 @keyframes muzzleFlash{
   0%{opacity:0;transform:scale(.25);}
@@ -270,15 +258,13 @@ body{
 
     <!-- 玩家牛仔 -->
     <div class="cowboy" id="playerCowboy">
-      <canvas width="128" height="192"></canvas>
-      <div class="gun"></div>
+      <canvas></canvas>
       <div class="muzzle"></div>
     </div>
 
     <!-- 赏金猎人牛仔 -->
     <div class="cowboy" id="npcCowboy">
-      <canvas width="128" height="192"></canvas>
-      <div class="gun"></div>
+      <canvas></canvas>
       <div class="muzzle"></div>
     </div>
 
@@ -374,10 +360,23 @@ const LEVELS = [
   { name:'黎明决战', range:[4,9], blocks:9, speed:1.75, time:4.4 },
 ];
 
+/* ================================================================
+   乘法格斗王 · 西部枪战（网页版 v1.1.0 · M5 六语种 / 扁平卡通牛仔）
+   全部画面 / 音效 / 音乐 / 语音由代码现场生成，零外部资源
+   Issue #10（goodbj/05_AI2Godot_Main）· 源单 AI_Memory#489 M5
+   ================================================================ */
+const GAME_VERSION = '1.1.0';
+
 /* ---------------- 多语言（i18n） ----------------
-   25 处硬编码中文已拆出到 LANG。默认中文，URL ?lang=en 切英语；
-   其余语种（西语/葡语/德语/法语/日/韩）只需在 LANG 里加条目。
-   speechSynthesis 按当前语言朗读乘法口诀（浏览器原生，零外部资源）。 */
+   6 语种：zh（中文，默认）/ en / es / pt / de / fr。
+   URL ?lang=xx 切换（例：?lang=es）；不认识的语种回落英文。
+   缺词回落：当前语种缺 key → 英文（LANG.en）→ 中文（LANG.zh）→ key 本身，绝不白屏/undefined。
+   speechSynthesis 按当前语言设 utterance.lang（zh→zh-CN, en→en-US, es→es-ES,
+   pt→pt-BR, de→de-DE, fr→fr-FR）；不支持语种先降级英文，连英文语音都没有则静默不出声。 */
+const SUPPORTED_LANGS = ['zh', 'en', 'es', 'pt', 'de', 'fr'];
+const SPEECH_LANG = { zh:'zh-CN', en:'en-US', es:'es-ES', pt:'pt-BR', de:'de-DE', fr:'fr-FR' };
+const DEFAULT_LANG = 'zh'; // portal 构建脚本(build-portal.cjs)会替换成 'auto'：按浏览器语言自动选，缺省英文
+
 const LANG = {
   zh: {
     appTitle: '乘法格斗王 · 西部枪战',
@@ -398,8 +397,10 @@ const LANG = {
     clearBtn: '重新开始',
     winTitle: '决斗胜利',
     winBtn: '进入下一关',
-    winSub: (name, lo, hi, blocks, time) => `下一关：${name}<br>乘数 {0}~{1} · {2} 个方块 · {3} 秒`,
-    lvSub: '乘数 {0}~{1} · {2} 个方块 · {3} 秒',
+    winSub: (name, lo, hi, blocks, time) => `下一关：${name}<br>乘数 ${lo}~${hi} · ${blocks} 个方块 · ${time} 秒`,
+    lvSub: (lo, hi, blocks, time) => `乘数 ${lo}~${hi} · ${blocks} 个方块 · ${time} 秒`,
+    lvBadge: (n, name) => `第${['一','二','三','四','五','六','七'][n - 1] || n}关 · ${name}`,
+    rhyme: (a, b) => `${a} 乘 ${b} 等于 ${a * b}`,
     levels: {
       清晨: '清晨', 正午: '正午', 午后: '午后', 傍晚: '傍晚',
       夜晚: '夜晚', 午夜: '午夜', '黎明决战': '黎明决战'
@@ -410,53 +411,216 @@ const LANG = {
     playerLabel: 'You',
     npcLabel: 'Bounty Hunter',
     ready: 'Ready?',
-    hint: 'Hit the correct answer to draw and shoot · Higher combo, harder hit',
+    hint: 'Tap the correct answer to draw and shoot · Higher combo, harder hit',
     musicTitle: 'Music',
     gameTitle: 'Multiplication Duel King',
     subTitle: 'Western Showdown · Times Tables Duel<br>Seven levels, from dawn to the final showdown',
     startBtn: 'Start Duel',
     combo: (n) => `${n} Combo!`,
     failTitle: 'Duel Lost',
-    failSub: (name) => `You fell to ${name}'s draw at the「${name}」showdown...<br>Try again and master the times tables!`,
+    failSub: (name) => `You fell to the Bounty Hunter at「${name}」...<br>Try again and master the times tables!`,
     failBtn: 'Retry This Level',
     clearTitle: 'All Levels Cleared',
     clearSub: 'From dawn to the final showdown, you are now a true Multiplication Duel King!',
     clearBtn: 'Start Over',
     winTitle: 'Duel Won',
     winBtn: 'Next Level',
-    lvSub: 'Multipliers {0}~{1} · {2} blocks · {3}s',
+    winSub: (name, lo, hi, blocks, time) => `Next level: ${name}<br>Multipliers ${lo}~${hi} · ${blocks} blocks · ${time}s`,
+    lvSub: (lo, hi, blocks, time) => `Multipliers ${lo}~${hi} · ${blocks} blocks · ${time}s`,
+    lvBadge: (n, name) => `Level ${n} · ${name}`,
+    rhyme: (a, b) => `${a} times ${b} equals ${a * b}`,
     levels: {
       清晨: 'Morning', 正午: 'Noon', 午后: 'Afternoon', 傍晚: 'Dusk',
       夜晚: 'Night', 午夜: 'Midnight', '黎明决战': 'Dawn Showdown'
     },
   },
+  es: {
+    appTitle: 'Rey del Duelo de Multiplicar · Duelo del Oeste',
+    playerLabel: 'Tú',
+    npcLabel: 'Cazarrecompensas',
+    ready: '¿Listo?',
+    hint: 'Toca la respuesta correcta para desenfundar y disparar · Más combo, más daño',
+    musicTitle: 'Música',
+    gameTitle: 'Rey del Duelo de Multiplicar',
+    subTitle: 'Duelo del Oeste · Duelo de las tablas de multiplicar<br>Siete niveles, del amanecer al duelo final',
+    startBtn: 'Empezar duelo',
+    combo: (n) => `¡Combo x${n}!`,
+    failTitle: 'Duelo perdido',
+    failSub: (name) => `Caíste ante el Cazarrecompensas en「${name}」...<br>¡Inténtalo de nuevo y domina las tablas!`,
+    failBtn: 'Reintentar nivel',
+    clearTitle: '¡Todos los niveles superados!',
+    clearSub: 'Del amanecer al duelo final, ¡ya eres un verdadero Rey del Duelo de Multiplicar!',
+    clearBtn: 'Empezar de nuevo',
+    winTitle: 'Duelo ganado',
+    winBtn: 'Siguiente nivel',
+    winSub: (name, lo, hi, blocks, time) => `Siguiente nivel: ${name}<br>Factores ${lo}~${hi} · ${blocks} bloques · ${time} s`,
+    lvSub: (lo, hi, blocks, time) => `Factores ${lo}~${hi} · ${blocks} bloques · ${time} s`,
+    lvBadge: (n, name) => `Nivel ${n} · ${name}`,
+    rhyme: (a, b) => `${a} por ${b} es igual a ${a * b}`,
+    levels: {
+      清晨: 'Amanecer', 正午: 'Mediodía', 午后: 'Tarde', 傍晚: 'Atardecer',
+      夜晚: 'Noche', 午夜: 'Medianoche', '黎明决战': 'Duelo del amanecer'
+    },
+  },
+  pt: {
+    appTitle: 'Rei do Duelo da Multiplicação · Duelo do Oeste',
+    playerLabel: 'Você',
+    npcLabel: 'Caçador de Prêmios',
+    ready: 'Pronto?',
+    hint: 'Toque na resposta certa para sacar e atirar · Combo maior, dano maior',
+    musicTitle: 'Música',
+    gameTitle: 'Rei do Duelo da Multiplicação',
+    subTitle: 'Duelo do Oeste · Duelo da tabuada<br>Sete níveis, do amanhecer ao duelo final',
+    startBtn: 'Começar duelo',
+    combo: (n) => `Combo x${n}!`,
+    failTitle: 'Duelo perdido',
+    failSub: (name) => `Você caiu diante do Caçador de Prêmios em「${name}」...<br>Tente de novo e domine a tabuada!`,
+    failBtn: 'Tentar novamente',
+    clearTitle: 'Todos os níveis concluídos',
+    clearSub: 'Do amanhecer ao duelo final, você é um verdadeiro Rei do Duelo da Multiplicação!',
+    clearBtn: 'Começar de novo',
+    winTitle: 'Duelo vencido',
+    winBtn: 'Próximo nível',
+    winSub: (name, lo, hi, blocks, time) => `Próximo nível: ${name}<br>Fatores ${lo}~${hi} · ${blocks} blocos · ${time} s`,
+    lvSub: (lo, hi, blocks, time) => `Fatores ${lo}~${hi} · ${blocks} blocos · ${time} s`,
+    lvBadge: (n, name) => `Nível ${n} · ${name}`,
+    rhyme: (a, b) => `${a} vezes ${b} é igual a ${a * b}`,
+    levels: {
+      清晨: 'Amanhecer', 正午: 'Meio-dia', 午后: 'Tarde', 傍晚: 'Entardecer',
+      夜晚: 'Noite', 午夜: 'Meia-noite', '黎明决战': 'Duelo do amanhecer'
+    },
+  },
+  de: {
+    appTitle: 'Einmaleins-Duellkönig · Western-Duell',
+    playerLabel: 'Du',
+    npcLabel: 'Kopfgeldjäger',
+    ready: 'Bereit?',
+    hint: 'Tippe die richtige Antwort an, um zu ziehen und zu schießen · Mehr Combo, mehr Schaden',
+    musicTitle: 'Musik',
+    gameTitle: 'Einmaleins-Duellkönig',
+    subTitle: 'Western-Duell · Einmaleins-Duell<br>Sieben Level, vom Morgengrauen bis zum finalen Showdown',
+    startBtn: 'Duell starten',
+    combo: (n) => `${n}er-Combo!`,
+    failTitle: 'Duell verloren',
+    failSub: (name) => `Du bist beim Kopfgeldjäger in「${name}」gefallen...<br>Versuch es nochmal und meistere das Einmaleins!`,
+    failBtn: 'Level wiederholen',
+    clearTitle: 'Alle Level geschafft',
+    clearSub: 'Vom Morgengrauen bis zum finalen Showdown – du bist ein wahrer Einmaleins-Duellkönig!',
+    clearBtn: 'Neu starten',
+    winTitle: 'Duell gewonnen',
+    winBtn: 'Nächstes Level',
+    winSub: (name, lo, hi, blocks, time) => `Nächstes Level: ${name}<br>Faktoren ${lo}~${hi} · ${blocks} Blöcke · ${time} s`,
+    lvSub: (lo, hi, blocks, time) => `Faktoren ${lo}~${hi} · ${blocks} Blöcke · ${time} s`,
+    lvBadge: (n, name) => `Level ${n} · ${name}`,
+    rhyme: (a, b) => `${a} mal ${b} gleich ${a * b}`,
+    levels: {
+      清晨: 'Morgenfrühe', 正午: 'Mittag', 午后: 'Nachmittag', 傍晚: 'Abenddämmerung',
+      夜晚: 'Nacht', 午夜: 'Mitternacht', '黎明决战': 'Showdown im Morgengrauen'
+    },
+  },
+  fr: {
+    appTitle: "Roi du Duel des Multiplications · Duel de l'Ouest",
+    playerLabel: 'Toi',
+    npcLabel: 'Chasseur de primes',
+    ready: 'Prêt ?',
+    hint: 'Touche la bonne réponse pour dégainer et tirer · Plus de combo, plus de dégâts',
+    musicTitle: 'Musique',
+    gameTitle: 'Roi du Duel des Multiplications',
+    subTitle: "Duel de l'Ouest · Duel des tables de multiplication<br>Sept niveaux, de l'aube au duel final",
+    startBtn: 'Commencer le duel',
+    combo: (n) => `Combo x${n} !`,
+    failTitle: 'Duel perdu',
+    failSub: (name) => `Tu es tombé face au Chasseur de primes à「${name}」...<br>Réessaie et maîtrise les tables de multiplication !`,
+    failBtn: 'Réessayer ce niveau',
+    clearTitle: 'Tous les niveaux terminés',
+    clearSub: "De l'aube au duel final, tu es un vrai Roi du Duel des Multiplications !",
+    clearBtn: 'Recommencer',
+    winTitle: 'Duel gagné',
+    winBtn: 'Niveau suivant',
+    winSub: (name, lo, hi, blocks, time) => `Niveau suivant : ${name}<br>Facteurs ${lo}~${hi} · ${blocks} blocs · ${time} s`,
+    lvSub: (lo, hi, blocks, time) => `Facteurs ${lo}~${hi} · ${blocks} blocs · ${time} s`,
+    lvBadge: (n, name) => `Niveau ${n} · ${name}`,
+    rhyme: (a, b) => `${a} fois ${b} égale ${a * b}`,
+    levels: {
+      清晨: "Aube", 正午: 'Midi', 午后: 'Après-midi', 傍晚: 'Crépuscule',
+      夜晚: 'Nuit', 午夜: 'Minuit', '黎明决战': "Duel de l'aube"
+    },
+  },
 };
+
 let currentLang = (function(){
-  const m = location.search.match(/[?&]lang=([a-z]{2})/);
-  return m ? m[1] : 'zh';
+  let code = '';
+  try {
+    const m = String((typeof location !== 'undefined' && location.search) || '').match(/[?&]lang=([a-zA-Z-]+)/);
+    if (m) {
+      code = m[1].toLowerCase().split('-')[0];   // ?lang=es / ?lang=es-ES 都认 es
+    } else if (DEFAULT_LANG === 'auto') {
+      const nav = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage)) || 'en';
+      code = String(nav).toLowerCase().split('-')[0];
+    } else {
+      code = DEFAULT_LANG;
+    }
+  } catch (e) {
+    code = DEFAULT_LANG === 'auto' ? 'en' : DEFAULT_LANG;
+  }
+  if (SUPPORTED_LANGS.indexOf(code) >= 0) return code;
+  return 'en'; // 不认识的语种：回落英文
 })();
+
 function t(key, ...args){
-  const d = LANG[currentLang] || LANG.zh;
-  let v = d[key];
+  const pick = (d) => (d && Object.prototype.hasOwnProperty.call(d, key)) ? d[key] : undefined;
+  let v = pick(LANG[currentLang]);
+  if (v === undefined) v = pick(LANG.en);   // 缺词回落英文
+  if (v === undefined) v = pick(LANG.zh);   // 英文也没有再兜中文
   if (typeof v === 'function') v = v(...args);
-  if (typeof v === 'string') v = v.replace(/{(\d)}/g, (_, i) => args[i]);
-  return v == null ? (LANG.zh[key] || key) : v;
+  if (typeof v === 'string') v = v.replace(/{(\d+)}/g, (_, i) => (args[i] == null ? '' : args[i]));
+  return v == null ? key : v;
+}
+
+function levelName(name){
+  const pick = (d) => (d && d.levels && Object.prototype.hasOwnProperty.call(d.levels, name)) ? d.levels[name] : undefined;
+  let v = pick(LANG[currentLang]);
+  if (v === undefined) v = pick(LANG.en);
+  if (v === undefined) v = pick(LANG.zh);
+  return v == null ? name : v;
+}
+
+/* 语音播报：按当前语种选语音；不支持就跟降级英文或彻底静默，绝不抛错打断游戏 */
+function resolveVoiceLang(lang){
+  const want = SPEECH_LANG[lang] || SPEECH_LANG.en;
+  try {
+    if (typeof window === 'undefined' || !window.speechSynthesis ||
+        typeof window.speechSynthesis.getVoices !== 'function') return want;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return want; // 语音列表还没加载完：照样设好 utterance.lang，交给浏览器挑
+    const norm = (v) => String((v && v.lang) || '').toLowerCase().replace('_', '-');
+    const base = want.split('-')[0];
+    if (voices.some(v => norm(v) === want.toLowerCase())) return want;
+    if (voices.some(v => norm(v).split('-')[0] === base)) return want;
+    if (voices.some(v => norm(v).split('-')[0] === 'en')) return 'en-US'; // 本语种没语音：降级英文
+    return null; // 连英文语音都没有：静默不出声
+  } catch (e) {
+    return want;
+  }
 }
 function speak(text, lang){
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang || currentLang;
-  u.rate = 1;
-  window.speechSynthesis.speak(u);
+  try {
+    if (typeof window === 'undefined' || !window.speechSynthesis ||
+        typeof SpeechSynthesisUtterance === 'undefined') return false;
+    const voiceLang = resolveVoiceLang(lang || currentLang);
+    if (!voiceLang) return false;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = voiceLang;
+    u.rate = 1;
+    window.speechSynthesis.speak(u);
+    return true;
+  } catch (e) {
+    return false; // 任何异常一律静默
+  }
 }
 function speakRhyme(a, b){
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const text = currentLang === 'en'
-    ? `${a} times ${b} equals ${a * b}`
-    : `${a} 乘 ${b} 等于 ${a * b}`;
-  speak(text);
+  return speak(t('rhyme', a, b));
 }
 
 /* 七套时段背景主题 */
@@ -491,74 +655,100 @@ function hexA(hex, a){
   return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
 }
 
-/* ---------------- 牛仔像素画 ---------------- */
-const PX = 8;
-/* 16 列 × 24 行，朝右；NPC 用水平镜像 */
-const COWBOY_GRID = [
-  '......BBBB......',
-  '.....BBBBBB.....',
-  '....BBBBBBBB....',
-  '..AAAAAAAAAAAA..',
-  '....SSSSESES....',
-  '....SSSSSSSS....',
-  '....SSSSSSSS....',
-  '.....SSSSSS.....',
-  '....RRRRRRRR....',
-  '....VVVVVVVV....',
-  '...VVVVVVVVVV...',
-  '...VWWVVVVWWV...',
-  '...VWWVVVVWWV...',
-  '...VVVVVVVVVV...',
-  '...KKKKKKKKKK...',
-  '...KKKKYYKKKK...',
-  '....PPPPPPPP....',
-  '....PPPPPPPP....',
-  '....PPP..PPP....',
-  '....PPP..PPP....',
-  '....TTT..TTT....',
-  '...TTTT..TTTT...',
-  '...TTTT..TTTT...',
-  '..YTTTT..TTTTY..',
+/* ---------------- 牛仔造型：扁平卡通（照微信版 game.js drawCowboy 移植，旧像素牛仔退役） ----------------
+   微信版（05_WeixinGame/miniprogram/03_multiplication-king/game.js）用「脚底锚点 + 纯色矩形拼部位」
+   画扁平卡通牛仔，七关各配一套换装色板（PLAYER_PALETTES / NPC_PALETTES）。
+   网页版原 16×24 像素网格牛仔造型（逐像素填色的旧画法）整体退役，改成本画法：同锚点、同部位、同配色、
+   同举枪 + 枪口火光，保证两端形象一致。画布按 DPR 分配物理像素，块面边缘锐利不糊。 */
+const COWBOY_W = 140, COWBOY_H = 200;
+const COWBOY_ANCHOR_X = 40, COWBOY_ANCHOR_X_MIRROR = 100, COWBOY_ANCHOR_Y = 180;
+
+/* 七关换装：每关一套牛仔配色（帽子A/帽带B、皮肤S、眼睛E、围巾R、衬衫V/马甲W、腰带K、扣Y、裤P、靴T）
+   —— 与微信版 game.js 的 PLAYER_PALETTES / NPC_PALETTES 逐项一致（verify.cjs 会比对） */
+const PLAYER_PALETTES = [
+  { A: '#5b3a1e', B: '#3a2410', S: '#e6b489', E: '#241408', R: '#d63426', V: '#e8a33d', W: '#7a4a21', K: '#54341a', Y: '#e8b830', P: '#4a3020', T: '#33200f' },
+  { A: '#5a3a1a', B: '#a8702a', S: '#e8b88a', E: '#1a1008', R: '#e67e22', V: '#e8a33d', W: '#8a5a2a', K: '#4a3018', Y: '#ffcc33', P: '#2a6a7a', T: '#6a4a1a' },
+  { A: '#3a2a18', B: '#8a6a3a', S: '#d6a070', E: '#1a1008', R: '#d4a017', V: '#d9a05a', W: '#7a5a2a', K: '#3a2a12', Y: '#e8c030', P: '#6a4a2a', T: '#4a3a18' },
+  { A: '#2a1810', B: '#6a3020', S: '#e8b088', E: '#1a1008', R: '#c0392b', V: '#c07a3a', W: '#5a2a18', K: '#2a1208', Y: '#d4a020', P: '#3a2a3a', T: '#2a1a10' },
+  { A: '#1a2438', B: '#2a3a5a', S: '#c8a888', E: '#1a1008', R: '#2980b9', V: '#3a5a8a', W: '#2a3a6a', K: '#101820', Y: '#a8c8e8', P: '#1a2a4a', T: '#101828' },
+  { A: '#101820', B: '#1a2a3a', S: '#b8a090', E: '#1a1008', R: '#8e44ad', V: '#2a2a4a', W: '#3a3a6a', K: '#080c14', Y: '#c0a8e8', P: '#141c30', T: '#0a0e18' },
+  { A: '#4a1810', B: '#8a2820', S: '#e8b088', E: '#1a1008', R: '#f1c40f', V: '#d95a2a', W: '#7a2020', K: '#2a0808', Y: '#ffd83a', P: '#5a1a14', T: '#3a0e0a' }
+];
+const NPC_PALETTES = [
+  { A: '#33222a', B: '#1e1218', S: '#d9a878', E: '#1a1008', R: '#2a2a30', V: '#c03434', W: '#4a2626', K: '#54341a', Y: '#e8b830', P: '#33222a', T: '#241418' },
+  { A: '#1a1a1a', B: '#3a3a3a', S: '#c8a888', E: '#1a1008', R: '#a02020', V: '#9a3030', W: '#2a2a2a', K: '#0a0a0a', Y: '#c8c8c8', P: '#2a2a2a', T: '#1a1a1a' },
+  { A: '#3a2010', B: '#6a4018', S: '#caa070', E: '#1a1008', R: '#b06020', V: '#a06030', W: '#5a3010', K: '#2a1408', Y: '#d0a020', P: '#4a3020', T: '#2a1a0a' },
+  { A: '#1a0a0a', B: '#3a1010', S: '#b89070', E: '#1a1008', R: '#701010', V: '#8a2020', W: '#2a0808', K: '#0a0404', Y: '#906010', P: '#1a0a0a', T: '#100404' },
+  { A: '#0a1018', B: '#18283a', S: '#a8a0a0', E: '#1a1008', R: '#1a5a8a', V: '#2a3a5a', W: '#182840', K: '#05080c', Y: '#7090b0', P: '#101828', T: '#080c14' },
+  { A: '#080810', B: '#12121e', S: '#9890a0', E: '#1a1008', R: '#4a2070', V: '#2a2a4a', W: '#1a1a30', K: '#040408', Y: '#8060a0', P: '#0c0c18', T: '#06060c' },
+  { A: '#2a0808', B: '#501010', S: '#c09080', E: '#1a1008', R: '#a01010', V: '#a02020', W: '#400a0a', K: '#150404', Y: '#a08010', P: '#300808', T: '#180404' }
 ];
 
-const PLAYER_PALETTE = {
-  A:'#43290f', B:'#7a4a24', S:'#e8b88a', E:'#1a1008',
-  R:'#c0392b', V:'#6b3a1f', W:'#8f5c30', K:'#3a2415',
-  Y:'#e6b422', P:'#3a5a8a', T:'#5a3a1a'
-};
-const NPC_PALETTE = {
-  A:'#241009', B:'#4a2418', S:'#d6a878', E:'#1a1008',
-  R:'#8a1a1a', V:'#3a1414', W:'#5a2020', K:'#1a0a0a',
-  Y:'#c09a1a', P:'#2a2a3a', T:'#2a1a10'
-};
-
-function drawCowboy(canvas, palette, mirror){
+function drawCowboy(canvas, palette, mirror, shoot){
+  const dpr = Math.max(1, Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
+  const pw = Math.round(COWBOY_W * dpr), ph = Math.round(COWBOY_H * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  if (canvas.style) { canvas.style.width = COWBOY_W + 'px'; canvas.style.height = COWBOY_H + 'px'; }
   const ctx = canvas.getContext('2d');
-  const rows = COWBOY_GRID;
-  const cols = rows[0].length;
-  canvas.width  = cols * PX;
-  canvas.height = rows.length * PX;
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  for (let r=0;r<rows.length;r++){
-    for (let c=0;c<cols;c++){
-      const ch = rows[r][c];
-      if (ch === '.') continue;
-      const x = (mirror ? cols-1-c : c) * PX;
-      ctx.fillStyle = palette[ch];
-      ctx.fillRect(x, r*PX, PX, PX);
-    }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, COWBOY_W, COWBOY_H);
+  const facing = mirror ? -1 : 1; // 玩家朝右，NPC 朝左（水平镜像）
+  ctx.save();
+  ctx.translate(mirror ? COWBOY_ANCHOR_X_MIRROR : COWBOY_ANCHOR_X, COWBOY_ANCHOR_Y);
+  ctx.scale(facing, 1);
+  // 影子
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
+  ctx.beginPath(); ctx.ellipse(0, 4, 34, 8, 0, 0, Math.PI * 2); ctx.fill();
+  const R = (px, py, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(px, py, w, h); };
+  // 靴子 + 马刺
+  R(-20, -16, 18, 16, palette.T); R(2, -16, 18, 16, palette.T);
+  ctx.fillStyle = '#d4a017'; ctx.beginPath(); ctx.arc(-22, -8, 3.5, 0, Math.PI * 2); ctx.arc(22, -8, 3.5, 0, Math.PI * 2); ctx.fill();
+  // 腿
+  R(-18, -62, 14, 50, palette.P); R(4, -62, 14, 50, palette.P);
+  // 腰带 + 皮带扣
+  R(-22, -70, 44, 10, palette.K); R(-5, -70, 10, 10, palette.Y);
+  // 躯干：衬衫 + 马甲（左右两片）
+  R(-22, -112, 44, 46, palette.V);
+  R(-22, -112, 13, 44, palette.W); R(9, -112, 13, 44, palette.W);
+  // 领巾
+  R(-14, -120, 28, 11, palette.R);
+  // 头
+  R(-14, -148, 28, 30, palette.S);
+  R(6, -138, 4, 4, palette.E); // 眼睛（朝向前方）
+  // 帽子：帽冠 + 帽檐 + 帽带，严丝合缝
+  R(-26, -152, 52, 7, palette.A);
+  R(-16, -170, 32, 20, palette.A);
+  R(-16, -154, 32, 5, palette.B);
+  // 手臂与枪
+  if (shoot) {
+    // 拔枪前伸 + 枪口火光
+    R(16, -104, 10, 34, palette.V);            // 上臂
+    R(20, -100, 34, 10, palette.S);            // 前臂（前伸）
+    R(52, -102, 20, 12, '#2a2a30');            // 枪
+    R(56, -92, 7, 10, '#2a2a30');              // 握把
+    const fl = 0.6 + Math.random() * 0.4;
+    ctx.save(); ctx.translate(78, -96);
+    ctx.fillStyle = 'rgba(255,215,90,' + fl.toFixed(2) + ')';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const rr = i % 2 ? 6 : 15, a = i * Math.PI / 4; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    R(-28, -108, 10, 36, palette.V); // 后臂收在腰间
+  } else {
+    // 待机：双臂垂侧，腰间别枪套
+    R(-28, -108, 10, 38, palette.V);
+    R(18, -108, 10, 34, palette.V);
+    R(18, -74, 13, 26, '#4a2c14'); // 枪套
+    R(22, -78, 6, 8, '#2a2a30');   // 枪柄微露
   }
+  ctx.restore();
 }
 
 const playerCanvas = document.querySelector('#playerCowboy canvas');
 const npcCanvas    = document.querySelector('#npcCowboy canvas');
-drawCowboy(playerCanvas, PLAYER_PALETTE, false);
-drawCowboy(npcCanvas, NPC_PALETTE, true);
-
 const playerEl   = document.getElementById('playerCowboy');
 const npcEl      = document.getElementById('npcCowboy');
-const playerGun  = playerEl.querySelector('.gun');
-const npcGun     = npcEl.querySelector('.gun');
 const playerMuzzle = playerEl.querySelector('.muzzle');
 const npcMuzzle    = npcEl.querySelector('.muzzle');
 
@@ -1160,13 +1350,12 @@ function updateHUD(){
   if (hintEl) hintEl.textContent = t('hint');
   if (appTitleEl) appTitleEl.textContent = t('appTitle');
   if (musicBtn) musicBtn.title = t('musicTitle');
+  try { document.documentElement.lang = SPEECH_LANG[currentLang] || 'zh-CN'; } catch (e) {}
 }
 
 function updateLevelBadge(){
   const L = LEVELS[state.level];
-  const cn = ['一','二','三','四','五','六','七'][state.level];
-  const langName = t('levels', L.name);
-  lvNameEl.textContent = `${cn} ${langName}`;
+  lvNameEl.textContent = t('lvBadge', state.level + 1, levelName(L.name));
   lvSubEl.textContent  = t('lvSub', L.range[0], L.range[1], L.blocks, L.time.toFixed(1));
 }
 
@@ -1470,20 +1659,28 @@ function showCombo(n){
 }
 
 /* ---- 角色动作 ---- */
+let playerShootFlag = false, npcShootFlag = false;
+function refreshCowboys(){
+  const lv = state.level | 0;
+  drawCowboy(playerCanvas, PLAYER_PALETTES[lv] || PLAYER_PALETTES[0], false, playerShootFlag);
+  drawCowboy(npcCanvas, NPC_PALETTES[lv] || NPC_PALETTES[0], true, npcShootFlag);
+}
 function playerShoot(){
-  playerGun.classList.add('on');
+  playerShootFlag = true;
+  refreshCowboys();
   playerMuzzle.classList.remove('on');
   void playerMuzzle.offsetWidth;
   playerMuzzle.classList.add('on');
-  setTimeout(() => playerGun.classList.remove('on'), 260);
+  setTimeout(() => { playerShootFlag = false; refreshCowboys(); }, 260);
 }
 
 function npcShoot(){
-  npcGun.classList.add('on');
+  npcShootFlag = true;
+  refreshCowboys();
   npcMuzzle.classList.remove('on');
   void npcMuzzle.offsetWidth;
   npcMuzzle.classList.add('on');
-  setTimeout(() => npcGun.classList.remove('on'), 260);
+  setTimeout(() => { npcShootFlag = false; refreshCowboys(); }, 260);
 }
 
 function playerBackstep(){
@@ -1537,7 +1734,7 @@ function showResult(){
 
   if (state.playerHP <= 0){
     title = t('failTitle');
-    sub = t('failSub', LEVELS[state.level].name);
+    sub = t('failSub', levelName(LEVELS[state.level].name));
     btnText = t('failBtn');
     action = () => startLevel(state.level);
   } else if (state.level >= LEVELS.length - 1){
@@ -1548,7 +1745,7 @@ function showResult(){
   } else {
     const next = LEVELS[state.level + 1];
     title = t('winTitle');
-    sub = t('winSub', next.name, next.range[0], next.range[1], next.blocks, next.time.toFixed(1));
+    sub = t('winSub', levelName(next.name), next.range[0], next.range[1], next.blocks, next.time.toFixed(1));
     btnText = t('winBtn');
     action = () => startLevel(state.level + 1);
   }
@@ -1593,6 +1790,7 @@ function startLevel(idx){
   updateHUD();
   updateLevelBadge();
   buildGradCaches();
+  refreshCowboys(); // 七关换装：按本关色板重画两名牛仔
 
   overlayEl.classList.add('hidden');
 
@@ -1683,6 +1881,8 @@ ovBtnEl.onclick = function(){
 updateHUD();
 updateLevelBadge();
 buildGradCaches();
+refreshCowboys();
+if (questionEl) questionEl.textContent = t('ready');
 
 // 菜单面板首次本地化
 ovTitleEl.textContent = t('gameTitle');

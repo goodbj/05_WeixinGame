@@ -47,6 +47,8 @@ credentials.json
 
 # 压缩包 / 安装包（大文件不进仓库）
 *.zip
+# 例外：乘法格斗王网页版 portal 出包 zip（Issue #10 约定落仓，约 42KB）
+!miniprogram/03_multiplication-king_web/multiplication-king-web-v*.zip
 *.tar.gz
 *.rar
 *.7z
