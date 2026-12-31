@@ -128,11 +128,13 @@ ok('规则：TUNING 撤封顶（killsToWin 默认 10、tuning.env 可覆盖, max
     assert(t.TUNING.extraLifeScore === envNum('extraLifeScore', 200), 'extraLifeScore 应取 tuning.env（默认 200），实为 ' + t.TUNING.extraLifeScore);
 });
 
-ok('规则：五关难度梯度 speedScale 1.0→1.8', () => {
+ok('规则：五关难度梯度 speedScale 1.0→1.4（每关 +0.1，老泡儿 2027-01-01：第5关封顶1.4）', () => {
     const t = sandbox.__mazeTest;
     assert(t.LEVELS.length === 5, '应有 5 关');
-    assert(Math.abs(t.LEVELS[0].speedScale - 1.0) < 0.001, '1 关 speedScale=1.0');
-    assert(Math.abs(t.LEVELS[4].speedScale - 1.8) < 0.001, '5 关 speedScale=1.8');
+    for (let i = 0; i < 5; i++) {
+        const want = Math.round((1.0 + i * 0.1) * 100) / 100;
+        assert(Math.abs(t.LEVELS[i].speedScale - want) < 0.001, (i + 1) + ' 关 speedScale=' + want + '，实为 ' + t.LEVELS[i].speedScale);
+    }
 });
 
 ok('规则：轮次倍率不封顶（手机端全局 GAME_TIME_SCALE=0.6 降维 40%，玩家容错计时不动）', () => {

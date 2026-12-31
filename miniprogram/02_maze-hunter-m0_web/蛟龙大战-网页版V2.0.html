@@ -3285,13 +3285,13 @@ const TUNING_DEFAULTS = Object.assign({}, TUNING);
 const LEVELS = [
     { speedScale: 1.0, chaseRange: 7, chaseChance: 1 / 10, chaseDurationMin: 4, chaseDurationMax: 8, enemyFireMin: 2.2, enemyFireMax: 4.2, tailChaseInterval: 25, tailChaseDuration: 12,
       palette: { bg: '#0a1e3a', grid: 'rgba(94,200,255,0.09)', border: 'rgba(49,226,200,0.10)', stroke: 'rgba(49,226,200,0.75)', stroke2: 'rgba(94,200,255,0.25)', wall: [32, 78, 132], wallPulse: [12, 24, 44], wallTop: '140,235,255' } },
-    { speedScale: 1.2, chaseRange: 9, chaseChance: 1 / 5, chaseDurationMin: 7, chaseDurationMax: 14, enemyFireMin: 1.3, enemyFireMax: 2.6, tailChaseInterval: 14, tailChaseDuration: 22,
+    { speedScale: 1.1, chaseRange: 9, chaseChance: 1 / 5, chaseDurationMin: 7, chaseDurationMax: 14, enemyFireMin: 1.3, enemyFireMax: 2.6, tailChaseInterval: 14, tailChaseDuration: 22,
       palette: { bg: '#0b2a2c', grid: 'rgba(126,230,180,0.09)', border: 'rgba(49,226,200,0.10)', stroke: 'rgba(94,240,200,0.75)', stroke2: 'rgba(140,240,178,0.25)', wall: [26, 82, 72], wallPulse: [10, 26, 22], wallTop: '150,250,205' } },
-    { speedScale: 1.4, chaseRange: 11, chaseChance: 1 / 3, chaseDurationMin: 10, chaseDurationMax: 20, enemyFireMin: 0.8, enemyFireMax: 1.6, tailChaseInterval: 8, tailChaseDuration: 32,
+    { speedScale: 1.2, chaseRange: 11, chaseChance: 1 / 3, chaseDurationMin: 10, chaseDurationMax: 20, enemyFireMin: 0.8, enemyFireMax: 1.6, tailChaseInterval: 8, tailChaseDuration: 32,
       palette: { bg: '#1d1a46', grid: 'rgba(170,140,255,0.09)', border: 'rgba(170,140,255,0.10)', stroke: 'rgba(170,140,255,0.75)', stroke2: 'rgba(190,160,255,0.25)', wall: [52, 42, 92], wallPulse: [22, 16, 40], wallTop: '190,175,255' } },
-    { speedScale: 1.6, chaseRange: 13, chaseChance: 1 / 2, chaseDurationMin: 14, chaseDurationMax: 26, enemyFireMin: 0.5, enemyFireMax: 1.0, tailChaseInterval: 5, tailChaseDuration: 40,
+    { speedScale: 1.3, chaseRange: 13, chaseChance: 1 / 2, chaseDurationMin: 14, chaseDurationMax: 26, enemyFireMin: 0.5, enemyFireMax: 1.0, tailChaseInterval: 5, tailChaseDuration: 40,
       palette: { bg: '#362214', grid: 'rgba(255,180,90,0.09)', border: 'rgba(255,180,90,0.10)', stroke: 'rgba(255,190,110,0.75)', stroke2: 'rgba(255,200,130,0.25)', wall: [92, 54, 28], wallPulse: [36, 20, 10], wallTop: '255,205,130' } },
-    { speedScale: 1.8, chaseRange: 16, chaseChance: 1 / 1.6, chaseDurationMin: 18, chaseDurationMax: 34, enemyFireMin: 0.35, enemyFireMax: 0.7, tailChaseInterval: 3, tailChaseDuration: 48,
+    { speedScale: 1.4, chaseRange: 16, chaseChance: 1 / 1.6, chaseDurationMin: 18, chaseDurationMax: 34, enemyFireMin: 0.35, enemyFireMax: 0.7, tailChaseInterval: 3, tailChaseDuration: 48,
       palette: { bg: '#3a1226', grid: 'rgba(255,110,150,0.09)', border: 'rgba(255,110,150,0.10)', stroke: 'rgba(255,120,160,0.75)', stroke2: 'rgba(255,150,180,0.25)', wall: [98, 32, 56], wallPulse: [38, 12, 22], wallTop: '255,160,195' } },
 ];
 /** 把第 level(1..5) 关参数叠加到 TUNING：先还原默认，再覆盖该关数值，最后按轮数倍率整体加压（1-1=1.0，往后每轮 +12.5%，不封顶）。 */
