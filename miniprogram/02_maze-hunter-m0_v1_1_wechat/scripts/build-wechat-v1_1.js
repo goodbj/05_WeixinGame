@@ -13,7 +13,7 @@ const OUT_JS = path.join(__dirname, '..', 'game.js');
 
 // 发布版本号（老泡儿 2026-12-31：每次发布前同步首页图标下面的版本号）：
 // 改这一个号，构建时自动把首页「MAZE HUNTER · V…」竖屏/横屏两处都写成它；CLI upload -v 用同一个号。
-const RELEASE_VERSION = '1.0.20';
+const RELEASE_VERSION = '1.2.0';
 // 临时诊断行 app.replayDiag（屏底黄字 RP s1 r1 ...）：发版/提审前关掉；真机排查回放再临时开 true
 const REPLAY_DIAG = false;
 

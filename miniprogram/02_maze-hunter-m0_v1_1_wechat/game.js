@@ -7992,7 +7992,7 @@ function drawHome(ctx, app) {
     uiGlow(ctx, title, cx, 236, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(cx - 62, 260); ctx.lineTo(cx + 62, 260); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.0.20', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.0', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 主按钮：开始游戏（保持尺寸）
     const startY = 332;
     uiGlass(ctx, cx - 106, startY, 212, 50, 16, 0.82);
@@ -8081,7 +8081,7 @@ function drawHomeLand(ctx, app) {
     uiGlow(ctx, title, L.brandCx, L.titleY, 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(L.brandCx - 72, L.titleY + 28); ctx.lineTo(L.brandCx + 72, L.titleY + 28); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.0.20', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.0', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 右：开始按钮（青绿发光主按钮 + 播放三角）
     const st = L.start;
     uiGlass(ctx, st.x - st.w / 2, st.y - st.h / 2, st.w, st.h, 14, 0.82);
