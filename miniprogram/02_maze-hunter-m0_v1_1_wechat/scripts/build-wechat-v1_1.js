@@ -13,7 +13,7 @@ const OUT_JS = path.join(__dirname, '..', 'game.js');
 
 // 发布版本号（老泡儿 2026-12-31：每次发布前同步首页图标下面的版本号）：
 // 改这一个号，构建时自动把首页「MAZE HUNTER · V…」竖屏/横屏两处都写成它；CLI upload -v 用同一个号。
-const RELEASE_VERSION = '1.2.0';
+const RELEASE_VERSION = '1.2.1';
 // 临时诊断行 app.replayDiag（屏底黄字 RP s1 r1 ...）：发版/提审前关掉；真机排查回放再临时开 true
 const REPLAY_DIAG = false;
 
@@ -2268,7 +2268,14 @@ function drawTouchControls(ctx, app) {
     text(ctx, t('backHome'), cx, cy + 145, 12, '#c5eaff', 'center', '700');
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
-    if (app.replayDiag) text(ctx, app.replayDiag, cx, VIEW_H - 10, 9, '#ffd27a', 'center');
+    if (app.replayDiag) {
+        const rdStr = String(app.replayDiag);
+        const rdCut = rdStr.indexOf(' g');
+        const rd1 = rdCut > 0 ? rdStr.slice(0, rdCut) : rdStr;
+        const rd2 = rdCut > 0 ? rdStr.slice(rdCut + 1) : '';
+        text(ctx, rd1, cx, rd2 ? VIEW_H - 24 : VIEW_H - 10, 10, '#ffd27a', 'center');
+        if (rd2) text(ctx, rd2, cx, VIEW_H - 11, 10, '#ffd27a', 'center');
+    }
 }`;
     js = replaceFunction(js, 'drawOverlay', overlayNew);
 

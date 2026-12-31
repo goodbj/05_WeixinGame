@@ -7992,7 +7992,7 @@ function drawHome(ctx, app) {
     uiGlow(ctx, title, cx, 236, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(cx - 62, 260); ctx.lineTo(cx + 62, 260); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.2.0', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.1', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 主按钮：开始游戏（保持尺寸）
     const startY = 332;
     uiGlass(ctx, cx - 106, startY, 212, 50, 16, 0.82);
@@ -8081,7 +8081,7 @@ function drawHomeLand(ctx, app) {
     uiGlow(ctx, title, L.brandCx, L.titleY, 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(L.brandCx - 72, L.titleY + 28); ctx.lineTo(L.brandCx + 72, L.titleY + 28); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.2.0', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.1', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 右：开始按钮（青绿发光主按钮 + 播放三角）
     const st = L.start;
     uiGlass(ctx, st.x - st.w / 2, st.y - st.h / 2, st.w, st.h, 14, 0.82);
@@ -9759,7 +9759,14 @@ function drawOverlay(ctx, app) {
     text(ctx, t('backHome'), cx, cy + 145, 12, '#c5eaff', 'center', '700');
     text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
-    if (app.replayDiag) text(ctx, app.replayDiag, cx, VIEW_H - 10, 9, '#ffd27a', 'center');
+    if (app.replayDiag) {
+        const rdStr = String(app.replayDiag);
+        const rdCut = rdStr.indexOf(' g');
+        const rd1 = rdCut > 0 ? rdStr.slice(0, rdCut) : rdStr;
+        const rd2 = rdCut > 0 ? rdStr.slice(rdCut + 1) : '';
+        text(ctx, rd1, cx, rd2 ? VIEW_H - 24 : VIEW_H - 10, 10, '#ffd27a', 'center');
+        if (rd2) text(ctx, rd2, cx, VIEW_H - 11, 10, '#ffd27a', 'center');
+    }
 }
 /** 摄像机目标位置：地图比视口大时跟随本机玩家插值后的连续头坐标，玩家始终居中；
  *  走到地图边缘不再居中，可以走到屏幕边缘（cam 夹在 [0, 地图尺寸-视口尺寸]）。
