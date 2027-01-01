@@ -5046,6 +5046,82 @@ ok('过关自由活动期停关卡 BGM 让凯旋号单独响，下一关自动�
     assert(made.length === 2 && made[1].src === 'assets/bgm/02_candy_path.mp3' && made[1].played === 1, '下一关应重建并起播新关 BGM');
 });
 
+ok('虚拟摇杆遮罩：按住摇杆把手指滑进地图，不会被当成「点地图到目标」（老泡儿 2027-01-01 真机）', () => {
+    const app = sandbox.__mazeHunter;
+    const T = sandbox.__mazeTest;
+    const L = sandbox.__wxLayout;
+    // 源码级：touchstart 只派发本次新按下的触点 + 摇杆遮罩两道守卫都在
+    assert(src.includes('const newly = (e && e.changedTouches) || (e && e.touches) || [];'),
+        '微信 touchstart 应只派发本次新按下的触点（遍历 e.touches 会把按住摇杆那根手指重复当点击）');
+    assert(src.includes('h(toX(t.clientX), toY(t.clientY), t.identifier)'), 'tap 回调应带上触点 identifier');
+    assert(src.includes('const STICK_MASK_PAD = 34;') && src.includes('const inStickMask = (x, y) => {'),
+        '应定义摇杆周围点击遮罩 inStickMask');
+    assert(src.includes("if (typeof id === 'number' && id === control.joyId) return true;"),
+        '摇杆那根手指的点击应被吞掉');
+    assert(src.includes('if (control.joyId >= 0 && inStickMask(x, y)) return true;'),
+        '正在推摇杆时遮罩圈内的点应被吞掉');
+
+    const c = (lx, ly) => ({ clientX: (L.ox + lx * L.scale) / L.dpr, clientY: (L.oy + ly * L.scale) / L.dpr });
+    let nextId = 40;
+    const start = (pts, changed) => touchHandlers.start[0]({
+        touches: pts.map(p => Object.assign(c(p.x, p.y), { identifier: p.id })),
+        changedTouches: (changed || pts).map(p => Object.assign(c(p.x, p.y), { identifier: p.id })),
+    });
+
+    app.restartGame();
+    start([{ id: nextId++, x: T.HOME_START.x, y: T.HOME_START.y }]); // 首页点开始进局
+    assert(app.started === true, '应先从首页正常进局');
+    app.navGuide = null;
+
+    // 摇杆遮罩圆心（竖屏 312×600：底栏左下，地图下沿 472 再外 64）
+    const S = { x: 62, y: 64 + 17 * 24 + 64 };
+    const maskR = T.JOYSTICK ? T.JOYSTICK.r + 34 : 80;
+
+    // 对照组：不碰摇杆时，点离摇杆较远的道路格照旧建立引导
+    const head = app.game.player.cells[0];
+    const cam = T.cameraOf(app.game);
+    let target = null, tgtScr = null;
+    for (let y = 0; y < app.game.maze.rows && !target; y++) {
+        for (let x = 0; x < app.game.maze.cols; x++) {
+            const sx = (x + 0.5) * 24 - cam.x, sy = 64 + (y + 0.5) * 24 - cam.y;
+            if (Math.hypot(sx - S.x, sy - S.y) <= maskR + 40) continue; // 别把对照组挑进遮罩圈
+            const p = T.navFindPath(app.game.maze, head, { x, y });
+            if (p && p.length >= 3) { target = { x, y }; tgtScr = { x: sx, y: sy }; break; }
+        }
+    }
+    assert(target, '应能找到离摇杆遮罩较远的可达格');
+    start([{ id: nextId++, x: tgtScr.x, y: tgtScr.y }]);
+    assert(app.navGuide && app.navGuide.path.length > 1, '对照组：没推摇杆时点道路格应照旧建立引导');
+    app.navGuide = null;
+
+    // 按住摇杆
+    const joyId = nextId++;
+    start([{ id: joyId, x: S.x, y: S.y }]);
+    assert(app.control.joyId === joyId, '按在摇杆上应接住摇杆触点');
+
+    // 老 bug 场景：摇杆触点已被拖到地图里，再来一次 touchstart（旧代码会把它的新位置当一次点击）
+    start([{ id: joyId, x: tgtScr.x, y: tgtScr.y }], []);
+    assert(app.navGuide === null, '按住摇杆的手指滑进地图，不应被当成「点地图到目标」');
+    assert(app.control.joyId === joyId, '摇杆触点不该被自己滑出去的动作弄丢');
+
+    // 遮罩圈里的第二根手指（落在地图下沿）也不该穿透成点格引导、不该抢走摇杆
+    const maskPt = { x: S.x, y: S.y - 70 };
+    assert(maskPt.y < 64 + 17 * 24 && Math.hypot(maskPt.x - S.x, maskPt.y - S.y) <= maskR,
+        '遮罩上沿应压进地图区（这正是手指滑出摇杆圈的落点）');
+    const otherId = nextId++;
+    start([{ id: joyId, x: S.x, y: S.y }, { id: otherId, x: maskPt.x, y: maskPt.y }],
+        [{ id: otherId, x: maskPt.x, y: maskPt.y }]);
+    assert(app.navGuide === null, '推摇杆时遮罩圈里的点应被吞掉');
+    assert(app.control.joyId === joyId, '遮罩圈里的第二根手指不应抢走摇杆');
+
+    // 摇杆本体照旧能控方向
+    const right = c(S.x + 40, S.y);
+    touchHandlers.move[0]({ touches: [{ identifier: joyId, clientX: right.clientX, clientY: right.clientY }] });
+    assert(app.game.player.desiredDir.x === 1 && app.game.player.desiredDir.y === 0, '摇杆往右推应转向右');
+    touchHandlers.end[0]({ changedTouches: [{ identifier: joyId }] });
+    assert(app.control.joyId === -1, '抬手后摇杆触点应清掉');
+});
+
 ok('首页版本号同步：首页图标下方版本号 = 构建脚本 RELEASE_VERSION（每次发版一起改）', () => {
     const bsrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-wechat-v1_1.js'), 'utf8');
     const m = bsrc.match(/const RELEASE_VERSION = '([^']+)';/);

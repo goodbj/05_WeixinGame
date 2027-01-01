@@ -7138,10 +7138,13 @@ function createWechatSurface(wx) {
     const keyUpHandlers = [];
     const visibilityHandlers = [];
     wx.onTouchStart((e) => {
-        for (const t of e.touches) {
+        // 只派发本次新按下的触点：e.touches 里还带着已按住的手指（正在推摇杆那根），
+        // 逐个当「新按下」派发点击，就会在手指拖进地图时被当成点地图寻路（老泡儿 2027-01-01 真机）。
+        const newly = (e && e.changedTouches) || (e && e.touches) || [];
+        for (const t of newly) {
             // 按钮/结算页点击先走 tap 回调（handleTap 在 boot 里注册），命中就别再当摇杆滑动处理
             let tapped = false;
-            for (const h of tapHandlers) if (h(toX(t.clientX), toY(t.clientY))) tapped = true;
+            for (const h of tapHandlers) if (h(toX(t.clientX), toY(t.clientY), t.identifier)) tapped = true;
             if (tapped) continue;
             for (const h of startHandlers)
                 h(t.identifier, toX(t.clientX), toY(t.clientY));
@@ -10920,9 +10923,20 @@ function boot() {
         }
         return false;
     };
+    // 摇杆遮罩（老泡儿 2027-01-01 真机）：摇杆本体 r 外再放 34px 都算「摇杆的地盘」。
+    // 手指推摇杆时行程有限会滑进地图区，旧逻辑把它当成「点地图到目标」→ 一设 navGuide 就自动寻路，操控当场断。
+    const STICK_MASK_PAD = 34;
+    const inStickMask = (x, y) => {
+        const S = ctrlLayout().stick;
+        return Math.hypot(x - S.x, y - S.y) <= JOYSTICK.r + STICK_MASK_PAD;
+    };
     // UI 按钮/界面音（试听台 ui/01_soft_tap，老泡儿 2026-12-28 选定）：点到按钮/弹层/暂停/结算返回 true 时播软啵嗒；
     // 首页首次点开始（wasStarted=false）、开火键、点格引导（局内战场区域）不叠 UI 音。
-    const handleTap = (x, y) => {
+    const handleTap = (x, y, id) => {
+        // 推摇杆那根手指拖到哪都不算点屏幕（不然一滑进地图就变成「点地图到目标」，操控直接断）
+        if (typeof id === 'number' && id === control.joyId) return true;
+        // 正在推摇杆时，遮罩圈里的点也吞掉（多指时另一根手指按在圈边）
+        if (control.joyId >= 0 && inStickMask(x, y)) return true;
         const wasStarted = started;
         const _fc = ctrlLayout();
         const isCtrlTap = _fc.wide
@@ -10967,6 +10981,15 @@ function boot() {
     };
     surface.onTouchStart((id, x, y) => {
         sfx.unlock();
+        // 摇杆遮罩：圈内按下先归摇杆（比摇杆本体大一圈，手抖按偏也不误触地图/开火）
+        if (inStickMask(x, y)) {
+            if (control.joyId < 0) {
+                control.joyId = id;
+                control.joyX = 0;
+                control.joyY = 0;
+            }
+            return;
+        }
         if (handleTap(x, y))
             return;
         if (inJoystick(x, y) && control.joyId < 0) {

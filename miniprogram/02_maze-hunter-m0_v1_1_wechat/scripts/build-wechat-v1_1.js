@@ -5004,9 +5004,20 @@ function drawSettingsPanel(ctx, app) {
         }
         return false;
     };
+    // 摇杆遮罩（老泡儿 2027-01-01 真机）：摇杆本体 r 外再放 34px 都算「摇杆的地盘」。
+    // 手指推摇杆时行程有限会滑进地图区，旧逻辑把它当成「点地图到目标」→ 一设 navGuide 就自动寻路，操控当场断。
+    const STICK_MASK_PAD = 34;
+    const inStickMask = (x, y) => {
+        const S = ctrlLayout().stick;
+        return Math.hypot(x - S.x, y - S.y) <= JOYSTICK.r + STICK_MASK_PAD;
+    };
     // UI 按钮/界面音（试听台 ui/01_soft_tap，老泡儿 2026-12-28 选定）：点到按钮/弹层/暂停/结算返回 true 时播软啵嗒；
     // 首页首次点开始（wasStarted=false）、开火键、点格引导（局内战场区域）不叠 UI 音。
-    const handleTap = (x, y) => {
+    const handleTap = (x, y, id) => {
+        // 推摇杆那根手指拖到哪都不算点屏幕（不然一滑进地图就变成「点地图到目标」，操控直接断）
+        if (typeof id === 'number' && id === control.joyId) return true;
+        // 正在推摇杆时，遮罩圈里的点也吞掉（多指时另一根手指按在圈边）
+        if (control.joyId >= 0 && inStickMask(x, y)) return true;
         const wasStarted = started;
         const _fc = ctrlLayout();
         const isCtrlTap = _fc.wide
@@ -6485,6 +6496,67 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
     if (js === beforeTouch) die('左手玩家：触摸段锚点未找到（inJoystick/inFire/半屏）');
 }
 // ============================================================
+// 8b. 虚拟摇杆周围加「屏幕点击遮罩」（老泡儿 2027-01-01 真机反馈）
+//     现象：按住虚拟摇杆推角色时，摇杆行程有限，手指会滑到地图区上，被当成「点地图到目标」，
+//           一设 app.navGuide 就顺着路径自动走，摇杆操控当场断掉。
+//     根因两条：
+//       ① 微信 surface 的 onTouchStart 遍历 e.touches（当前所有活动触点），把「早就按住的那根手指」
+//          此刻的位置也当成一次新按下派发给了点击分发 —— 它拖到地图上就等于点了地图；
+//       ② 摇杆命中只有 r+12，手指一出圈，没有任何东西接住它（点击分发先跑、摇杆后判）。
+//     修法（三条，都在构建层做，网页真源不动）：
+//       ① touchstart 只派发 e.changedTouches（本次新按下的触点），并把 identifier 一并交给 tap 回调；
+//       ② 摇杆周围加一圈屏幕点击遮罩 inStickMask（摇杆本体 r 再外扩 34px）：圈内按下先归摇杆，
+//          既不进点击分发（不点地图、不误点开火），也不启动半屏滑动转向；
+//       ③ 摇杆那根手指的点击一律吞掉；正在推摇杆时落在遮罩圈里的点也吞掉。
+//     竖屏摇杆在底栏（地图下沿外 64px），遮罩上沿压进地图约 16px，正好接住手指滑出圈那一下。
+//     宽窗口（横屏/PC 留白）遮罩跟着 ctrlLayout().stick 走，左右手也自动跟着换边。
+// ============================================================
+{
+    // 本段按 LF 锚点写（后面 9/10 段本来也先把 CRLF 归一成 LF，这里提前归一不影响）
+    js = js.replace(/\r\n/g, '\n');
+    // ① surface：只派发本次新按下的触点（老基础库/测试桩没给 changedTouches 时回落 e.touches）
+    const surfOld = 'wx.onTouchStart((e) => {\n        for (const t of e.touches) {';
+    const surfNew = 'wx.onTouchStart((e) => {\n' +
+        '        // 只派发本次新按下的触点：e.touches 里还带着已按住的手指（正在推摇杆那根），\n' +
+        '        // 逐个当「新按下」派发点击，就会在手指拖进地图时被当成点地图寻路（老泡儿 2027-01-01 真机）。\n' +
+        '        const newly = (e && e.changedTouches) || (e && e.touches) || [];\n' +
+        '        for (const t of newly) {';
+    if (js.indexOf(surfOld) < 0) die('摇杆遮罩：微信 surface touchstart 锚点未找到');
+    js = js.replace(surfOld, surfNew);
+
+    // tap 回调补 identifier 第三参（老调用方只认 x,y，多的参数不影响）
+    const tapCallOld = 'for (const h of tapHandlers) if (h(toX(t.clientX), toY(t.clientY))) tapped = true;';
+    if (js.indexOf(tapCallOld) < 0) die('摇杆遮罩：tap 派发锚点未找到');
+    js = js.replace(tapCallOld, 'for (const h of tapHandlers) if (h(toX(t.clientX), toY(t.clientY), t.identifier)) tapped = true;');
+
+    // ② 遮罩定义 + handleTap 里挡一道：见上面 tap 分发模板（4c9 的 handleTapNew）。
+    //    这里只做自检，防以后有人把那段模板改回去。
+    if (js.indexOf('const inStickMask = (x, y) => {') < 0) die('摇杆遮罩：handleTap 里的遮罩定义丢失（检查 4c9 handleTapNew）');
+
+    // ③ touchstart：遮罩圈内的按下先归摇杆，别掉进点击分发/半屏滑动
+    const startOld = '    surface.onTouchStart((id, x, y) => {\n' +
+        '        sfx.unlock();\n' +
+        '        if (handleTap(x, y))\n' +
+        '            return;\n' +
+        '        if (inJoystick(x, y) && control.joyId < 0) {';
+    const startNew = '    surface.onTouchStart((id, x, y) => {\n' +
+        '        sfx.unlock();\n' +
+        '        // 摇杆遮罩：圈内按下先归摇杆（比摇杆本体大一圈，手抖按偏也不误触地图/开火）\n' +
+        '        if (inStickMask(x, y)) {\n' +
+        '            if (control.joyId < 0) {\n' +
+        '                control.joyId = id;\n' +
+        '                control.joyX = 0;\n' +
+        '                control.joyY = 0;\n' +
+        '            }\n' +
+        '            return;\n' +
+        '        }\n' +
+        '        if (handleTap(x, y))\n' +
+        '            return;\n' +
+        '        if (inJoystick(x, y) && control.joyId < 0) {';
+    if (js.indexOf(startOld) < 0) die('摇杆遮罩：boot onTouchStart 锚点未找到');
+    js = js.replace(startOld, startNew);
+}
+// ============================================================
 // 9. 横屏专属布局回填（老泡儿 2026-12-28 截图定稿 / 2026-12-29 回填构建脚本）
 //    这段是此前直接改在 game.js 里、没同步进构建脚本的横屏改动（提交 2857fad / 604e3ee /
 //    bc79498 / f61d2b9 等，及同批直改的小修补）：按「旧片段 → 新片段」逐条唯一替换，
@@ -6662,6 +6734,10 @@ if (!REPLAY_DIAG) {
         'Math.max(1, distToInner(nx, ny) - 1)',
         'const eaters = this.getPlayers().map(',
         'const p = hitPlayer || this.getLocalPlayer();',
+        // 摇杆遮罩（老泡儿 2027-01-01）：touchstart 只派发新触点 + 摇杆圈内点击吞掉
+        'const newly = (e && e.changedTouches) || (e && e.touches) || [];',
+        'const inStickMask = (x, y) =>',
+        'if (typeof id === \'number\' && id === control.joyId) return true;',
         'MAZE HUNTER · V' + RELEASE_VERSION,
     ];
     for (const k of REQUIRED_MARKERS) {
