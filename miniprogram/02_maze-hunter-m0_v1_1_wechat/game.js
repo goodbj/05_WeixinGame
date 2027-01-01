@@ -3326,9 +3326,9 @@ const I18N = {
         netDisconnected: 'Disconnected', netFull: 'Room is full — try another room',
         paused: 'Paused',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All {0} foes cleared. The nest is quiet.',
-        playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
+        playAgain: 'Play Again', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
-        shareAchievement: 'Share My Achievement',
+        shareAchievement: 'Share',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)', reviveReady: '', reviveReadyTip: '',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
@@ -7392,13 +7392,14 @@ function roundedRect(ctx, x, y, w, h, r) {
     ctx.quadraticCurveTo(x, y, x + radius, y);
     ctx.closePath();
 }
-function text(ctx, str, x, y, size, color, align = 'left', weight = '600') {
+function text(ctx, str, x, y, size, color, align = 'left', weight = '600', maxWidth) {
     clearShadow(ctx);
     ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
-    ctx.fillText(str, x, y);
+    // maxWidth：按钮类窄容器里给个字宽上限，真机字体偏宽时由 canvas 横向压回容器内，绝不撑出格
+    if (maxWidth) ctx.fillText(str, x, y, maxWidth); else ctx.fillText(str, x, y);
 }
 // 真龙头样式（预警预览与实走身体共用）：局部坐标，前端朝 -Y。
 // 含额头高光、复眼、龙嘴凹陷；调用前 translate 到头中心并 rotate 使 -Y 指向前进方向。
@@ -9730,7 +9731,8 @@ function drawOverlay(ctx, app) {
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99, cy + 29, 102, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700');
+    // maxWidth 92 = 按钮 104 宽留 6px 边距：英文「Play Again」等真机字体偏宽时压回按钮内，不出格（老泡儿 2027-01-01）
+    text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700', 92);
     // 分享我的成就（合规方案一，2026-12-30 调位：挪到主按钮右边 88×40、明亮金色，热区 OVERLAY_SHARE 对齐）
     const shareLabel = t('shareAchievement');
     ctx.save();
@@ -9744,7 +9746,8 @@ function drawOverlay(ctx, app) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx + 13, cy + 29, 86, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700');
+    // maxWidth 78 = 按钮 88 宽留 5px 边距（英文已缩成 Share，再兜一道不出格）
+    text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78);
     // 分享回放（2026-12-30 改走 wx.operateGameRecorderVideo，12-31 调位到主按钮下一行 200×34）
     if (app.replayShareReady) {
         const rpBg = ctx.createLinearGradient(cx - 100, cy + 82, cx - 100, cy + 116);

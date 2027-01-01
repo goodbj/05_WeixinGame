@@ -3150,9 +3150,9 @@ const I18N = {
         netDisconnected: 'Disconnected', netFull: 'Room is full — try another room',
         paused: 'Paused', pauseHint: 'Press P / Esc or tap to resume',
         victory: 'Victory', defeat: 'Defeat', victoryDesc: 'All 10 foes cleared. The nest is quiet.',
-        playAgain: 'Play Again (R)', tapRestart: 'Tap the button above to continue',
+        playAgain: 'Play Again', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
-        shareAchievement: 'Share My Achievement',
+        shareAchievement: 'Share',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)', reviveReady: 'Tap to Revive', reviveReadyTip: 'Shared! Tap "Tap to Revive" to continue',
         newRecord: '★ NEW RECORD ★', level: 'Level {0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
@@ -5780,12 +5780,13 @@ function drawKeyHint(ctx, label, cx, cy) {
     ctx.fillText(label, cx, cy + 0.5);
     ctx.restore();
 }
-function text(ctx, str, x, y, size, color, align = 'left', weight = '600') {
+function text(ctx, str, x, y, size, color, align = 'left', weight = '600', maxWidth) {
     ctx.font = `${weight} ${size}px "Microsoft YaHei", "PingFang SC", sans-serif`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
-    ctx.fillText(str, x, y);
+    // maxWidth：按钮类窄容器里给个字宽上限，真机字体偏宽时由 canvas 横向压回容器内，绝不撑出格
+    if (maxWidth) ctx.fillText(str, x, y, maxWidth); else ctx.fillText(str, x, y);
 }
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {

@@ -5122,6 +5122,41 @@ ok('虚拟摇杆遮罩：按住摇杆把手指滑进地图，不会被当成「�
     assert(app.control.joyId === -1, '抬手后摇杆触点应清掉');
 });
 
+ok('结算页英文按钮不出格（老泡儿 2027-01-01）：Play Again / Share 缩短 + 窄钮文字 maxWidth 兜底', () => {
+    const app = sandbox.__mazeHunter;
+    const T = sandbox.__mazeTest;
+    assert(T.I18N.en.playAgain === 'Play Again', '英文 playAgain 应为 Play Again（去掉 PC 的 (R) 尾巴），实为 ' + T.I18N.en.playAgain);
+    assert(T.I18N.en.shareAchievement === 'Share', '英文 shareAchievement 应缩成 Share，实为 ' + T.I18N.en.shareAchievement);
+    assert(T.I18N.zh.playAgain === '再来一局 (R)' && T.I18N.zh.shareAchievement === '分享我的成就', '中文文案保持原样');
+    assert(src.includes("text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700', 92)"),
+        '主按钮文字应带 maxWidth 92（104 宽按钮内留边距）');
+    assert(src.includes("text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78)"),
+        '分享键文字应带 maxWidth 78（88 宽按钮内留边距）');
+    // 动态：英文失败页 drawOverlay，两个窄按钮的 fillText 都要带 maxWidth
+    app.restartGame();
+    app.setScreen('playing');
+    app.game.phase = 'dead';
+    app.game.cause = 'Out of lives — eaten by Shadow Stalker.';
+    T.setLang('en');
+    const fills = [];
+    const ctx2 = new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return (s) => ({ width: String(s).length * 8 });
+            if (k === 'fillText') return (s, x, y, maxW) => { fills.push({ s: String(s), maxW }); };
+            return () => {};
+        },
+        set() { return true; },
+    });
+    T.drawOverlay(ctx2, app);
+    const mainFill = fills.find(f => f.s === 'Play Again');
+    const shareFill = fills.find(f => f.s === 'Share');
+    assert(mainFill && mainFill.maxW === 92, '英文失败页主钮应画 Play Again 且带 maxWidth 92，实为 ' + JSON.stringify(mainFill));
+    assert(shareFill && shareFill.maxW === 78, '英文失败页分享键应画 Share 且带 maxWidth 78，实为 ' + JSON.stringify(shareFill));
+    assert(mainFill.maxW <= 104 - 12 && shareFill.maxW <= 88 - 10, 'maxWidth 应在按钮内留边距（104-12 / 88-10）');
+    T.setLang('zh');
+});
+
 ok('首页版本号同步：首页图标下方版本号 = 构建脚本 RELEASE_VERSION（每次发版一起改）', () => {
     const bsrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-wechat-v1_1.js'), 'utf8');
     const m = bsrc.match(/const RELEASE_VERSION = '([^']+)';/);

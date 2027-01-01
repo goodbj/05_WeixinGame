@@ -287,7 +287,8 @@ function clearShadow(ctx) {
     js = js.replace(defAnchor, defCode);
 
     // 3b. text() 辅助函数：所有文字绘制前先清 shadow（按钮标签/对话框/HUD 全走它）
-    const textAnchor = /(function text\(ctx, str, x, y, size, color, align = 'left', weight = '600'\) \{\r?\n)(    ctx\.font)/;
+    //     2027-01-01 起 text() 多一个可选 maxWidth（窄按钮防英文撑出格，见 overlayNew 主按钮/分享键）
+    const textAnchor = /(function text\(ctx, str, x, y, size, color, align = 'left', weight = '600'(?:, maxWidth)?\) \{\r?\n)(    ctx\.font)/;
     const textInject = (m0, head, body) => head + '    clearShadow(ctx);\n' + body;
     if (!textAnchor.test(js)) die('text() 清 shadow 锚点未找到');
     js = js.replace(textAnchor, textInject);
@@ -2236,7 +2237,8 @@ function drawTouchControls(ctx, app) {
     ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx - 99, cy + 29, 102, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700');
+    // maxWidth 92 = 按钮 104 宽留 6px 边距：英文「Play Again」等真机字体偏宽时压回按钮内，不出格（老泡儿 2027-01-01）
+    text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700', 92);
     // 分享我的成就（合规方案一，2026-12-30 调位：挪到主按钮右边 88×40、明亮金色，热区 OVERLAY_SHARE 对齐）
     const shareLabel = t('shareAchievement');
     ctx.save();
@@ -2250,7 +2252,8 @@ function drawTouchControls(ctx, app) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
     roundedRect(ctx, cx + 13, cy + 29, 86, 38, 10); ctx.stroke();
     ctx.restore();
-    text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700');
+    // maxWidth 78 = 按钮 88 宽留 5px 边距（英文已缩成 Share，再兜一道不出格）
+    text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78);
     // 分享回放（2026-12-30 改走 wx.operateGameRecorderVideo，12-31 调位到主按钮下一行 200×34）
     if (app.replayShareReady) {
         const rpBg = ctx.createLinearGradient(cx - 100, cy + 82, cx - 100, cy + 116);
@@ -6738,6 +6741,10 @@ if (!REPLAY_DIAG) {
         'const newly = (e && e.changedTouches) || (e && e.touches) || [];',
         'const inStickMask = (x, y) =>',
         'if (typeof id === \'number\' && id === control.joyId) return true;',
+        // 结算页英文按钮防出格（老泡儿 2027-01-01）：Play Again / Share 缩短 + 窄钮文字 maxWidth 兜底
+        'if (maxWidth) ctx.fillText(str, x, y, maxWidth); else ctx.fillText(str, x, y);',
+        "text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700', 92)",
+        "text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78)",
         'MAZE HUNTER · V' + RELEASE_VERSION,
     ];
     for (const k of REQUIRED_MARKERS) {
