@@ -13,9 +13,20 @@ const OUT_JS = path.join(__dirname, '..', 'game.js');
 
 // 发布版本号（老泡儿 2026-12-31：每次发布前同步首页图标下面的版本号）：
 // 改这一个号，构建时自动把首页「MAZE HUNTER · V…」竖屏/横屏两处都写成它；CLI upload -v 用同一个号。
-const RELEASE_VERSION = '1.2.1';
+const RELEASE_VERSION = '1.2.2';
 // 临时诊断行 app.replayDiag（屏底黄字 RP s1 r1 ...）：发版/提审前关掉；真机排查回放再临时开 true
 const REPLAY_DIAG = false;
+// 流量主广告位（2027-01-01 老泡儿开通流量主）：到 mp.weixin.qq.com「流量主 → 广告位管理」各建一个广告位，
+// 把 adunit-xxxxxxxx 填到对应格子里，重跑构建即可生效；哪格留空 = 那个广告位整体降级
+// （不画入口按钮、不创建广告实例、不弹不卡，玩法完全照旧）。
+//   reward       激励视频：阵亡结算页「看广告续命」（每轮上限 3 次）、过关结算页「看广告 +1 命」（第 5 关没有）
+//   interstitial 插屏：只在结算页点「下一关 / 再来一局 / 返回首页」时弹；启动 60s 内不弹、两次间隔 ≥90s、刚看完激励视频 60s 内不弹
+//   banner       Banner：只在竖屏结算页底部（地图下沿那条底栏，刷暗底压住摇杆/开火），进局/首页/弹层一律隐藏，横屏不放
+const AD_UNITS = {
+    reward: '',
+    interstitial: '',
+    banner: ''
+};
 
 // 集中难度配置（tuning.env，老泡儿改这一个文件即可全局调难度）。
 // 解析成 KEY=VALUE 映射；值保留原样（数字/算术表达式原样注入，其他做字符串）。
@@ -2158,7 +2169,24 @@ function drawTouchControls(ctx, app) {
     //       老泡儿 2026-12-27：猎手阵亡页三个按钮太挤，重排拉开间距——
     //       卡片 cy-126..cy+192（高 318），按钮宽 200：主按钮 cy+28 高 40、返回首页 cy+82 高 34、
     //       看广告续命 cy+128 高 36，间距 14/12；热区常量 OVERLAY_MAIN/HOME/AD 与绘制逐像素对齐。
-    const overlayNew = `function drawOverlay(ctx, app) {
+    // 2027-01-01 流量主广告版：结算页多一行「激励视频」——
+    //   阵亡：看广告续命（每轮上限 TUNING.reviveMaxPerRun 次，用完这行消失）
+    //   过关（非第 5 关）：看广告 +1 命（带进下一关）
+    //   广告位留空 / 开关关：整行不出现，下面两行回到原布局（replay cy+82 / home cy+128 / tapRestart 提示）
+    // 有这一行时的行位：激励行 cy+74 高 34、分享回放 cy+113 高 34、返回首页 cy+152 高 34（不画 tapRestart 提示）；
+    // 热区常量 OVERLAY_REWARD / OVERLAY_REPLAY_AD / OVERLAY_HOME_AD（handleTapRaw 同口径）。
+    const overlayNew = `function overlayRewardRow(app) {
+    const g = app && app.game;
+    if (!g) return '';
+    if (g.phase === 'dead') {
+        return (globalThis.MAZE_REVIVE_BY_AD === true && (app.reviveUsed || 0) < app.reviveMax) ? 'revive' : '';
+    }
+    if (g.phase === 'victory') {
+        return (globalThis.MAZE_REWARD_AD_ON === true && app.level < LEVELS.length) ? 'life' : '';
+    }
+    return '';
+}
+function drawOverlay(ctx, app) {
     const { game } = app;
     if (game.phase === 'playing' || game.phase === 'victory_delay') return;
     const cx = VIEW_W / 2;
@@ -2254,23 +2282,47 @@ function drawTouchControls(ctx, app) {
     ctx.restore();
     // maxWidth 78 = 按钮 88 宽留 5px 边距（英文已缩成 Share，再兜一道不出格）
     text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78);
+    // 激励视频行（2027-01-01 流量主广告版）：阵亡=看广告续命（剩 N 次）/ 过关=看广告 +1 命；广告位留空时整行不画
+    const rw = overlayRewardRow(app);
+    if (rw) {
+        const rwBg = ctx.createLinearGradient(cx - 100, cy + 74, cx - 100, cy + 108);
+        rwBg.addColorStop(0, '#7d5cff'); rwBg.addColorStop(1, '#4b2fb8');
+        ctx.fillStyle = rwBg;
+        roundedRect(ctx, cx - 100, cy + 74, 200, 34, 10); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+        roundedRect(ctx, cx - 99.5, cy + 74.5, 199, 33, 10); ctx.stroke();
+        const rwLabel = rw === 'revive' ? t('reviveLeft', app.reviveMax - (app.reviveUsed || 0)) : t('adLifeBtn');
+        text(ctx, rwLabel, cx, cy + 91, 12, '#ffffff', 'center', '700', 184);
+    }
+    // 有激励行时，分享回放 / 返回首页整体下移给激励行腾位（见 overlayRewardRow 注释）
+    const rpY = rw ? cy + 113 : cy + 82;
+    const hmY = rw ? cy + 152 : cy + 128;
     // 分享回放（2026-12-30 改走 wx.operateGameRecorderVideo，12-31 调位到主按钮下一行 200×34）
     if (app.replayShareReady) {
-        const rpBg = ctx.createLinearGradient(cx - 100, cy + 82, cx - 100, cy + 116);
+        const rpBg = ctx.createLinearGradient(cx - 100, rpY, cx - 100, rpY + 34);
         rpBg.addColorStop(0, '#2fd6b4'); rpBg.addColorStop(1, '#0e8a78');
         ctx.fillStyle = rpBg;
-        roundedRect(ctx, cx - 100, cy + 82, 200, 34, 10); ctx.fill();
+        roundedRect(ctx, cx - 100, rpY, 200, 34, 10); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
-        roundedRect(ctx, cx - 99.5, cy + 82.5, 199, 33, 10); ctx.stroke();
-        text(ctx, t('replayShare'), cx, cy + 99, 13, '#ffffff', 'center', '700');
+        roundedRect(ctx, cx - 99.5, rpY + 0.5, 199, 33, 10); ctx.stroke();
+        text(ctx, t('replayShare'), cx, rpY + 17, 13, '#ffffff', 'center', '700');
     }
-    // 返回首页：卡片最下面的独立入口（y cy+128 高 34，热区 OVERLAY_HOME 对齐）
-    uiGlass(ctx, cx - 100, cy + 128, 200, 34, 10, 0.72);
+    // 返回首页：卡片最下面的独立入口（无激励行 cy+128 / 有激励行 cy+152，热区 OVERLAY_HOME / OVERLAY_HOME_AD 对齐）
+    uiGlass(ctx, cx - 100, hmY, 200, 34, 10, 0.72);
     ctx.save(); ctx.strokeStyle = 'rgba(158,220,255,0.65)'; ctx.lineWidth = 1;
-    roundedRect(ctx, cx - 99.5, cy + 128.5, 199, 33, 10); ctx.stroke(); ctx.restore();
-    text(ctx, t('backHome'), cx, cy + 145, 12, '#c5eaff', 'center', '700');
-    text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
+    roundedRect(ctx, cx - 99.5, hmY + 0.5, 199, 33, 10); ctx.stroke(); ctx.restore();
+    text(ctx, t('backHome'), cx, hmY + 17, 12, '#c5eaff', 'center', '700');
+    if (!rw) text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
+    // 竖屏结算页底部 Banner（2027-01-01 流量主广告版）：把底栏（地图下沿到屏底）刷成暗底，压住底下的摇杆/开火控件；
+    // Banner 实例由 __mazeBannerSync 贴屏底浮在上面。横屏（_of 非空）不放 Banner，这里也不刷。
+    if (!_of && globalThis.__mazeBanner && globalThis.__mazeBanner.enabled) {
+        const barTop = HUD_TOP + MAP_ROWS * CELL;
+        if (barTop < VIEW_H) {
+            ctx.fillStyle = '#04101a';
+            ctx.fillRect(0, barTop, VIEW_W, VIEW_H - barTop);
+        }
+    }
     if (app.replayDiag) {
         const rdStr = String(app.replayDiag);
         const rdCut = rdStr.indexOf(' g');
@@ -4750,6 +4802,10 @@ function drawSettingsPanel(ctx, app) {
         '    const OVERLAY_AD = { x: 156, y: 414, w: 200, h: 36 };\r\n' +
         '    const OVERLAY_SHARE = { x: 212, y: 316, w: 88, h: 40 };\r\n' +
         '    const OVERLAY_REPLAY = { x: 156, y: 367, w: 200, h: 34 };\r\n' +
+        // 2027-01-01 流量主广告版：激励视频行 + 有激励行时下移后的分享回放 / 返回首页热区（与 drawOverlay 逐像素对齐）
+        '    const OVERLAY_REWARD = { x: 156, y: 359, w: 200, h: 34 };\r\n' +
+        '    const OVERLAY_REPLAY_AD = { x: 156, y: 398, w: 200, h: 34 };\r\n' +
+        '    const OVERLAY_HOME_AD = { x: 156, y: 437, w: 200, h: 34 };\r\n' +
         '    const PAUSE_RESUME = { x: 156, y: 263, w: 184, h: 34 };\r\n' +
         '    const PAUSE_HOME = { x: 156, y: 307, w: 184, h: 30 };\r\n' +
         '    const RESTART_GAME = { x: 156, y: 349, w: 184, h: 30 };\r\n' +
@@ -4941,8 +4997,10 @@ function drawSettingsPanel(ctx, app) {
             app.setScreen(paused ? 'playing' : 'paused');
             return true;
         }
-        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就、分享回放），点屏幕其他位置一律吞掉
-        //    选 C：续命入口已整条下线，OVERLAY_AD 不再参与命中（否则会盖住同位置的分享按钮）
+        // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就、分享回放、激励视频行），点屏幕其他位置一律吞掉
+        //    2027-01-01 流量主广告版：激励行（看广告续命 / 看广告 +1 命）与 drawOverlay 同口径由 overlayRewardRow(app) 决定有没有；
+        //    有这行时分享回放/返回首页下移，命中改用 OVERLAY_REPLAY_AD / OVERLAY_HOME_AD。
+        //    插屏：只在点「主按钮 / 返回首页」时弹（__mazeInterstitial 自带冷却），关掉后再执行原动作。
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
             // 横屏结算卡按 overlayFit() 缩放居中（drawOverlay 同口径），命中点先逆变换回未缩放坐标
             const _of = overlayFit();
@@ -4950,11 +5008,24 @@ function drawSettingsPanel(ctx, app) {
             const _oy = _of ? _of.cardCy + (y - _of.screenCy) / _of.k : y;
             const ovx = _ox - hdx;
             const ovy = _oy - ((HUD_TOP + MAP_ROWS * CELL / 2) - 268);
+            const _rw = (typeof overlayRewardRow === 'function') ? overlayRewardRow(app) : '';
+            const _homeHit = _rw ? OVERLAY_HOME_AD : OVERLAY_HOME;
+            const _replayHit = _rw ? OVERLAY_REPLAY_AD : OVERLAY_REPLAY;
+            const afterInterstitial = (fn) => {
+                const it = globalThis.__mazeInterstitial;
+                if (it && typeof it.maybeShow === 'function') it.maybeShow(fn); else fn();
+            };
             if (nearRect(OVERLAY_MAIN, ovx, ovy)) {
-                if (app.game.phase === 'victory') app.nextLevel(); else restart();
+                afterInterstitial(() => { if (app.game.phase === 'victory') app.nextLevel(); else restart(); });
                 return true;
             }
-            if (nearRect(OVERLAY_HOME, ovx, ovy)) { app.setScreen('home'); return true; }
+            if (nearRect(_homeHit, ovx, ovy)) { afterInterstitial(() => app.setScreen('home')); return true; }
+            // 激励视频行：阵亡看广告续命 / 过关看广告 +1 命（玩家主动点才拉起，完整看完才发奖）
+            if (_rw && nearRect(OVERLAY_REWARD, ovx, ovy)) {
+                if (_rw === 'revive') app.provideRevive(() => {});
+                else if (_rw === 'life') app.provideAdLife(() => {});
+                return true;
+            }
             // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
             if (nearRect(OVERLAY_SHARE, ovx, ovy)) {
                 try { beginSharePause(); } catch (e) {}
@@ -4968,7 +5039,7 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             // 分享回放：touchstart 只 arm，真正调用在 surface.onTouchEnd 同步 flush（wx 只认 touchend 同步栈）
-            if (app.replayShareReady && nearRect(OVERLAY_REPLAY, ovx, ovy)) {
+            if (app.replayShareReady && nearRect(_replayHit, ovx, ovy)) {
                 try { if (typeof globalThis.__mazeReplayShareArm === 'function') globalThis.__mazeReplayShareArm(); } catch (e) {}
                 return true;
             }
@@ -5743,6 +5814,12 @@ if (typeof module !== 'undefined' && module.exports && typeof wx === 'undefined'
         'globalThis.__mazeTest.OVERLAY_SHARE = OVERLAY_SHARE;\r\n' +
         // 回放分享热区 + 胜利曲表：smoke 要验，导出必须留在产物里（2026-12-31 从原来过早的补丁位置挪到这儿）
         'globalThis.__mazeTest.OVERLAY_REPLAY = OVERLAY_REPLAY;\r\n' +
+        // 2027-01-01 流量主广告版：激励视频行 + 有激励行时下移后的分享回放/返回首页热区（smoke 要验）
+        'globalThis.__mazeTest.OVERLAY_REWARD = OVERLAY_REWARD;\r\n' +
+        'globalThis.__mazeTest.OVERLAY_REPLAY_AD = OVERLAY_REPLAY_AD;\r\n' +
+        'globalThis.__mazeTest.OVERLAY_HOME_AD = OVERLAY_HOME_AD;\r\n' +
+        'globalThis.__mazeTest.overlayRewardRow = overlayRewardRow;\r\n' +
+        'globalThis.__mazeTest.AD_UNITS = ' + JSON.stringify(AD_UNITS) + ';\r\n' +
         'globalThis.__mazeTest.VICTORY_TUNE = VICTORY_TUNE;\r\n' +
         'globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;\r\n' +
         'globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;\r\n' +
@@ -5857,33 +5934,167 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     if (typeof wx.onError === 'function') {
         wx.onError(() => {});
     }
-    // ⑤ 激励视频广告层（看广告续命）：AD_UNIT_ID 留空占位，流量主位需在公众平台「流量主」开通后填；
-    // 未开通/加载失败时 __mazeAd.show 走 cb(false)，provideRevive 再兜底提示「广告暂未开放」，不卡续命入口。
+    // ⑤ 流量主广告层（2027-01-01 老泡儿开通流量主）：激励视频 / 插屏 / Banner 三件套，adUnitId 统一来自构建脚本顶部 AD_UNITS；
+    //    哪格留空哪个就整体降级（不建实例、不画入口、不弹不卡），浏览器/无广告 SDK 环境同一兜底。
+    //    合规红线：激励视频只由玩家主动点按钮拉起，必须 onClose 回调 res.isEnded===true 才发奖，不看/没看完不发；
+    //    插屏只在结算页点按钮时弹，不打断局内；Banner 只在竖屏结算页底部，不遮操作区。
     (() => {
-        let rewardedAd = null;
-        let loaded = false;
-        const AD_UNIT_ID = ''; // 流量主位，老泡儿开通流量主后在此处填
-        const loadAd = () => {
-            if (!wx || !wx.createRewardedVideoAd) return;
-            try {
-                rewardedAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
-                rewardedAd.onLoad(() => { loaded = true; });
-                rewardedAd.onError(() => { loaded = false; });
-                rewardedAd.onClose(() => { loaded = false; rewardedAd = null; });
-                rewardedAd.load().catch(() => {});
-            } catch (e) {}
-        };
-        globalThis.__mazeAd = {
-            show: (cb) => {
-                const go = () => {
-                    if (!rewardedAd) { loadAd(); cb && cb(false); return; }
-                    rewardedAd.show().then(() => { cb && cb(true); }).catch(() => { loadAd(); cb && cb(false); });
-                };
-                if (loaded && rewardedAd) go();
-                else { loadAd(); go(); }
+        const AD = ${JSON.stringify(AD_UNITS)};
+        // ⑤-a 激励视频：__mazeAd.show(cb)，cb(true)=完整看完可发奖，cb(false)=没看完/拉不到/连点
+        (() => {
+            const AD_UNIT_ID = AD.reward || '';
+            if (!AD_UNIT_ID || typeof wx.createRewardedVideoAd !== 'function') {
+                globalThis.__mazeAd = { enabled: false, show: (cb) => { try { cb && cb(false); } catch (e) {} } };
+                return;
             }
-        };
-        loadAd();
+            let rewardedAd = null;
+            let loaded = false;
+            let pending = null; // 本次 show 的待回调：onClose / onError 只认它一次，发奖只发一次
+            const finish = (ok) => {
+                const cb = pending;
+                pending = null;
+                if (ok) globalThis.__mazeAdLastAt = Date.now(); // 刚看完激励视频：插屏冷却用
+                try { cb && cb(!!ok); } catch (e) {}
+            };
+            const ensure = () => {
+                if (rewardedAd) return rewardedAd;
+                try {
+                    rewardedAd = wx.createRewardedVideoAd({ adUnitId: AD_UNIT_ID });
+                    rewardedAd.onLoad(() => { loaded = true; });
+                    rewardedAd.onError(() => { loaded = false; if (pending) finish(false); });
+                    rewardedAd.onClose((res) => {
+                        loaded = false;
+                        const ok = !!(res && res.isEnded); // 只有完整看完（isEnded===true）才算数
+                        if (pending) finish(ok);
+                        try { rewardedAd && typeof rewardedAd.load === 'function' && rewardedAd.load().catch(() => {}); } catch (e) {}
+                    });
+                } catch (e) { rewardedAd = null; }
+                return rewardedAd;
+            };
+            globalThis.__mazeAd = {
+                enabled: true,
+                show: (cb) => {
+                    if (pending) { try { cb && cb(false); } catch (e) {} return; } // 连点防重：上一次还没结束
+                    const ad = ensure();
+                    if (!ad) { try { cb && cb(false); } catch (e) {} return; }
+                    pending = cb || (() => {});
+                    const go = () => {
+                        try {
+                            const p = ad.show();
+                            if (p && typeof p.catch === 'function') p.catch(() => { if (pending) finish(false); });
+                        } catch (e) { if (pending) finish(false); }
+                    };
+                    if (loaded) go();
+                    else {
+                        try { ad.load().then(go).catch(() => { if (pending) finish(false); }); }
+                        catch (e) { if (pending) finish(false); }
+                    }
+                }
+            };
+            try { ensure(); } catch (e) {}
+        })();
+        // ⑤-b 插屏：结算页点「下一关/再来一局/返回首页」时调 __mazeInterstitial.maybeShow(cb)，
+        //      cb 在插屏关闭（或判定不弹/拉不到）后必调一次，调用方在 cb 里做原本的动作。
+        //      冷却：启动 60s 内不弹、两次插屏间隔 ≥90s、刚看完激励视频 60s 内不弹。
+        (() => {
+            const AD_UNIT_ID = AD.interstitial || '';
+            const pass = (cb) => { try { cb && cb(); } catch (e) {} };
+            if (!AD_UNIT_ID || typeof wx.createInterstitialAd !== 'function') {
+                globalThis.__mazeInterstitial = { enabled: false, maybeShow: pass };
+                return;
+            }
+            const BOOT_GRACE = 60000, COOLDOWN = 90000, AFTER_REWARD = 60000;
+            const bootAt = Date.now();
+            let ad = null, lastAt = 0;
+            const ensure = () => {
+                if (ad) return ad;
+                try {
+                    ad = wx.createInterstitialAd({ adUnitId: AD_UNIT_ID });
+                    ad.onError(() => {});
+                } catch (e) { ad = null; }
+                return ad;
+            };
+            globalThis.__mazeInterstitial = {
+                enabled: true,
+                maybeShow: (cb) => {
+                    const now = Date.now();
+                    if (now - bootAt < BOOT_GRACE) return pass(cb);
+                    if (now - lastAt < COOLDOWN) return pass(cb);
+                    if (now - (globalThis.__mazeAdLastAt || 0) < AFTER_REWARD) return pass(cb);
+                    const a = ensure();
+                    if (!a) return pass(cb);
+                    lastAt = now;
+                    let done = false;
+                    const fin = () => {
+                        if (done) return;
+                        done = true;
+                        try { if (typeof a.offClose === 'function') a.offClose(fin); } catch (e) {}
+                        pass(cb);
+                    };
+                    try { if (typeof a.onClose === 'function') a.onClose(fin); } catch (e) {}
+                    try {
+                        const p = a.show();
+                        if (p && typeof p.catch === 'function') p.catch(() => { lastAt = 0; fin(); });
+                    } catch (e) { lastAt = 0; fin(); }
+                    setTimeout(fin, 30000); // 兜底：onClose 没回来也别把玩家卡死在结算页
+                }
+            };
+        })();
+        // ⑤-c Banner：只在竖屏结算页底部（地图下沿到屏底那截，结算页控件已点不动）；render() 每帧调 __mazeBannerSync(app)。
+        (() => {
+            const AD_UNIT_ID = AD.banner || '';
+            if (!AD_UNIT_ID || typeof wx.createBannerAd !== 'function') {
+                globalThis.__mazeBanner = { enabled: false };
+                globalThis.__mazeBannerSync = () => {};
+                return;
+            }
+            let banner = null, shown = false, dead = false, bh = 0;
+            const place = () => {
+                if (!banner) return;
+                try {
+                    const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
+                    const ww = (wi && wi.windowWidth) || 375, wh = (wi && wi.windowHeight) || 667;
+                    const w = Math.min(ww, 375);
+                    banner.style.left = Math.round((ww - w) / 2);
+                    banner.style.width = w;
+                    banner.style.top = Math.round(wh - (bh || 100) - 4);
+                } catch (e) {}
+            };
+            const hide = () => {
+                if (shown && banner) { try { banner.hide(); } catch (e) {} }
+                shown = false;
+            };
+            const ensure = () => {
+                if (banner) return banner;
+                try {
+                    banner = wx.createBannerAd({ adUnitId: AD_UNIT_ID, adIntervals: 30, style: { left: 0, top: 0, width: 300 } });
+                    banner.onResize((res) => { bh = (res && res.height) || bh || 100; place(); });
+                    banner.onError(() => { dead = true; hide(); });
+                    banner.onLoad(() => { place(); });
+                    // 玩家点了 Banner 上的关闭：本次会话不再弹（尊重用户，不反复骚扰）
+                    if (typeof banner.onClose === 'function') banner.onClose(() => { dead = true; hide(); });
+                } catch (e) { banner = null; }
+                return banner;
+            };
+            if (typeof wx.onWindowResize === 'function') { try { wx.onWindowResize(() => { place(); }); } catch (e) {} }
+            globalThis.__mazeBanner = { enabled: true, hide: hide };
+            globalThis.__mazeBannerSync = (app) => {
+                if (dead) return;
+                // 仅竖屏结算页（与 drawOverlay 同口径：overlayFit() 非空=横屏结算卡缩放布局，不放 Banner）
+                const want = !!(app && app.screen === 'playing' && app.game && (app.game.phase === 'dead' || app.game.phase === 'victory') && !app.generating && !overlayFit());
+                if (!want) { hide(); return; }
+                const b = ensure();
+                if (!b) return;
+                if (!shown) {
+                    shown = true;
+                    place();
+                    try {
+                        const p = b.show();
+                        if (p && typeof p.catch === 'function') p.catch(() => { shown = false; });
+                    } catch (e) { shown = false; }
+                }
+            };
+        })();
     })();
     // ②c 热启动来源记账（老泡儿 2026-12-28）：从分享卡片/朋友圈再次切回前台时 onShow 会带 query，同样记一笔
     try {
@@ -6182,9 +6393,10 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
             try { if (typeof wx.showToast === 'function') wx.showToast({ title: '分享出错', icon: 'none', duration: 2000 }); } catch (e2) {}
         }
     };
-    // ⑩ 续命开关（老泡儿选 C，2026-12-29）：分享复活已下线，__mazeAd / MAZE_REVIVE_BY_AD / AD_UNIT_ID 代码原样留着，
-    //    流量主开通后回填 AD_UNIT_ID + MAZE_REVIVE_BY_AD=true 即切回看广告续命。
-    globalThis.MAZE_REVIVE_BY_AD = false;
+    // ⑩ 续命 / 激励视频开关（2027-01-01 老泡儿开通流量主）：由构建脚本顶部 AD_UNITS.reward 是否填了广告位决定；
+    //    留空则 __mazeAd.enabled=false → 续命入口/过关 +1 命按钮都不出现，走「广告暂未开放」兜底。
+    globalThis.MAZE_REVIVE_BY_AD = !!(globalThis.__mazeAd && globalThis.__mazeAd.enabled === true);
+    globalThis.MAZE_REWARD_AD_ON = !!(globalThis.__mazeAd && globalThis.__mazeAd.enabled === true);
     // 分享期间暂停对局（老泡儿 2026-12-28 实测：分享面板开着游戏还在跑，回来人已经死了）：
     // 右上角菜单/朋友圈分享 → 面板拉起期间冻结对局，回来按「继续游戏」才开跑（选 C：不再触发复活）
     const beginSharePause = () => {
@@ -6437,9 +6649,9 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     const adCallOld = "            const ad = globalThis.__mazeAd;\r\n            if (ad && typeof ad.show === 'function') ad.show(grant);\r\n            else { setBanner(t('adSoon')); done(false); }";
     const adCallOldLf = adCallOld.replace(/\r\n/g, '\n');
     const adCallNew = [
-        "            // 续命：看广告续命（流量主未开通时走下面的 done(false)，不卡续命入口）",
+        "            // 续命：看广告续命（2027-01-01 流量主）：完整看完广告（isEnded）才复活，没看完给提示不发奖；广告位留空走 adSoon 兜底",
         "            if (globalThis.MAZE_REVIVE_BY_AD === true && globalThis.__mazeAd && typeof globalThis.__mazeAd.show === 'function') {",
-        "                globalThis.__mazeAd.show(grant);",
+        "                globalThis.__mazeAd.show((ok) => { if (ok) grant(); else { setBanner(t('adNotFinished')); done(false); } });",
         "            } else { setBanner(t('adSoon')); done(false); }",
     ].join('\r\n');
     if (js.includes(adCallOld)) js = js.replace(adCallOld, () => adCallNew);
@@ -6462,6 +6674,37 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
         if (!js.includes(a)) die('续命：文案锚点未找到：' + a);
         js = js.split(a).join(b);
     }
+}
+
+// 4y5. 过关看广告 +1 命（2027-01-01 流量主广告版）：给 app 补 provideAdLife，接在 provideRevive 后面（同一个 app 对象字面量里）。
+//      只在过关结算页（非第 5 关）出现；完整看完激励视频才 app.game.lives += 1，nextLevel 的 carryLives 会带进下一关。
+{
+    const anchorCrlf = "            } else { setBanner(t('adSoon')); done(false); }\r\n        },\r\n    };\r\n    // 本地联调：";
+    const anchorLf = anchorCrlf.replace(/\r\n/g, '\n');
+    const adLifeSrc = [
+        "            } else { setBanner(t('adSoon')); done(false); }",
+        "        },",
+        "        // 过关看广告 +1 命（2027-01-01 流量主广告版）：只在过关结算页且不是第 5 关出现；",
+        "        // 完整看完广告才加 1 条命（加到 app.game.lives，nextLevel 的 carryLives 会带进下一关）；没看完/拉不到不发奖。",
+        "        provideAdLife: (done) => {",
+        "            const g = app.game;",
+        "            if (!g || g.phase !== 'victory' || app.level >= LEVELS.length) { done && done(false); return; }",
+        "            const ad = globalThis.__mazeAd;",
+        "            if (globalThis.MAZE_REWARD_AD_ON !== true || !ad || typeof ad.show !== 'function') { setBanner(t('adSoon')); done && done(false); return; }",
+        "            ad.show((ok) => {",
+        "                if (!ok) { setBanner(t('adNotFinished')); done && done(false); return; }",
+        "                if (!app.game || app.game.phase !== 'victory') { done && done(false); return; } // 看广告期间已离开结算页：不白给",
+        "                app.game.lives += 1;",
+        "                setBanner(t('adLifeOk'));",
+        "                done && done(true);",
+        "            });",
+        "        },",
+        "    };",
+        "    // 本地联调：",
+    ].join('\r\n');
+    if (js.includes(anchorCrlf)) js = js.replace(anchorCrlf, () => adLifeSrc);
+    else if (js.includes(anchorLf)) js = js.replace(anchorLf, () => adLifeSrc.replace(/\r\n/g, '\n'));
+    else die('过关 +1 命：provideRevive 尾部锚点未找到');
 }
 
 // 4z. 真机基础库兼容：ES2019 optional catch binding（catch {}）在部分旧 JSCore 上解析即崩，
@@ -6558,6 +6801,17 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
         '        if (inJoystick(x, y) && control.joyId < 0) {';
     if (js.indexOf(startOld) < 0) die('摇杆遮罩：boot onTouchStart 锚点未找到');
     js = js.replace(startOld, startNew);
+}
+// ============================================================
+// 8c. 结算页 Banner 同步（2027-01-01 流量主广告版）：render() 每帧开头调一次 __mazeBannerSync(app)，
+//     只在竖屏结算页（dead/victory）显示，进局/首页/弹层/横屏一律隐藏；Banner 实例与贴底定位在 wxCommon ⑤-c。
+//     广告位留空时 __mazeBannerSync 是空函数，这里白调一下不做事。
+// ============================================================
+{
+    const renderHeadOld = 'function render(ctx, app, options = {}) {\n    var _a, _b;\n    const { game, hud } = app;';
+    const renderHeadNew = 'function render(ctx, app, options = {}) {\n    var _a, _b;\n    if (typeof globalThis.__mazeBannerSync === \'function\') globalThis.__mazeBannerSync(app);\n    const { game, hud } = app;';
+    if (js.indexOf(renderHeadOld) < 0) die('Banner 同步：render 函数头锚点未找到');
+    js = js.replace(renderHeadOld, renderHeadNew);
 }
 // ============================================================
 // 9. 横屏专属布局回填（老泡儿 2026-12-28 截图定稿 / 2026-12-29 回填构建脚本）
@@ -6745,6 +6999,16 @@ if (!REPLAY_DIAG) {
         'if (maxWidth) ctx.fillText(str, x, y, maxWidth); else ctx.fillText(str, x, y);',
         "text(ctx, mainLabel, cx - 48, cy + 48, 15, '#07131d', 'center', '700', 92)",
         "text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78)",
+        // 流量主广告版（老泡儿 2027-01-01）：激励视频看完才发奖 + 结算页激励行 + 插屏/Banner 层
+        'const ok = !!(res && res.isEnded);',
+        'globalThis.__mazeInterstitial = {',
+        'BOOT_GRACE = 60000, COOLDOWN = 90000, AFTER_REWARD = 60000',
+        'globalThis.__mazeBannerSync = (app) => {',
+        'function overlayRewardRow(app) {',
+        'const OVERLAY_REWARD = { x: 156, y: 359, w: 200, h: 34 };',
+        "text(ctx, rwLabel, cx, cy + 91, 12, '#ffffff', 'center', '700', 184)",
+        'provideAdLife: (done) => {',
+        "adLifeBtn: '看广告 +1 命'",
         'MAZE HUNTER · V' + RELEASE_VERSION,
     ];
     for (const k of REQUIRED_MARKERS) {
