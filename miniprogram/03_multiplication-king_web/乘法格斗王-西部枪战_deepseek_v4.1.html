@@ -214,36 +214,45 @@ body{
 #musicBtn.off{color:#7a5a2a;border-color:#6a5028;box-shadow:0 0 10px rgba(0,0,0,.6),inset 0 0 14px rgba(0,0,0,.7);}
 
 /* ============ 覆盖层 ============ */
+/* 英文版长单词（Multiplication / Retry This Level）在窄屏/矮屏会把面板撑出屏幕被裁切：
+   面板宽度与字号按 vmin 自适应（1280×720 及以上取值与旧版完全一致，桌面观感不变）。 */
 #overlay{
   position:absolute;inset:0;z-index:40;
   display:flex;align-items:center;justify-content:center;
+  padding:8px;
   background:rgba(8,4,7,.75);
   transition:opacity .32s ease;
 }
 #overlay.hidden{opacity:0;pointer-events:none;}
 .panel{
-  width:720px;padding:46px 44px;
+  width:min(720px, 100%);max-height:100%;overflow-y:auto;
+  padding:clamp(18px, 6.4vmin, 46px) clamp(14px, 6.2vmin, 44px);
   background:linear-gradient(180deg,rgba(64,38,20,.97),rgba(32,16,9,.99));
   border:4px solid #d9a441;border-radius:24px;
   box-shadow:0 0 70px rgba(255,180,60,.35),inset 0 0 48px rgba(0,0,0,.65);
   text-align:center;
 }
 .panel h1{
-  font-size:54px;font-weight:900;color:#ffd76a;
+  font-size:clamp(24px, 8vmin, 54px);font-weight:900;color:#ffd76a;
   text-shadow:0 0 26px rgba(255,190,60,.95),0 4px 0 #8a4a10,0 8px 16px rgba(0,0,0,.85);
-  letter-spacing:5px;line-height:1.15;
+  letter-spacing:clamp(1px, 0.7vmin, 5px);line-height:1.15;
+  overflow-wrap:anywhere;word-break:break-word;
 }
 .panel .sub{
-  margin-top:18px;font-size:20px;color:#e8c9a0;line-height:1.7;letter-spacing:1px;
+  margin-top:clamp(10px, 2.5vmin, 18px);font-size:clamp(13px, 2.8vmin, 20px);color:#e8c9a0;
+  line-height:1.7;letter-spacing:clamp(0px, 0.2vmin, 1px);
+  overflow-wrap:anywhere;word-break:break-word;
 }
 .panel button{
-  margin-top:30px;padding:16px 56px;
-  font-size:28px;font-weight:900;font-family:inherit;
+  margin-top:clamp(14px, 4.2vmin, 30px);
+  padding:clamp(10px, 2.4vmin, 16px) clamp(14px, 7.8vmin, 56px);
+  max-width:100%;white-space:nowrap;
+  font-size:clamp(17px, 4vmin, 28px);font-weight:900;font-family:inherit;
   color:#3a1e08;
   background:linear-gradient(180deg,#ffe9a0 0%,#e8b040 52%,#b0740f 100%);
   border:3px solid #fff2c0;border-radius:16px;
   box-shadow:0 7px 0 #7a4a08,0 0 30px rgba(255,190,60,.75);
-  cursor:pointer;letter-spacing:3px;
+  cursor:pointer;letter-spacing:clamp(1px, 0.5vmin, 3px);
   transition:transform .08s;
 }
 .panel button:active{transform:translateY(5px);box-shadow:0 2px 0 #7a4a08;}

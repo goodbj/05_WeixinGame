@@ -208,6 +208,11 @@ check('src_single_inline_script', (html.match(/<script/g) || []).length === 1 &&
 check('src_no_game_visits', !html.includes('game-visits'));
 check('src_speech_lang_map', /zh:\s*'zh-CN'/.test(html) && /en:\s*'en-US'/.test(html) && /es:\s*'es-ES'/.test(html) &&
   /pt:\s*'pt-BR'/.test(html) && /de:\s*'de-DE'/.test(html) && /fr:\s*'fr-FR'/.test(html));
+// 英文版长文案（Multiplication Duel King / Retry This Level）窄屏、矮屏不溢出面板与按钮
+check('src_panel_responsive_css',
+  /\.panel\{[^}]*width:min\(720px,\s*100%\)/.test(html) &&
+  /\.panel h1\{[^}]*font-size:clamp\(/.test(html) &&
+  /\.panel button\{[^}]*max-width:100%;white-space:nowrap/.test(html));
 
 /* ================= 2. 六语种 i18n 上下文 ================= */
 const SEARCH = { zh: '?lang=zh', en: '?lang=en', es: '?lang=es', pt: '?lang=pt', de: '?lang=de', fr: '?lang=fr' };
