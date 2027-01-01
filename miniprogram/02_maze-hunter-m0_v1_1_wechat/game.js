@@ -3441,7 +3441,7 @@ const TUNING = {
     beaconAvoidDeadEnd: 1,   // 玩家窝在死端（可走方向≤1）时禁止在死端格范围内立定位点（1开 0关）
     maxLives: 3,             // 普通命每局初始 3 条（还有独立的头命，见 headLives；命数奖励不封顶）
     reviveMaxPerRun: 3,      // 看广告续命：每轮（一轮=从第1关到死/通关）最多续 3 次，用完不再弹广告
-    reviveLength: 3,         // 续命复活时的尾巴节数（比 initialLength 短，续命是「捡回一条命」不是满血重开）
+    reviveLength: 3,         // 已废弃（老泡儿 2027-01-01）：看广告续命改给整条命（initialLength 节），保留字段只为不破坏旧配置
     playerSpeedBonus: 1.08,  // 同长度玩家比 NPC 快一点点，避免被追死
     npcSpawnTotal: 10,       // 全场 NPC 总数（开场 1 + 补位）
     npcSpawnWarning: 3,      // 秒，出生前闪烁预警
@@ -10326,7 +10326,7 @@ function boot() {
         get reviveUsed() { return reviveUsed; },
         get reviveMax() { return TUNING.reviveMaxPerRun; },
         // 广告续命：平台层注入 globalThis.__mazeAd.show(cb)（微信激励视频），cb(true)=看完广告→续命。
-        // 浏览器端无广告 SDK，走「广告暂未开放」；续命成功回 1 条普通命 + 短尾巴原地复活，分数/关卡/击败数全保留。
+        // 浏览器端无广告 SDK，走「广告暂未开放」；续命成功回 1 条普通命（整条命 = initialLength 节满血复活），分数/关卡/击败数全保留。
         provideRevive: (done) => {
             const g = app.game;
             if (!g || g.phase !== 'dead') { done(false); return; }
@@ -10341,7 +10341,8 @@ function boot() {
                 g.respawnTimer = 0;
                 g.respawnSpot = null;
                 g.respawnDir = { x: 1, y: 0 };
-                g.respawnPlayer(TUNING.reviveLength);
+                // 看广告续命给整条命（老泡儿 2027-01-01：别只给三节，按常规满血复活 initialLength 节）
+                g.respawnPlayer(TUNING.initialLength);
                 const p = g.getLocalPlayer();
                 if (p) p.invincible = TUNING.respawnInvincible + 0.5; // 复活保护：比常规复活再宽 0.5 秒，防落地就挨打
                 resultSaved = false; // 续命后还能再死，最高分/战绩要能再落定一次

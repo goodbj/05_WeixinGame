@@ -5271,6 +5271,9 @@ ok('结算页激励行点击（2027-01-01）：看广告续命 / 过关 +1 命�
     env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
     assert(adState.shows === 2 && app.game.phase === 'playing' && app.reviveUsed === 1,
         '看完广告应复活（phase=playing、reviveUsed=1），实为 ' + app.game.phase + '/' + app.reviveUsed);
+    // 老泡儿 2027-01-01：看广告续命给整条命（initialLength 节满血），别只给三节
+    assert(app.game.getLocalPlayer().cells.length === T.TUNING.initialLength,
+        '看广告续命应给整条命（' + T.TUNING.initialLength + ' 节），实为 ' + app.game.getLocalPlayer().cells.length + ' 节');
     // 过关 → 看广告 +1 命（加到 app.game.lives，nextLevel 会带进下一关）
     app.game.phase = 'victory'; app.level = 1;
     const lives0 = app.game.lives;
