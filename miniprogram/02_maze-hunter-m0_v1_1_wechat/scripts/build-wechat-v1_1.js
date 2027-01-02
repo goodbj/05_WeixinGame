@@ -745,6 +745,8 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth) {
 //     用 replaceFunction 整段替换三个函数，避免跨函数正则贪婪。玩法逻辑（移动/碰撞/AI）一行不碰。
 {
     // f1. 注入皮肤注册表/默认皮肤/换肤入口（放在 drawHeadShape 原定义位置，整段替换它）
+    const pearlSkin = fs.readFileSync(path.join(__dirname, 'pearl-dragon.js'), 'utf8').trim();
+    const npcSkin = fs.readFileSync(path.join(__dirname, 'npc-dragon.js'), 'utf8').trim();
     const skinSystem = `/* ==== 龙皮肤系统 ====
  * 换肤：写一个皮肤对象 { head, segment, tail }，调 setDragonSkin('名字', 对象)。
  * 坐标约定：head/segment 调用前已 translate 到该节中心、rotate 使局部 -Y 指向前进方向；
@@ -841,8 +843,12 @@ const CLASSIC_DRAGON_SKIN = {
     },
 };
 DRAGON_SKINS.classic = CLASSIC_DRAGON_SKIN;
-let activeDragonSkin = CLASSIC_DRAGON_SKIN;
-/** 换肤入口：setDragonSkin('classic') 恢复默认；setDragonSkin('名字', 皮肤对象) 注册并切换。 */
+${pearlSkin}
+DRAGON_SKINS.pearl = PEARL_DRAGON_SKIN;
+${npcSkin}
+DRAGON_SKINS.npc = NPC_DRAGON_SKIN;
+let activeDragonSkin = PEARL_DRAGON_SKIN;
+/** 换肤入口：setDragonSkin('pearl') 恢复默认；setDragonSkin('classic') 切回旧版。 */
 function setDragonSkin(name, skin) {
     if (skin) DRAGON_SKINS[name] = skin;
     const s = DRAGON_SKINS[name];
@@ -853,9 +859,19 @@ function setDragonSkin(name, skin) {
     activeDragonSkin = s;
     return true;
 }
+/** 默认 pearl 下，NPC 使用赤鳍邪蛟；显式切回 classic 时，所有龙恢复经典画法。 */
+function dragonSkinFor(isEnemy) {
+    return isEnemy && activeDragonSkin === PEARL_DRAGON_SKIN ? NPC_DRAGON_SKIN : activeDragonSkin;
+}
+/** 皮肤自带尾根珠 → 末节那一格交给完整尾鳍，不再垫圆球。
+ *  赤鳍邪蛟恒真（尾根自带半颗珠）；白龙只在白色为真（非白色在皮肤内部退回经典画法，经典要那颗球）。 */
+function hideTailBeadFor(skin, white) {
+    if (skin === NPC_DRAGON_SKIN) return true;
+    return skin === PEARL_DRAGON_SKIN && !!white;
+}
 /** 兼容旧调用：转发到当前皮肤。 */
 function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
-    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
+    dragonSkinFor(!!isEnemy).head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
 }`;
     // 注意：clearShadow 原定义在 1d3 已注入，这里 skinSystem 又定义一次会重复 → 用 KEEP 保护后删旧的
     // 先把 1d3 注入的 clearShadow 定义整段删掉，skinSystem 里带的那份成为唯一定义
@@ -867,6 +883,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     // f2. drawCreature：尾巴 prong 块 → 皮肤 tail；身段绘制 → 皮肤 head/segment
     const creatureNew = `function drawCreature(ctx, c, time, debug) {
     if (!c.alive || c.cells.length === 0) return;
+    const skin = dragonSkinFor(c.kind !== 'player');
     // 出生预警：闪烁真龙头（朝向落地首步方向），3 秒后落地
     if (c.warning > 0) {
         const hx = (c.cells[0].x + 0.5) * CELL;
@@ -900,10 +917,15 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     tx /= tl; ty /= tl;
     const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
+    const tailPhase = time * 4 + (n - 1) * 0.8;
+    const tailTipSway = Math.sin(tailPhase) * CELL * 0.05 * (n > 1 ? 1 : 0);
+    const tailAnchor = { x: tailEnd.x - ty * tailTipSway, y: tailEnd.y + tx * tailTipSway };
     ctx.save();
     ctx.shadowColor = c.color;
     ctx.shadowBlur = 6;
-    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, c.color, c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55);
+    // 尾尖沿用末节摆动的相位，只改变装饰轮廓。
+    skin.tail(ctx, tailAnchor, backX, backY, tailBase, c.color,
+        c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55, tailPhase);
     ctx.restore();
     // 龙头朝向：头走在 trail[0]→trail[1] 的插值段上，路口格刚改向时不能立刻把嘴拧 90°；
     // 只有头真正进入新方向那一格（trail[0] 与 trail[1] 沿当前 dir 对齐）才转向，否则沿来路直行。
@@ -915,7 +937,10 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     // 等头真正进入新方向的下一格，step 与新 dir 对齐，才顺滑转过去。
     const headDir = aligned ? c.dir : (stepX || stepY ? { x: stepX, y: stepY } : c.dir);
     // 身段：尾→头逐节绘制
+    // 细化皮肤（白龙/赤鳍邪蛟）自带尾根珠：末节那一格交给完整尾鳍，尾鳍居中压在本格上，不再额外垫一颗圆球。
+    const hideTailBead = n > 1 && hideTailBeadFor(skin, c.color === '#ffffff');
     for (let i = n - 1; i >= 0; i--) {
+        if (hideTailBead && i === n - 1) continue;
         const p = pts[i];
         const nx = i > 0 ? pts[i - 1] : { x: p.x + headDir.x * CELL, y: p.y + headDir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
@@ -931,9 +956,9 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 当前皮肤的头（含吐弹嘴）；NPC 的 kind 是 hunter/drifter/ambusher，不是 enemy
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 玩家 pearl / NPC 赤鳍邪蛟
         } else {
-            activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
+            skin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
         ctx.restore();
     }
@@ -977,6 +1002,7 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     const cells = corpse.cells;
     const n = cells.length;
     if (!n) return;
+    const skin = dragonSkinFor(!!corpse.isEnemy);
     const fx = corpseColor(corpse.color, corpse.age);
     const ac = corpseColor(corpse.accent, corpse.age);
     const pts = [];
@@ -996,9 +1022,12 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
     const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
     ctx.save();
-    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);
+    skin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55, 0, fx.whiteLevel);
     ctx.restore();
+    // 细化皮肤的尸体同样把末节圆球让给尾鳍，灰化鳞纹仍随 whiteLevel 一起变暗。
+    const hideTailBead = n > 1 && hideTailBeadFor(skin, fx.whiteLevel > 0);
     for (let i = n - 1; i >= 0; i--) {
+        if (hideTailBead && i === n - 1) continue;
         const p = pts[i];
         const nx = i > 0 ? pts[i - 1] : { x: p.x + corpse.dir.x * CELL, y: p.y + corpse.dir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
@@ -1008,9 +1037,9 @@ function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, i
         ctx.rotate(angle + Math.PI / 2);
         const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
         if (i === 0) {
-            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy); // 尸体头也用当前皮肤（不张嘴）
+            skin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy, fx.whiteLevel);
         } else {
-            activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
+            skin.segment(ctx, size, fx.color, ac.color, bodyAlpha, fx.whiteLevel);
         }
         ctx.restore();
     }
@@ -6949,6 +6978,37 @@ js = js.replace(/catch \s*\{/g, 'catch (e) {');
         if (js.split(p.old).length !== 2) die('横屏回填补丁 #' + i + ' 锚点未找到或不唯一: ' + JSON.stringify(p.old.slice(0, 60)));
         js = js.replace(p.old, () => p.new);
     });
+    // 尾部残影记录所属阵营，NPC 残影沿用赤鳍邪蛟轮廓；玩家残影仍走白龙。
+    const ghostEnemyP = "                                accent: p.accent || '#ffffff',\n                                age: 0,";
+    const ghostEnemyPNew = "                                accent: p.accent || '#ffffff',\n                                isEnemy: p.kind !== 'player',\n                                age: 0,";
+    if (js.split(ghostEnemyP).length !== 2) die('NPC 残影：p 尾部记录锚点未找到或不唯一');
+    js = js.replace(ghostEnemyP, ghostEnemyPNew);
+    const ghostEnemyC = "            accent: c.accent || '#ffffff',\n            age: 0,";
+    const ghostEnemyCNew = "            accent: c.accent || '#ffffff',\n            isEnemy: c.kind !== 'player',\n            age: 0,";
+    if (js.split(ghostEnemyC).length < 2) die('NPC 残影：c 尾部记录锚点未找到');
+    js = js.split(ghostEnemyC).join(ghostEnemyCNew);
+    // 断尾绘制到这里才注入。尸体和断尾都从原有灰化结果取亮度，白龙的多色鳞纹随之一同变暗。
+    // 旧皮肤仍收到原来的 rgba 颜色和 alpha；附加参数只供白龙皮肤使用。
+    const bothEffects = (from, to) => {
+        const parts = js.split(from);
+        if (parts.length !== 3) die('白龙灰化：尸体/断尾锚点应各一处：' + from);
+        js = parts.join(to);
+    };
+    bothEffects('return { color: rgbStr(col, 1), alpha: alpha };',
+        "return { color: rgbStr(col, 1), alpha: alpha, whiteLevel: hex === '#ffffff' ? col[0] / 255 : 0 };");
+    const ghostTailCall = 'activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);';
+    if (js.split(ghostTailCall).length !== 2) die('NPC 残影：尾鳍调用锚点未找到或不唯一');
+    js = js.replace(ghostTailCall,
+        'dragonSkinFor(!!g.isEnemy).tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55, 0, fx.whiteLevel);');
+    const ghostSegmentCall = 'activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);';
+    if (js.split(ghostSegmentCall).length !== 2) die('NPC 残影：身段调用锚点未找到或不唯一');
+    js = js.replace(ghostSegmentCall,
+        'dragonSkinFor(!!g.isEnemy).segment(ctx, size, fx.color, ac.color, bodyAlpha, fx.whiteLevel);');
+    // 断尾残影同样把末节圆球让给尾鳍，避免尾鳍下再叠一颗圆球。
+    const ghostBeadAnchor = '            const size = CELL * 0.34 * (1 - i / (n * 6));\n            ctx.save();';
+    if (js.split(ghostBeadAnchor).length !== 2) die('白龙断尾：末节圆球锚点未找到或不唯一');
+    js = js.replace(ghostBeadAnchor,
+        '            if (i === n - 1 && hideTailBeadFor(dragonSkinFor(!!g.isEnemy), fx.whiteLevel > 0)) continue;\n' + ghostBeadAnchor);
     // 关键函数落位自检
     ['function wideViewCols(', 'function homeFit(', 'function homeLandLayout(', 'function drawHomeLand(', 'function overlayFit(',
      'function sideLayout(', 'function landHudLayout(', 'function ctrlLayout(', 'function drawHudLandscape(',
@@ -6984,6 +7044,7 @@ if (!REPLAY_DIAG) {
 // ============================================================
 {
     const REQUIRED_MARKERS = [
+        'DRAGON_SKINS.pearl = PEARL_DRAGON_SKIN;', 'let activeDragonSkin = PEARL_DRAGON_SKIN;',
         'const VICTORY_TUNE =', 'globalThis.__mazeTest.VICTORY_TUNE = VICTORY_TUNE;',
         'const OVERLAY_REPLAY =', 'app.replayShareReady',
         'globalThis.__mazeReplayShareArm =', 'globalThis.__mazeReplayShareFlush =',

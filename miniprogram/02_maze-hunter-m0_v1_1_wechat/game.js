@@ -6504,6 +6504,7 @@ class Game {
                                 tailDir: bl > 0 ? { x: bdx / bl, y: bdy / bl } : { x: -p.dir.x, y: -p.dir.y },
                                 color: p.color || '#ffffff',
                                 accent: p.accent || '#ffffff',
+                                isEnemy: p.kind !== 'player',
                                 age: 0,
                             });
                         if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
@@ -6675,6 +6676,7 @@ class Game {
             tailDir: bl > 0 ? { x: bdx / bl, y: bdy / bl } : { x: -c.dir.x, y: -c.dir.y },
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
+            isEnemy: c.kind !== 'player',
             age: 0,
         });
         if (c.kind === 'player') if (this.getLocalPlayer() && this.getLocalPlayer().cells.length >= 1) { if (this.getLocalPlayer().cells.length <= 1) { this.fruitTimer = 0; this.spawnFruit(); } else { this.fruitTimer = Math.min(this.fruitTimer, (TUNING.fruitIntervalMin + this.rng.next() * (TUNING.fruitIntervalMax - TUNING.fruitIntervalMin)) * TUNING.timeScale * fruitLengthScale(this.getLocalPlayer().cells.length)); } } // 尾部被击中：剩1头且场上无果立刻刷，>=2节按新节数重算
@@ -6858,6 +6860,7 @@ class Game {
             dir: { x: c.dir.x, y: c.dir.y },
             color: c.color || '#ffffff',
             accent: c.accent || '#ffffff',
+            isEnemy: c.kind !== 'player',
             age: 0,
             moveProgress: c.moveProgress || 0,
             isEnemy: c.kind !== 'player',
@@ -7501,8 +7504,356 @@ const CLASSIC_DRAGON_SKIN = {
     },
 };
 DRAGON_SKINS.classic = CLASSIC_DRAGON_SKIN;
-let activeDragonSkin = CLASSIC_DRAGON_SKIN;
-/** 换肤入口：setDragonSkin('classic') 恢复默认；setDragonSkin('名字', 皮肤对象) 注册并切换。 */
+// 构建时内联到经典皮肤之后。白龙按半径 100 画，沿用 drawCreature 的分节和朝向。
+const PEARL_DRAGON_SKIN = (() => {
+    const white = '#ffffff', ink = '#133456';
+
+    // 活体直接用原色。断尾和尸体才需要把每一处配色按原有进度压暗。
+    function shade(hex, light, opacity = 1) {
+        if (light === 1 && opacity === 1) return hex;
+        const rgb = hexRgb(hex);
+        return rgbStr([rgb[0] * light, rgb[1] * light, rgb[2] * light], opacity);
+    }
+    function stops(gradient, light, colors) {
+        for (let i = 0; i < colors.length; i++) {
+            gradient.addColorStop(i / (colors.length - 1), shade(colors[i], light));
+        }
+        return gradient;
+    }
+    function linear(ctx, light, x, y, u, v, ...colors) {
+        return stops(ctx.createLinearGradient(x, y, u, v), light, colors);
+    }
+    function pearl(ctx, light, x, y, radius, edge, middle) {
+        return stops(ctx.createRadialGradient(x, y, 0, x, y, radius), light, [white, white, middle, edge]);
+    }
+    function paint(ctx, fill, stroke, width) {
+        if (fill) {
+            ctx.closePath();
+            ctx.fillStyle = fill;
+            ctx.fill();
+        }
+        if (stroke) {
+            ctx.lineWidth = width;
+            ctx.strokeStyle = stroke;
+            ctx.stroke();
+        }
+    }
+    function oval(ctx, x, y, rx, ry, fill, rotation = 0, stroke, width) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rotation, 0, Math.PI * 2);
+        paint(ctx, fill, stroke, width);
+    }
+    function pair(ctx, draw) {
+        ctx.save();
+        draw();
+        ctx.scale(-1, 1);
+        draw();
+        ctx.restore();
+    }
+
+    function muzzle(ctx, light, open) {
+        const height = 11 + 34 * open, base = 69 - 7 * open, width = 30 + 7 * open;
+        oval(ctx, 0, base + height * 0.38, width + 7, height * 0.58 + 6, shade('#b2deed', light));
+        if (open <= 0.015) {
+            ctx.beginPath();
+            ctx.moveTo(-29, 68); ctx.quadraticCurveTo(0, 75, 29, 68); ctx.quadraticCurveTo(1, 98, -29, 68);
+            paint(ctx, shade('#3b405d', light));
+            ctx.beginPath();
+            ctx.moveTo(-12, 79); ctx.quadraticCurveTo(0, 73, 12, 79); ctx.quadraticCurveTo(0, 86, -12, 79);
+            paint(ctx, shade('#f69087', light));
+        } else {
+            const bottom = base + height;
+            ctx.beginPath();
+            ctx.moveTo(-width, base); ctx.quadraticCurveTo(0, base - 14 * open, width, base);
+            ctx.bezierCurveTo(width - 2, base + height * 0.6, 18, bottom, 0, bottom);
+            ctx.bezierCurveTo(-18, bottom, -width + 2, base + height * 0.6, -width, base);
+            paint(ctx, linear(ctx, light, 0, base, 0, bottom, '#511f3f', '#9a3750', '#ff7c69'), shade('#402a46', light), 4.6);
+            ctx.beginPath();
+            ctx.moveTo(-18, bottom - height * 0.23);
+            ctx.quadraticCurveTo(0, bottom - height * 0.56, 18, bottom - height * 0.23);
+            ctx.quadraticCurveTo(0, bottom + height * 0.08, -18, bottom - height * 0.23);
+            paint(ctx, shade('#ffaf9a', light));
+            pair(ctx, () => {
+                ctx.beginPath();
+                ctx.moveTo(14, base + 1); ctx.lineTo(28, base - 2);
+                ctx.quadraticCurveTo(25, base + 9 + 7 * open, 19, base + 10 + 7 * open);
+                paint(ctx, shade(white, light));
+            });
+        }
+        // 张嘴时鼻吻微抬，保留上唇的弧线。
+        ctx.save();
+        ctx.translate(0, -open * 5);
+        ctx.beginPath();
+        ctx.moveTo(-44, 59); ctx.bezierCurveTo(-44, 40, -26, 33, -10, 38);
+        ctx.quadraticCurveTo(0, 41, 10, 38); ctx.bezierCurveTo(26, 33, 44, 40, 44, 59);
+        ctx.quadraticCurveTo(42, 72, 26, 74); ctx.quadraticCurveTo(13, 76, 0, 70);
+        ctx.quadraticCurveTo(-13, 76, -26, 74); ctx.quadraticCurveTo(-42, 72, -44, 59);
+        paint(ctx, linear(ctx, light, 0, 37, 0, 75, '#fdffff', '#d5f4ff', '#a4dce8'), shade('#699fb6', light), 3.2);
+        pair(ctx, () => {
+            oval(ctx, 19, 53, 8.2, 5.9, shade('#315d78', light), -0.42);
+            ctx.beginPath(); ctx.moveTo(13, 45); ctx.quadraticCurveTo(19, 41, 26, 44);
+            paint(ctx, null, shade(white, light), 3.7);
+        });
+        ctx.beginPath(); ctx.moveTo(-33, 66); ctx.quadraticCurveTo(-22, 81, 0, 70); ctx.quadraticCurveTo(22, 81, 33, 66);
+        paint(ctx, null, shade(ink, light), 5.5);
+        ctx.restore();
+        if (open > 0.12) {
+            const y = 96 + 38 * open, radius = 33 * open;
+            const glow = ctx.createRadialGradient(0, y, 0, 0, y, radius);
+            glow.addColorStop(0, 'rgba(255,190,71,0.4)');
+            glow.addColorStop(0.5, 'rgba(255,190,71,0.098)');
+            glow.addColorStop(1, 'rgba(255,190,71,0)');
+            oval(ctx, 0, y, radius, radius, glow);
+            oval(ctx, 0, y, 12 * open, 12 * open, '#fff5a8', 0, '#ffb952', 3);
+            oval(ctx, -2, y - 2, 7 * open, 7 * open, shade(white, light));
+        }
+    }
+
+    function head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy, light = color === white ? 1 : 0) {
+        if (isEnemy || !light) {
+            return CLASSIC_DRAGON_SKIN.head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
+        }
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.scale(-size / 100, -size / 100); // 画稿鼻尖朝 +Y，游戏局部前方为 -Y。
+        oval(ctx, 0, 0, 99, 99, pearl(ctx, light, -24, -29, 135, '#96d4ee', '#e7f9ff'), 0, shade('#93dcff', light), 5.5);
+        clearShadow(ctx);
+        pair(ctx, () => {
+            ctx.beginPath(); ctx.moveTo(42, -65); ctx.bezierCurveTo(45, -85, 69, -84, 77, -111);
+            ctx.bezierCurveTo(96, -92, 90, -62, 71, -54); ctx.bezierCurveTo(59, -48, 47, -53, 42, -65);
+            paint(ctx, linear(ctx, light, 56, -101, 76, -54, '#fff6a2', '#ffd04d', '#ed9236'), shade('#ad672e', light), 4.2);
+            ctx.beginPath(); ctx.moveTo(52, -70); ctx.quadraticCurveTo(69, -83, 77, -99); ctx.quadraticCurveTo(76, -77, 58, -66);
+            paint(ctx, shade('#fff7c4', light));
+        });
+        ctx.beginPath(); ctx.moveTo(-26, -63); ctx.quadraticCurveTo(0, -49, 26, -63);
+        ctx.quadraticCurveTo(19, -41, 0, -34); ctx.quadraticCurveTo(-19, -41, -26, -63);
+        paint(ctx, linear(ctx, light, 0, -64, 0, -35, '#edfaff', '#92dcf0'));
+        pair(ctx, () => {
+            oval(ctx, 45, 10, 23.8, 29, shade(ink, light), 0.08);
+            oval(ctx, 45, 13, 18.6, 22, linear(ctx, light, 41, -8, 44, 35, '#15294a', '#125a92', '#20bdd1', '#95ffed'));
+            oval(ctx, 43, 8, 12.8, 17.5, shade('#0b2744', light));
+            oval(ctx, 38, 0, 7.5, 7.5, shade(white, light));
+            oval(ctx, 51, 16, 3.1, 3.1, shade(white, light));
+            ctx.beginPath(); ctx.moveTo(21, 9); ctx.bezierCurveTo(19, -12, 33, -25, 49, -22);
+            ctx.quadraticCurveTo(63, -20, 74, -25); ctx.quadraticCurveTo(71, -12, 62, -9); ctx.quadraticCurveTo(36, -24, 21, 9);
+            paint(ctx, shade(ink, light));
+            oval(ctx, 69, 42, 12, 5, shade('#89cadd', light, 0.612), -0.33);
+        });
+        if (showMouth) muzzle(ctx, light, Math.min(1, Math.max(0, shootFlash || 0)));
+        ctx.restore();
+    }
+
+    function segment(ctx, size, color, accent, alpha, light = color === white ? 1 : 0) {
+        if (!light) return CLASSIC_DRAGON_SKIN.segment(ctx, size, color, accent, alpha);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.scale(size / 100, size / 100);
+        oval(ctx, 0, 0, 99, 114, pearl(ctx, light, -32, -46, 166, '#85cadf', '#e1f8ff'), 0, shade('#b6e6fd', light), 3);
+        clearShadow(ctx);
+        ctx.beginPath(); ctx.moveTo(-86, -7); ctx.quadraticCurveTo(-34, 24, 0, -5); ctx.quadraticCurveTo(34, 24, 86, -7);
+        ctx.quadraticCurveTo(65, 48, 0, 71); ctx.quadraticCurveTo(-65, 48, -86, -7);
+        paint(ctx, linear(ctx, light, 0, -4, 0, 74, '#c8f6fb', '#65c3dd', '#58afca'));
+        ctx.beginPath(); ctx.moveTo(-86, -7); ctx.quadraticCurveTo(-33, 39, 0, 19); ctx.quadraticCurveTo(33, 39, 86, -7);
+        ctx.quadraticCurveTo(46, 21, 0, -5); ctx.quadraticCurveTo(-46, 21, -86, -7);
+        paint(ctx, shade('#f4feff', light));
+        ctx.beginPath(); ctx.moveTo(-24, -27); ctx.quadraticCurveTo(-17, -46, 0, -57); ctx.quadraticCurveTo(17, -46, 24, -27);
+        ctx.quadraticCurveTo(14, -12, 0, -7); ctx.quadraticCurveTo(-14, -12, -24, -27);
+        paint(ctx, linear(ctx, light, 0, -57, 0, -7, '#ffe784', '#efa84a'));
+        oval(ctx, -47, -68, 22, 9, shade(white, light), -0.64);
+        ctx.restore();
+    }
+
+    function tail(ctx, end, bx, by, base, color, alpha, phase = 0, light = color === white ? 1 : 0) {
+        if (!light) return CLASSIC_DRAGON_SKIN.tail(ctx, end, bx, by, base, color, alpha);
+        if (!bx && !by) return; // 单头或出生时各节重叠，还没有尾向。
+        // 尾巴只占末节这一格：整枚尾鳍（含侧鳍和中央尾羽）以末节中心为圆心，
+        // 最宽/最长都压在 24px 格内，拐弯跟着末节原地转，不再甩到隔壁格。
+        const unit = Math.min(base, CELL * 0.24) / 100;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, alpha * 1.77);
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.translate(end.x, end.y);
+        ctx.rotate(Math.atan2(-bx, by));
+        ctx.scale(unit, unit);
+        ctx.translate(0, -208.5); // 尾鳍造型包围盒中心挪到末节中心，整枚居中不越格。
+        clearShadow(ctx);
+        const rim = shade('#5697ad', light);
+        pair(ctx, () => {
+            ctx.beginPath(); ctx.moveTo(8, 44); ctx.bezierCurveTo(65, 132, 140, 77, 173, 157);
+            ctx.bezierCurveTo(141, 146, 133, 176, 163, 215); ctx.bezierCurveTo(94, 199, 49, 271, 22, 187);
+            ctx.quadraticCurveTo(8, 146, 8, 44);
+            paint(ctx, linear(ctx, light, 46, 94, 125, 214, '#60b8d1', '#b0f5f8', '#fcffff', '#98e5ed'), rim, 7);
+            ctx.beginPath(); ctx.moveTo(40, 113); ctx.bezierCurveTo(88, 156, 128, 114, 158, 147);
+            ctx.bezierCurveTo(134, 138, 106, 190, 40, 113);
+            paint(ctx, shade('#ffbf54', light));
+            ctx.beginPath(); ctx.moveTo(39, 151); ctx.bezierCurveTo(67, 193, 104, 157, 139, 194);
+            ctx.bezierCurveTo(106, 175, 65, 238, 39, 151);
+            paint(ctx, shade('#67bdd0', light));
+        });
+        const tip = 18 + 19.5 * Math.sin(phase);
+        ctx.beginPath(); ctx.moveTo(0, 41); ctx.bezierCurveTo(18, 122, 103, 172, 57, 264);
+        ctx.quadraticCurveTo(32, 318, tip, 376); ctx.bezierCurveTo(-68, 333, -96, 275, -56, 192);
+        ctx.quadraticCurveTo(-8, 105, 0, 41);
+        paint(ctx, linear(ctx, light, 0, 87, 0, 363, '#47a6c0', '#9fe8f3', '#f9ffff', '#abebef'), rim, 7);
+        ctx.beginPath(); ctx.moveTo(0, 132); ctx.bezierCurveTo(13, 185, 65, 212, 24, 280);
+        ctx.quadraticCurveTo(5, 307, tip, 358); ctx.bezierCurveTo(-44, 297, -61, 261, -28, 200);
+        paint(ctx, linear(ctx, light, 0, 140, 0, 340, '#ffd85e', '#ffaf42', '#fff1ac'));
+        ctx.beginPath(); ctx.moveTo(-11, 184); ctx.quadraticCurveTo(-47, 252, -14, 288);
+        paint(ctx, null, shade('#fff6cd', light), 8);
+        ctx.restore();
+    }
+    return { head, segment, tail };
+})();
+DRAGON_SKINS.pearl = PEARL_DRAGON_SKIN;
+// 试画专用。局部正脸朝下，绘制时转回游戏的 -Y；尾尖朝向局部 +Y。
+const NPC_DRAGON_SKIN = (() => {
+  const cell = CELL;
+  const palettes = {
+    '#ff5d73': ['#ff5d73','#ffabb0','#ff354d','#c51043','#720f39','#ff8591','#73102b'],
+    '#ffcf5a': ['#ffcf5a','#ffe697','#ffa62b','#d85c13','#792225','#ffe099','#9f4012'],
+    '#5ce08a': ['#5ce08a','#acfbb5','#17c975','#008563','#083747','#85ffc0','#046150']
+  };
+  const ink = '#250e27', cream = '#fff8d9';
+  function draw(c, color, accent, alpha, size, painter) {
+    // 活体 NPC 用红/黄/绿主题色；尸体与残影传入 rgb(...) 灰化色时，整套纹样同步保持灰色。
+    const fallback = color && color.indexOf('rgb') === 0 ? [color,color,color,color,color,color,color] : palettes['#ff5d73'];
+    const [main,hi,rich,shade,deep,edge,mark] = palettes[color] || fallback;
+    c.save();
+    c.globalAlpha = alpha;
+    c.shadowColor = 'rgba(0,0,0,0)'; c.shadowBlur = c.shadowOffsetX = c.shadowOffsetY = 0;
+    c.lineJoin = c.lineCap = 'round';
+    c.scale(size / 100, size / 100);
+    function stops(g, colors) {
+      colors.forEach((v,i) => g.addColorStop(i/(colors.length-1), v)); return g;
+    }
+    const linear = (a,b,d,e,...cols) => stops(c.createLinearGradient(a,b,d,e),cols);
+    const radial = (x,y,r,...cols) => stops(c.createRadialGradient(x,y,0,x,y,r),cols);
+    function paint(fill,stroke,width) {
+      if (fill) { c.closePath(); c.fillStyle=fill; c.fill(); }
+      if (stroke) { c.lineWidth=width; c.strokeStyle=stroke; c.stroke(); }
+    }
+    function path(p,fill,stroke,width) {
+      c.beginPath(); c.moveTo(p[0],p[1]);
+      for (let i=2; i<p.length;) {
+        if (p[i]==='C') {c.bezierCurveTo(p[i+1],p[i+2],p[i+3],p[i+4],p[i+5],p[i+6]);i+=7;}
+        else if (p[i]==='Q') {c.quadraticCurveTo(p[i+1],p[i+2],p[i+3],p[i+4]);i+=5;}
+        else {c.lineTo(p[i],p[i+1]);i+=2;}
+      }
+      paint(fill,stroke,width);
+    }
+    function oval(x,y,rx,ry,fill,angle=0,stroke,width) {
+      c.beginPath(); c.ellipse(x,y,rx,ry,angle,0,Math.PI*2); paint(fill,stroke,width);
+    }
+    function mirror(f) { c.save();f();c.scale(-1,1);f();c.restore(); }
+    painter({main,hi,rich,shade,deep,edge,mark,accent,linear,radial,path,oval,mirror});
+    c.restore();
+  }
+  function head(c,size,color,accent,alpha,showMouth,shootFlash) {
+    const fire = Math.max(0,Math.min(1,shootFlash||0));
+    draw(c,color,accent,alpha,-size,({main,hi,rich,shade,deep,edge,mark,linear,radial,path:p,oval:o,mirror:both})=>{
+      // 现版后脑双粉鳍：保持原先的高度和根部间距，鳍面加一条折线。
+      both(()=>{
+        p([37,-65,'Q',71,-86,85,-148,'Q',97,-116,90,-83,100,-93,'Q',97,-55,68,-42],
+          linear(58,-145,85,-50,'#ffc9b0','#ff798b','#e8235f','#910f46'),ink,6);
+        p([54,-76,'Q',80,-109,85,-140,'Q',88,-100,73,-78,88,-85,'Q',77,-69,68,-62], '#ffafaf');
+        p([52,-72,'Q',75,-100,85,-136,'Q',81,-91,66,-69], '#fff3df');
+      });
+      o(0,0,98,98,radial(-24,-48,151,hi,main,rich,shade,deep),0,ink,7);
+      o(0,0,94.5,94.5,null,0,edge,3.8);
+      p([-89,-26,'C',-74,-89,10,-114,62,-65,'Q',6,-91,-32,-58,'Q',-68,-51,-89,-26],
+        linear(-47,-93,-12,-39,'rgba(255,250,236,.60)','rgba(255,243,231,.02)'));
+      o(-45,-68,16,5,'rgba(255,252,225,.72)',-0.46);
+      o(-65,-54,4.5,3.1,'rgba(255,252,225,.75)',-0.62);
+      // 额心一道倒焰，与每颗身珠的纹样同向。
+      p([-24,-63,'Q',-12,-56,-8,-57,0,-79,8,-57,'Q',17,-59,24,-63,'Q',10,-45,0,-33,'Q',-10,-45,-24,-63],shade);
+      p([0,-64,6,-53,0,-41,-6,-53],accent);
+      both(()=>{
+        // 暗红颧纹与外眼角相接，保持面颊的圆形轮廓。
+        p([27,20,'Q',65,17,86,-11,'Q',85,13,66,26,81,21,'Q',74,38,51,44,42,35],mark);
+        p([51,33,'Q',66,29,76,21,'Q',68,33,55,37],edge);
+        // 上眼睑从鼻梁向两侧抬，瞳仁内收。游戏尺寸保留大块金色。
+        p([3,7,'C',20,-18,50,-16,77,-42,'C',86,-6,74,24,39,29,'Q',15,31,3,7],ink);
+        p([13,7,'Q',43,-5,71,-25,'C',69,9,39,32,13,7],
+          linear(37,-13,49,19,'#ff9b17','#ffde34','#fffda7','#fffde2'));
+        p([18,10,'Q',48,22,67,-12,'Q',52,27,26,16],cream);
+        p([35,-3,'Q',37,-6,44,-8,'Q',47,5,36,17,'Q',31,10,35,-3], '#280e19');
+        o(37,0,3.2,3.3,'#fffedd');
+        p([2,3,'C',10,-25,40,-13,66,-48,63,-35,'Q',78,-38,84,-50,'C',84,-27,49,-15,31,-5,'Q',14,4,7,12],ink);
+        p([13,-10,'Q',34,-16,52,-28,'Q',40,-15,13,-10],mark);
+      });
+      if (!showMouth) return;
+      // 嘴角上挑，前牙露在下唇外。吐弹时下颌下移，眼睛和眉弓位置不动。
+      const bottom=78+29*fire, corner=34+5*fire;
+      p([-61,corner+3,'Q',-44,55+fire*4,0,48,'Q',43,54+fire*4,64,corner-3,
+         'C',50,63+fire*27,28,bottom,0,bottom,'C',-32,bottom,-48,62+fire*25,-61,corner+3],
+        linear(0,48,0,bottom,ink,'#400d28','#971537'),ink,6);
+      p([-28,bottom-9-fire*4,'Q',1,bottom-23-fire*7,28,bottom-10-fire*4,'Q',2,bottom+5,-28,bottom-9-fire*4], '#ff5671');
+      both(()=>{
+        p([14,bottom-4,23,bottom-16-fire*2,29,bottom-8,'Q',24,bottom-4,14,bottom-4],cream,ink,2.6);
+        p([22,49,'Q',34,49,47,43,'Q',44,66+fire*6,28,77+fire*7,'Q',31,59,22,49],
+          linear(35,45,31,76,'#e5bca2','#fff5cc','#ffffff'),ink,3.8);
+        p([28,52,39,49,'Q',38,56,33,63,'Q',32,56,28,52],'#fff');
+      });
+      // 短吻，双鼻孔与咧嘴的边界相接。
+      p([-27,42,'Q',-26,24,-12,25,'Q',0,29,12,25,'Q',26,24,27,42,'Q',15,54,0,49,'Q',-15,54,-27,42],
+        linear(0,25,0,53,hi,main,rich,shade),mark,3);
+      both(()=>{o(12,38,6.6,4.1,ink,-0.59);});
+      if (fire>0.04) {
+        const y=93+37*fire;
+        o(0,y,53*fire,53*fire,radial(0,y,53*fire,'#fff9bd','#ffc547ad','#ff412200'));
+        o(0,y,19*fire,19*fire,radial(-5,y-6,25*fire,'#fff','#fff8a4','#ffc132','#ff5830'),0,'#ffe699',3*fire);
+        o(-5,y-5,7*fire,7*fire,'#ffffea');
+      }
+    });
+  }
+  function segment(c,size,color,accent,alpha) {
+    draw(c,color,accent,alpha,size,({main,hi,rich,shade,deep,edge,mark,linear,radial,path:p,oval:o,mirror:both})=>{
+      o(0,0,97,112,radial(-26,-48,166,hi,main,rich,shade,deep),0,ink,7);
+      o(0,0,93,108,null,0,edge,4);
+      // 不加外刺。原版的浅色长斑拉出尖角，左右各压一道向后的鳞纹。
+      p([-85,-21,'Q',-57,10,-28,5,-45,-14,'Q',-16,-3,0,17,'Q',16,-3,45,-14,28,5,'Q',57,10,85,-21,
+         'Q',74,25,39,38,48,22,'Q',17,38,0,78,'Q',-17,38,-48,22,-39,38,'Q',-74,25,-85,-21],
+        linear(0,-20,0,78,shade,mark,deep));
+      both(()=>{p([10,26,'Q',20,14,38,10,'Q',22,21,10,37],hi);});
+      p([0,-78,'C',5,-53,36,-45,17,-19,'Q',12,-11,0,0,'Q',-10,-10,-17,-19,'C',-35,-46,-6,-54,0,-78],
+        linear(0,-74,0,0,'#fffdea',accent,edge));
+      o(-43,-66,24,9,'rgba(255,255,241,.59)',-0.76);
+      o(-65,-38,6,5,'rgba(255,255,241,.64)');
+    });
+  }
+  function tail(c,end,bx,by,base,color,alpha,phase=0) {
+    if (!bx && !by) return;
+    c.save(); c.translate(end.x,end.y);c.rotate(Math.atan2(-bx,by));
+    draw(c,color,'#fffada',Math.min(1,alpha*1.79),cell*.426,({main,hi,rich,shade,deep,edge,mark,linear,radial,path:p,oval:o,mirror:both})=>{
+      // 一枚完整短尾：尾根露出半颗珠，三片鳍各占一个清晰轮廓。
+      const sway = Math.sin(phase)*6;
+      o(0,-42,46,50,radial(-13,-71,87,hi,main,rich,shade),0,ink,6);
+      o(-16,-69,12,5,'#ffffffac',-.48);
+      both(()=>{
+        p([6,-40,'C',34,-54,56,-45,79,-34,69,-27,'Q',94,0,86,47,'Q',58,21,24,23,7,1],
+          linear(25,-50,64,38,hi,main,rich,shade),ink,6);
+        p([18,-36,'Q',41,-48,69,-34,58,-30,'Q',79,-17,82,22,'Q',61,-21,18,-36],hi);
+        p([24,-19,'Q',63,-12,77,27,'Q',47,6,23,14],mark);
+        p([48,2,'Q',65,11,77,27,'Q',59,16,44,13],edge);
+        p([70,-8,'Q',82,7,84,36,70,16],cream);
+      });
+      p([0,-65,'Q',17,-36,34,-23,24,-20,'Q',40,-1,50,35,29,26,'Q',27,66,sway,98,
+        'Q',-27,66,-29,26,-50,35,'Q',-40,-1,-24,-20,-34,-23,'Q',-17,-36,0,-65],
+        linear(0,-60,0,94,hi,main,rich,shade,deep),ink,6);
+      p([0,-54,0,16,sway,91,'Q',-22,56,-22,16,-38,23,'Q',-21,-17,0,-54],edge);
+      p([0,-32,'Q',24,-2,25,12,13,7,'Q',14,50,sway,80,'Q',-14,50,-13,7,-25,12,'Q',-20,-5,0,-32],mark);
+      p([0,-23,'Q',14,0,11,23,'Q',8,55,sway,87,'Q',-10,52,-11,21,'Q',-13,-2,0,-23],linear(0,-23,0,85,cream,'#ffde63','#ff993c',cream));
+      p([0,-16,-1,21,sway,67,'Q',-14,7,0,-16],'#fff5b2');
+    });
+    c.restore();
+  }
+  return {head,segment,tail};
+})();
+DRAGON_SKINS.npc = NPC_DRAGON_SKIN;
+let activeDragonSkin = PEARL_DRAGON_SKIN;
+/** 换肤入口：setDragonSkin('pearl') 恢复默认；setDragonSkin('classic') 切回旧版。 */
 function setDragonSkin(name, skin) {
     if (skin) DRAGON_SKINS[name] = skin;
     const s = DRAGON_SKINS[name];
@@ -7513,9 +7864,19 @@ function setDragonSkin(name, skin) {
     activeDragonSkin = s;
     return true;
 }
+/** 默认 pearl 下，NPC 使用赤鳍邪蛟；显式切回 classic 时，所有龙恢复经典画法。 */
+function dragonSkinFor(isEnemy) {
+    return isEnemy && activeDragonSkin === PEARL_DRAGON_SKIN ? NPC_DRAGON_SKIN : activeDragonSkin;
+}
+/** 皮肤自带尾根珠 → 末节那一格交给完整尾鳍，不再垫圆球。
+ *  赤鳍邪蛟恒真（尾根自带半颗珠）；白龙只在白色为真（非白色在皮肤内部退回经典画法，经典要那颗球）。 */
+function hideTailBeadFor(skin, white) {
+    if (skin === NPC_DRAGON_SKIN) return true;
+    return skin === PEARL_DRAGON_SKIN && !!white;
+}
 /** 兼容旧调用：转发到当前皮肤。 */
 function drawHeadShape(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy) {
-    activeDragonSkin.head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
+    dragonSkinFor(!!isEnemy).head(ctx, size, color, accent, alpha, showMouth, shootFlash, isEnemy);
 }
 /** 生物身体：每节带渐变高光的六边形甲片 + 头部复眼，星际虫巢原创造型。 */
 function drawCreature(ctx, c, time, debug) {
@@ -7533,6 +7894,7 @@ function drawCreature(ctx, c, time, debug) {
         clearShadow(ctx);
         ctx.restore();
     }
+    const skin = dragonSkinFor(c.kind !== 'player');
     // 出生预警：闪烁真龙头（朝向落地首步方向），3 秒后落地
     if (c.warning > 0) {
         const hx = (c.cells[0].x + 0.5) * CELL;
@@ -7566,10 +7928,15 @@ function drawCreature(ctx, c, time, debug) {
     tx /= tl; ty /= tl;
     const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
+    const tailPhase = time * 4 + (n - 1) * 0.8;
+    const tailTipSway = Math.sin(tailPhase) * CELL * 0.05 * (n > 1 ? 1 : 0);
+    const tailAnchor = { x: tailEnd.x - ty * tailTipSway, y: tailEnd.y + tx * tailTipSway };
     ctx.save();
     ctx.shadowColor = c.color;
     ctx.shadowBlur = 6;
-    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, c.color, c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55);
+    // 尾尖沿用末节摆动的相位，只改变装饰轮廓。
+    skin.tail(ctx, tailAnchor, backX, backY, tailBase, c.color,
+        c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 0.55, tailPhase);
     ctx.restore();
     // 龙头朝向：头走在 trail[0]→trail[1] 的插值段上，路口格刚改向时不能立刻把嘴拧 90°；
     // 只有头真正进入新方向那一格（trail[0] 与 trail[1] 沿当前 dir 对齐）才转向，否则沿来路直行。
@@ -7581,7 +7948,10 @@ function drawCreature(ctx, c, time, debug) {
     // 等头真正进入新方向的下一格，step 与新 dir 对齐，才顺滑转过去。
     const headDir = aligned ? c.dir : (stepX || stepY ? { x: stepX, y: stepY } : c.dir);
     // 身段：尾→头逐节绘制
+    // 细化皮肤（白龙/赤鳍邪蛟）自带尾根珠：末节那一格交给完整尾鳍，尾鳍居中压在本格上，不再额外垫一颗圆球。
+    const hideTailBead = n > 1 && hideTailBeadFor(skin, c.color === '#ffffff');
     for (let i = n - 1; i >= 0; i--) {
+        if (hideTailBead && i === n - 1) continue;
         const p = pts[i];
         const nx = i > 0 ? pts[i - 1] : { x: p.x + headDir.x * CELL, y: p.y + headDir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
@@ -7597,9 +7967,9 @@ function drawCreature(ctx, c, time, debug) {
         ctx.shadowBlur = i === 0 ? 12 : 6;
         const headAlpha = c.invincible > 0 ? 0.45 + 0.4 * Math.sin(time * 22) : 1 - i / (n * 2.4);
         if (i === 0) {
-            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 当前皮肤的头（含吐弹嘴）；NPC 的 kind 是 hunter/drifter/ambusher，不是 enemy
+            drawHeadShape(ctx, size, c.color, c.accent, headAlpha, true, (c.shootFlash || 0) / 0.18, c.kind !== 'player'); // 玩家 pearl / NPC 赤鳍邪蛟
         } else {
-            activeDragonSkin.segment(ctx, size, c.color, c.accent, headAlpha);
+            skin.segment(ctx, size, c.color, c.accent, headAlpha);
         }
         ctx.restore();
     }
@@ -7630,13 +8000,14 @@ function corpseColor(hex, age) {
         col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35];
         alpha = 1 - k;
     }
-    return { color: rgbStr(col, 1), alpha: alpha };
+    return { color: rgbStr(col, 1), alpha: alpha, whiteLevel: hex === '#ffffff' ? col[0] / 255 : 0 };
 }
 /** 画一具尸体：几何同 drawCreature，但颜色灰化并按阶段渐隐。 */
 function drawCorpse(ctx, corpse) {
     const cells = corpse.cells;
     const n = cells.length;
     if (!n) return;
+    const skin = dragonSkinFor(!!corpse.isEnemy);
     const fx = corpseColor(corpse.color, corpse.age);
     const ac = corpseColor(corpse.accent, corpse.age);
     const pts = [];
@@ -7656,9 +8027,12 @@ function drawCorpse(ctx, corpse) {
     const backX = -tx, backY = -ty;
     const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
     ctx.save();
-    activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);
+    skin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55, 0, fx.whiteLevel);
     ctx.restore();
+    // 细化皮肤的尸体同样把末节圆球让给尾鳍，灰化鳞纹仍随 whiteLevel 一起变暗。
+    const hideTailBead = n > 1 && hideTailBeadFor(skin, fx.whiteLevel > 0);
     for (let i = n - 1; i >= 0; i--) {
+        if (hideTailBead && i === n - 1) continue;
         const p = pts[i];
         const nx = i > 0 ? pts[i - 1] : { x: p.x + corpse.dir.x * CELL, y: p.y + corpse.dir.y * CELL };
         const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
@@ -7668,9 +8042,9 @@ function drawCorpse(ctx, corpse) {
         ctx.rotate(angle + Math.PI / 2);
         const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
         if (i === 0) {
-            activeDragonSkin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy); // 尸体头也用当前皮肤（不张嘴）
+            skin.head(ctx, size, fx.color, ac.color, fx.alpha, true, 0, !!corpse.isEnemy, fx.whiteLevel);
         } else {
-            activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
+            skin.segment(ctx, size, fx.color, ac.color, bodyAlpha, fx.whiteLevel);
         }
         ctx.restore();
     }
@@ -7691,7 +8065,7 @@ function tailGhostColor(hex, age) {
         col = [src[0] * 0.35, src[1] * 0.35, src[2] * 0.35];
         alpha = 1 - k;
     }
-    return { color: rgbStr(col, 1), alpha: alpha };
+    return { color: rgbStr(col, 1), alpha: alpha, whiteLevel: hex === '#ffffff' ? col[0] / 255 : 0 };
 }
 /** 画尾部残影：真实尾巴节段（activeDragonSkin.segment/tail，同 drawCorpse 画法），按阶段渐灰渐隐（老泡儿 2026-12-28）。 */
 function drawTailGhosts(ctx, ghosts) {
@@ -7719,18 +8093,19 @@ function drawTailGhosts(ctx, ghosts) {
         }
         const tailBase = CELL * 0.3 * (1 - (n - 1) / (n * 6));
         ctx.save();
-        activeDragonSkin.tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55);
+        dragonSkinFor(!!g.isEnemy).tail(ctx, tailEnd, backX, backY, tailBase, fx.color, fx.alpha * 0.55, 0, fx.whiteLevel);
         ctx.restore();
         for (let i = n - 1; i >= 0; i--) {
             const p = pts[i];
             const nx = i > 0 ? pts[i - 1] : { x: p.x - (g.tailDir ? g.tailDir.x : g.dir.x) * CELL, y: p.y - (g.tailDir ? g.tailDir.y : g.dir.y) * CELL }; // 单节残影长轴沿尾节实际走向（-tailDir 指向身体），转弯时不用头方向 dir（会差 90° 横竖颠倒）
             const angle = Math.atan2(nx.y - p.y, nx.x - p.x);
+            if (i === n - 1 && hideTailBeadFor(dragonSkinFor(!!g.isEnemy), fx.whiteLevel > 0)) continue;
             const size = CELL * 0.34 * (1 - i / (n * 6));
             ctx.save();
             ctx.translate(p.x, p.y);
             ctx.rotate(angle + Math.PI / 2);
             const bodyAlpha = fx.alpha * (1 - i / (n * 2.4));
-            activeDragonSkin.segment(ctx, size, fx.color, ac.color, bodyAlpha);
+            dragonSkinFor(!!g.isEnemy).segment(ctx, size, fx.color, ac.color, bodyAlpha, fx.whiteLevel);
             ctx.restore();
         }
     }

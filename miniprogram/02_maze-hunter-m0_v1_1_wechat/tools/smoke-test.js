@@ -1104,15 +1104,19 @@ ok('失败结算音效：泄气泡泡（老泡儿 2026-12-28 选定试听台 def
     assert((src.match(/bubbleBlip\(700, 0\.16, 0\.60, 450, 0\.04, 9, 0\)/g) || []).length === 2, 'lose 应为同一套泄气泡泡音（death/lose 各一份）');
 });
 
-ok('龙皮肤系统：可注册/切换/恢复默认，换肤不碰玩法', () => {
+ok('龙皮肤系统：可注册/切换/恢复默认，默认白龙细化版且保留经典皮肤', () => {
     const t = sandbox.__mazeTest;
     assert(t && t.setDragonSkin && t.DRAGON_SKINS, '应暴露换肤接口与注册表');
-    assert(t.DRAGON_SKINS.classic, '应内置 classic 默认皮肤');
+    assert(t.DRAGON_SKINS.classic, '应保留 classic 经典皮肤');
+    assert(t.DRAGON_SKINS.pearl && t.DRAGON_SKINS.pearl.head && t.DRAGON_SKINS.pearl.segment && t.DRAGON_SKINS.pearl.tail,
+        '应内置 pearl 白龙细化版皮肤');
+    assert(src.includes('let activeDragonSkin = PEARL_DRAGON_SKIN;'), '默认皮肤应指向白龙细化版');
     // 造一个最小合法皮肤（三个函数都在）
     const stub = { head() {}, segment() {}, tail() {} };
     assert(t.setDragonSkin('test-skin', stub) === true, '注册并切换皮肤应成功');
     assert(t.DRAGON_SKINS['test-skin'] === stub, '皮肤应进注册表');
     assert(t.setDragonSkin('classic') === true, '切回 classic 应成功');
+    assert(t.setDragonSkin('pearl') === true, '恢复默认 pearl 应成功');
     // 非法皮肤（缺方法）应拒绝且不破坏当前皮肤
     assert(t.setDragonSkin('bad', { head() {} }) === false, '缺方法的皮肤应被拒绝');
 });
@@ -4769,11 +4773,18 @@ ok('尾部残影单节朝向沿尾节实际走向（老泡儿 2026-12-29 报：�
             get(t, k) {
                 if (k === 'rotate') return (a) => rec.push(['rotate', a]);
                 if (k === 'ellipse') return (...a) => rec.push(['ellipse', ...a]);
+                if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
                 return () => {};
             },
             set() { return true; },
         });
-        T.drawTailGhosts(ctx, [{ cells: [{ x: 5, y: 10 }], dir, tailDir, color: '#ffffff', accent: '#ffffff', age: 0 }]);
+        // 这里验证的是残影朝向的几何，不依赖默认皮肤（默认已换为白龙细化版）。
+        T.setDragonSkin('classic');
+        try {
+            T.drawTailGhosts(ctx, [{ cells: [{ x: 5, y: 10 }], dir, tailDir, color: '#ffffff', accent: '#ffffff', age: 0 }]);
+        } finally {
+            T.setDragonSkin('pearl');
+        }
         return rec;
     };
     // 转弯：dir 横向、尾节实际走向竖向 → 长轴应竖向（rotate≈0 或 ≈π，非 ±π/2）
@@ -4841,12 +4852,143 @@ ok('行走中龙尾轻微左右摇摆（老泡儿 2026-12-29：尾巴行走时�
         return rec;
     };
     const a = probe(0), b = probe(1.2);
-    // 尾节（i=2，最后画的第一个 translate）应随时间摆动：x 偏移变化
-    const tailA = a[0], tailB = b[0];
+    // 默认白龙皮肤先画长尾鳍：tail 内部有两次 translate（尾端锚点 + 尾鳍居中偏移），
+    //   尾端锚点 rec[0] 应随末节摆动。
+    const finA = a[0], finB = b[0];
+    assert(Math.abs(finA[1] - finB[1]) > 0.3, '尾鳍锚点应随末节左右摆动（x 偏移差 >0.3），实为 ' + finA[1].toFixed(3) + ' vs ' + finB[1].toFixed(3));
+    // 白龙细化版把末节圆球让给尾鳍，所以 3 节只画 2 个身段 translate（尾鳍偏移 x=0 已剔除）：
+    //   剩下的是最后一颗身球（i=1）和头（i=0）。
+    const bodyA = a.slice(1).filter((r) => r[1] > 1), bodyB = b.slice(1).filter((r) => r[1] > 1);
+    assert(bodyA.length === 2 && bodyB.length === 2, '白龙 3 节应只画 2 个身段（末节圆球让位尾鳍），实为 ' + bodyA.length);
+    const tailA = bodyA[0], tailB = bodyB[0];
     assert(Math.abs(tailA[1] - tailB[1]) > 0.3, '尾节应随时间左右摆动（x 偏移差 >0.3），实为 ' + tailA[1].toFixed(3) + ' vs ' + tailB[1].toFixed(3));
-    // 尾根（头节，i=0，最后一个 translate）摆动小
-    const rootA = a[a.length - 1], rootB = b[b.length - 1];
+    // 尾根（头节，i=0，最后一个身段 translate）摆动小
+    const rootA = bodyA[bodyA.length - 1], rootB = bodyB[bodyB.length - 1];
     assert(Math.abs(rootA[1] - rootB[1]) < Math.abs(tailA[1] - tailB[1]), '尾根摆动应小于尾尖（幅度沿尾衰减）');
+});
+
+ok('白龙/NPC 皮肤分工：默认活体白龙走 pearl、红黄绿 NPC 走赤鳍邪蛟、classic 仍可回退', () => {
+    const env = makeWxEnv();
+    const T = env.T;
+    const pearl = T.DRAGON_SKINS.pearl, npc = T.DRAGON_SKINS.npc, classic = T.DRAGON_SKINS.classic;
+    assert(npc && typeof npc.head === 'function' && typeof npc.segment === 'function' && typeof npc.tail === 'function', '应注册 NPC 赤鳍邪蛟皮肤');
+    const rec = { head: 0, seg: 0, tail: 0 };
+    const mkCtx = () => new Proxy({}, {
+        get(t, k) {
+            if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+            if (k === 'measureText') return () => ({ width: 10 });
+            return () => {};
+        },
+        set() { return true; },
+    });
+    const active = {
+        cells: [{ x: 5, y: 8 }, { x: 5, y: 9 }, { x: 5, y: 10 }],
+        trail: [], dir: { x: 0, y: 1 }, kind: 'player', color: '#ffffff', accent: '#ffffff',
+        invincible: 0, moveProgress: 0, alive: true, shootFlash: 0,
+    };
+    const orig = { head: pearl.head, segment: pearl.segment, tail: pearl.tail };
+    const origNpc = { head: npc.head, segment: npc.segment, tail: npc.tail };
+    const origClassicHead = classic.head;
+    const origClassicSeg = classic.segment;
+    let npcHeadHits = 0, npcSegHits = 0, npcTailHits = 0, classicHeadHits = 0, classicSegHits = 0;
+    try {
+        pearl.head = function (...args) { rec.head++; return orig.head.apply(this, args); };
+        pearl.segment = function (...args) { rec.seg++; return orig.segment.apply(this, args); };
+        pearl.tail = function (...args) { rec.tail++; return orig.tail.apply(this, args); };
+        npc.head = function (...args) { npcHeadHits++; return origNpc.head.apply(this, args); };
+        npc.segment = function (...args) { npcSegHits++; return origNpc.segment.apply(this, args); };
+        npc.tail = function (...args) { npcTailHits++; return origNpc.tail.apply(this, args); };
+        classic.head = function (...args) { classicHeadHits++; return origClassicHead.apply(this, args); };
+        classic.segment = function (...args) { classicSegHits++; return origClassicSeg.apply(this, args); };
+
+        // ① 默认白龙活体：走 pearl 的 head/segment/tail，并给尾鳍传摆动相位；
+        //   末节圆球让位给完整尾鳍，所以 3 节只画头1/身1/尾1。
+        const ctx = mkCtx();
+        T.drawCreature(ctx, active, 0, false);
+        assert(rec.head === 1 && rec.seg === 1 && rec.tail === 1,
+            '默认白龙 3 节应调用 pearl 头1/身1/尾1（末节圆球让位尾鳍），实为 ' + JSON.stringify(rec));
+        const tailProbe = orig.tail;
+        let tailPhase0 = null, tailPhase1 = null, tailX0 = null, tailX1 = null;
+        pearl.tail = function (c2, end, ...rest) {
+            const phase = rest[5];
+            if (tailPhase0 === null) { tailPhase0 = phase; tailX0 = end.x; } else { tailPhase1 = phase; tailX1 = end.x; }
+            return tailProbe.call(this, c2, end, ...rest);
+        };
+        T.drawCreature(ctx, active, 0, false);
+        T.drawCreature(ctx, active, 1.2, false);
+        assert(tailPhase0 !== tailPhase1 && tailX0 !== tailX1, '白龙尾鳍应收到随时间变化的相位与末节摆动位置');
+        pearl.tail = orig.tail;
+
+        // ② 红/黄/绿 NPC 走赤鳍邪蛟；显式切回 classic 后才恢复经典画法
+        rec.head = 0;
+        const npcSegBefore = npcSegHits;
+        for (const col of ['#ff5d73', '#ffcf5a', '#5ce08a']) {
+            T.drawCreature(ctx, Object.assign({}, active, { kind: 'hunter', color: col, accent: col }), 0, false);
+        }
+        assert(npcHeadHits === 3 && classicHeadHits === 0, '红/黄/绿 NPC 头部应走赤鳍邪蛟，经典调用应为 0，实为 NPC=' + npcHeadHits + '/classic=' + classicHeadHits);
+        // 末节圆球让位尾鳍：3 节只画 i=1 那一颗身段，i=2 交给尾鳍；垫回去就会变成 6
+        assert(npcSegHits - npcSegBefore === 3,
+            '红黄绿 3 条 3 节 NPC 应各只画 1 个身段（末节圆球让位尾鳍），实为 ' + (npcSegHits - npcSegBefore) + '，应为 3（若为 6 说明末节圆球又垫回去了）');
+        T.setDragonSkin('classic');
+        const classicSegBefore = classicSegHits;
+        T.drawCreature(ctx, Object.assign({}, active, { kind: 'hunter', color: '#ff5d73', accent: '#ffd0d8' }), 0, false);
+        assert(classicHeadHits === 1, '显式 classic 后 NPC 头部应恢复经典画法，实为 ' + classicHeadHits);
+        assert(classicSegHits - classicSegBefore === 2,
+            'classic 3 节应照旧画 2 个身段（旧版画法不动），实为 ' + (classicSegHits - classicSegBefore));
+        T.setDragonSkin('pearl');
+
+        // ③ 白龙尸体 / 断尾残影：身段和尾巴要拿到 >0 的 whiteLevel，五彩鳞纹才一起变灰
+        rec.seg = 0; rec.tail = 0;
+        let corpseSegLight = null, corpseTailLight = null;
+        pearl.segment = function (c2, size, color, accent, alpha, light) { corpseSegLight = light; return orig.segment.apply(this, arguments); };
+        pearl.tail = function (c2, end, bx, by, base, color, alpha, phase, light) { corpseTailLight = light; return orig.tail.apply(this, arguments); };
+        T.drawCorpse(ctx, {
+            cells: active.cells, trail: [], dir: active.dir, moveProgress: 0,
+            color: '#ffffff', accent: '#ffffff', age: 0.6, isEnemy: false,
+        });
+        assert(corpseSegLight !== null && Math.abs(corpseSegLight - 0.35) < 1e-6,
+            '白龙尸体身段应收到灰化亮度 0.35，实为 ' + corpseSegLight);
+        assert(corpseTailLight !== null && Math.abs(corpseTailLight - 0.35) < 1e-6,
+            '白龙尸体尾巴应收到灰化亮度 0.35，实为 ' + corpseTailLight);
+
+        corpseSegLight = null; corpseTailLight = null;
+        T.drawTailGhosts(ctx, [{
+            cells: [{ x: 5, y: 9 }, { x: 5, y: 10 }], dir: active.dir, tailDir: { x: 0, y: 1 },
+            color: '#ffffff', accent: '#ffffff', age: 1,
+        }]);
+        assert(corpseSegLight !== null && Math.abs(corpseSegLight - 0.35) < 1e-6,
+            '白龙断尾残影身段应收到灰化亮度 0.35，实为 ' + corpseSegLight);
+        assert(corpseTailLight !== null && Math.abs(corpseTailLight - 0.35) < 1e-6,
+            '白龙断尾残影尾巴应收到灰化亮度 0.35，实为 ' + corpseTailLight);
+
+        // ④ NPC 尸体/断尾仍保留赤鳍邪蛟的轮廓（灰化色传给 NPC 皮肤，不串回白龙）
+        const npcBefore = { head: npcHeadHits, seg: npcSegHits, tail: npcTailHits };
+        T.drawCorpse(ctx, {
+            cells: active.cells, trail: [], dir: active.dir, moveProgress: 0,
+            color: '#ff5d73', accent: '#ffd0d8', age: 0.6, isEnemy: true,
+        });
+        assert(npcHeadHits > npcBefore.head && npcSegHits > npcBefore.seg && npcTailHits > npcBefore.tail,
+            'NPC 尸体应继续调用赤鳍邪蛟的头/身/尾');
+
+        // ⑤ 敌方尸体不拿白龙灰化亮度
+        corpseSegLight = null; corpseTailLight = null;
+        T.drawCorpse(ctx, {
+            cells: active.cells, trail: [], dir: active.dir, moveProgress: 0,
+            color: '#ff5d73', accent: '#ff5d73', age: 0.6, isEnemy: true,
+        });
+        assert(corpseSegLight === null && corpseTailLight === null,
+            '敌方尸体应走赤鳍邪蛟，不应调用 pearl 灰化分支，实为 ' + corpseSegLight + '/' + corpseTailLight);
+    } finally {
+        pearl.head = orig.head;
+        pearl.segment = orig.segment;
+        pearl.tail = orig.tail;
+        npc.head = origNpc.head;
+        npc.segment = origNpc.segment;
+        npc.tail = origNpc.tail;
+        classic.head = origClassicHead;
+        classic.segment = origClassicSeg;
+        T.setDragonSkin('pearl');
+    }
 });
 
 // —— 老泡儿 2026-12-30：玩家出生 3 秒无敌（敌弹不打玩家尾巴/头）+ victory_delay 残余敌弹修复 + 玩家打 NPC 尾巴照旧 ——
