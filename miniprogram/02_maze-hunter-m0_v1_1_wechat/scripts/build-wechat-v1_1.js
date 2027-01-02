@@ -13,13 +13,13 @@ const OUT_JS = path.join(__dirname, '..', 'game.js');
 
 // 发布版本号（老泡儿 2026-12-31：每次发布前同步首页图标下面的版本号）：
 // 改这一个号，构建时自动把首页「MAZE HUNTER · V…」竖屏/横屏两处都写成它；CLI upload -v 用同一个号。
-const RELEASE_VERSION = '1.2.2';
+const RELEASE_VERSION = '1.2.3';
 // 临时诊断行 app.replayDiag（屏底黄字 RP s1 r1 ...）：发版/提审前关掉；真机排查回放再临时开 true
 const REPLAY_DIAG = false;
 // 流量主广告位（2027-01-01 老泡儿开通流量主；2027-01-02 回填后台申请好的三个广告位）：
 // 到 mp.weixin.qq.com「流量主 → 广告位管理」建广告位，把 adunit-xxxxxxxx 填到对应格子里，重跑构建即可生效；
 // 哪格留空（或者运行环境没有对应广告 API）= 那个广告位整体降级（不画入口按钮、不建实例、不弹不卡，玩法完全照旧）。
-//   reward       激励视频 adunit-84c225d344722007：阵亡结算页「看广告续命」（每轮上限 3 次）、过关结算页「看广告 +1 命」（第 5 关没有）
+//   reward       激励视频 adunit-84c225d344722007：阵亡结算页「看广告续命」（每轮上限 3 次）、过关结算页「看广告 → 下一关连发 5 发」（第 5 关没有；2027-01-02 老泡儿把原来的 +1 命改成连发 5 发）
 //   interstitial 插屏     adunit-34e13be9825ddb6c：只在结算页点「下一关 / 再来一局 / 返回首页」时弹；启动 60s 内不弹、两次间隔 ≥90s、刚看完激励视频 60s 内不弹
 //   banner       底部横幅 adunit-48d73a3165097b1c：后台建的是「原生模板广告」（自定义模式 · 横幅模板，模板托管开着，
 //                引擎在横幅类模板里择优，高度会变——靠 onResize 的真实高度兜，拿不到再按 20:7 估）。
@@ -1211,9 +1211,14 @@ function __respawnDir(maze,spot){
     //      用 shootCooldown 倒计时，发一颗锁 0.1s；update 两个分支都递减，死亡/结算也不影响。
     const SHOOT_GAP = 0.1; // 【定稿常量·禁改】老泡儿 2026-12-22 拍板 0.1，任何时候都不要再变
     const shootOld = `    shoot() {\r\n        var _a, _b;\r\n        // 只限玩家在场子弹最多 2 颗，不限发射速度：按多快发多快。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2)\r\n            return;`;
-    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};\r\n        this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）`;
+    const shootNew = `    shoot() {\r\n        var _a, _b;\r\n        // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。\r\n        // 在场子弹上限：默认 2 颗；过关看广告领了「下一关连发 5 发」时 burstMax=5（老泡儿 2027-01-02），最多同时在场 5 颗。\r\n        const inField = this.bullets.filter((b) => b.owner === 'player').length;\r\n        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= (this.burstMax || 2) || (this.shootCooldown || 0) > 0)\r\n            return;\r\n        this.shootCooldown = ${SHOOT_GAP};\r\n        this.getLocalPlayer().shootFlash = 0.18; // 吐弹张嘴：0.18 秒回弹（绘制层读此值驱动嘴部）`;
     if (js.indexOf(shootOld) < 0) die('连发节流：shoot 锚点未找到');
-    js = js.replace(shootOld, shootNew);
+    js = js.replace(shootOld, () => shootNew);
+    // 冷却环分母跟着在场子弹上限走：默认 2；连发 5 发那关按 5 算（满 5 颗才画满环、按钮变暗）
+    const loadOld = "        return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / 2);";
+    const loadCount = js.split(loadOld).length - 1;
+    if (loadCount !== 1) die('连发节流：playerBulletLoad 锚点应为 1，实为 ' + loadCount);
+    js = js.replace(loadOld, () => "        return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / (this.burstMax || 2));");
     // update 两个分支递减：在每处 `this.elapsed += dt;` 后紧跟注入
     const updDecAnchor = /(this\.elapsed \+= dt;)/g;
     const updDecCount = (js.match(updDecAnchor) || []).length;
@@ -2204,7 +2209,7 @@ function drawTouchControls(ctx, app) {
     //       看广告续命 cy+128 高 36，间距 14/12；热区常量 OVERLAY_MAIN/HOME/AD 与绘制逐像素对齐。
     // 2027-01-01 流量主广告版：结算页多一行「激励视频」——
     //   阵亡：看广告续命（每轮上限 TUNING.reviveMaxPerRun 次，用完这行消失）
-    //   过关（非第 5 关）：看广告 +1 命（带进下一关）
+    //   过关（非第 5 关）：看广告 → 下一关连发 5 发子弹（2027-01-02 老泡儿：原来的 +1 命改成这个；看完广告 adBurstNext=true，这行就收起来）
     //   广告位留空 / 开关关：整行不出现，下面两行回到原布局（replay cy+82 / home cy+128 / tapRestart 提示）
     // 有这一行时的行位：激励行 cy+74 高 34、分享回放 cy+113 高 34、返回首页 cy+152 高 34（不画 tapRestart 提示）；
     // 热区常量 OVERLAY_REWARD / OVERLAY_REPLAY_AD / OVERLAY_HOME_AD（handleTapRaw 同口径）。
@@ -2215,7 +2220,7 @@ function drawTouchControls(ctx, app) {
         return (globalThis.MAZE_REVIVE_BY_AD === true && (app.reviveUsed || 0) < app.reviveMax) ? 'revive' : '';
     }
     if (g.phase === 'victory') {
-        return (globalThis.MAZE_REWARD_AD_ON === true && app.level < LEVELS.length) ? 'life' : '';
+        return (globalThis.MAZE_REWARD_AD_ON === true && app.level < LEVELS.length && !app.adBurstNext) ? 'burst' : '';
     }
     return '';
 }
@@ -2315,7 +2320,7 @@ function drawOverlay(ctx, app) {
     ctx.restore();
     // maxWidth 78 = 按钮 88 宽留 5px 边距（英文已缩成 Share，再兜一道不出格）
     text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78);
-    // 激励视频行（2027-01-01 流量主广告版）：阵亡=看广告续命（剩 N 次）/ 过关=看广告 +1 命；广告位留空时整行不画
+    // 激励视频行（2027-01-01 流量主广告版；2027-01-02 过关行改成看广告 → 下一关连发 5 发）：阵亡=看广告续命（剩 N 次）/ 过关=看广告下一关连发 5 发；广告位留空时整行不画
     const rw = overlayRewardRow(app);
     if (rw) {
         const rwBg = ctx.createLinearGradient(cx - 100, cy + 74, cx - 100, cy + 108);
@@ -2324,7 +2329,7 @@ function drawOverlay(ctx, app) {
         roundedRect(ctx, cx - 100, cy + 74, 200, 34, 10); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
         roundedRect(ctx, cx - 99.5, cy + 74.5, 199, 33, 10); ctx.stroke();
-        const rwLabel = rw === 'revive' ? t('reviveLeft', app.reviveMax - (app.reviveUsed || 0)) : t('adLifeBtn');
+        const rwLabel = rw === 'revive' ? t('reviveLeft', app.reviveMax - (app.reviveUsed || 0)) : t('adBurstBtn');
         text(ctx, rwLabel, cx, cy + 91, 12, '#ffffff', 'center', '700', 184);
     }
     // 有激励行时，分享回放 / 返回首页整体下移给激励行腾位（见 overlayRewardRow 注释）
@@ -5031,7 +5036,7 @@ function drawSettingsPanel(ctx, app) {
             return true;
         }
         // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就、分享回放、激励视频行），点屏幕其他位置一律吞掉
-        //    2027-01-01 流量主广告版：激励行（看广告续命 / 看广告 +1 命）与 drawOverlay 同口径由 overlayRewardRow(app) 决定有没有；
+        //    2027-01-01 流量主广告版：激励行（看广告续命 / 看广告下一关连发 5 发，2027-01-02 改）与 drawOverlay 同口径由 overlayRewardRow(app) 决定有没有；
         //    有这行时分享回放/返回首页下移，命中改用 OVERLAY_REPLAY_AD / OVERLAY_HOME_AD。
         //    插屏：只在点「主按钮 / 返回首页」时弹（__mazeInterstitial 自带冷却），关掉后再执行原动作。
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
@@ -5053,10 +5058,10 @@ function drawSettingsPanel(ctx, app) {
                 return true;
             }
             if (nearRect(_homeHit, ovx, ovy)) { afterInterstitial(() => app.setScreen('home')); return true; }
-            // 激励视频行：阵亡看广告续命 / 过关看广告 +1 命（玩家主动点才拉起，完整看完才发奖）
+            // 激励视频行：阵亡看广告续命 / 过关看广告 → 下一关连发 5 发（玩家主动点才拉起，完整看完才发奖）
             if (_rw && nearRect(OVERLAY_REWARD, ovx, ovy)) {
                 if (_rw === 'revive') app.provideRevive(() => {});
-                else if (_rw === 'life') app.provideAdLife(() => {});
+                else if (_rw === 'burst') app.provideAdBurst(() => {});
                 return true;
             }
             // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励
@@ -6731,35 +6736,64 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     }
 }
 
-// 4y5. 过关看广告 +1 命（2027-01-01 流量主广告版）：给 app 补 provideAdLife，接在 provideRevive 后面（同一个 app 对象字面量里）。
-//      只在过关结算页（非第 5 关）出现；完整看完激励视频才 app.game.lives += 1，nextLevel 的 carryLives 会带进下一关。
+// 4y5. 过关看广告 → 下一关连发 5 发子弹（2027-01-02 老泡儿：把原来的「看广告 +1 命」改成这个）：
+//      给 app 补 provideAdBurst，接在 provideRevive 后面（同一个 app 对象字面量里）。
+//      只在过关结算页（非第 5 关）出现；完整看完激励视频才置 app.adBurstNext = true（下一关开始生效，见 4y6），没看完/拉不到不发奖。
 {
     const anchorCrlf = "            } else { setBanner(t('adSoon')); done(false); }\r\n        },\r\n    };\r\n    // 本地联调：";
     const anchorLf = anchorCrlf.replace(/\r\n/g, '\n');
-    const adLifeSrc = [
+    const adBurstSrc = [
         "            } else { setBanner(t('adSoon')); done(false); }",
         "        },",
-        "        // 过关看广告 +1 命（2027-01-01 流量主广告版）：只在过关结算页且不是第 5 关出现；",
-        "        // 完整看完广告才加 1 条命（加到 app.game.lives，nextLevel 的 carryLives 会带进下一关）；没看完/拉不到不发奖。",
-        "        provideAdLife: (done) => {",
+        "        // 过关看广告 → 下一关连发 5 发子弹（2027-01-02 老泡儿）：只在过关结算页且不是第 5 关出现；",
+        "        // 完整看完广告才置 adBurstNext=true，下一关 startLevel 给新局 burstMax=5（在场子弹上限 2→5，0.1s 间隔不变）；没看完/拉不到不发奖。",
+        "        provideAdBurst: (done) => {",
         "            const g = app.game;",
-        "            if (!g || g.phase !== 'victory' || app.level >= LEVELS.length) { done && done(false); return; }",
+        "            if (!g || g.phase !== 'victory' || app.level >= LEVELS.length || app.adBurstNext) { done && done(false); return; }",
         "            const ad = globalThis.__mazeAd;",
         "            if (globalThis.MAZE_REWARD_AD_ON !== true || !ad || typeof ad.show !== 'function') { setBanner(t('adSoon')); done && done(false); return; }",
         "            ad.show((ok) => {",
         "                if (!ok) { setBanner(t('adNotFinished')); done && done(false); return; }",
-        "                if (!app.game || app.game.phase !== 'victory') { done && done(false); return; } // 看广告期间已离开结算页：不白给",
-        "                app.game.lives += 1;",
-        "                setBanner(t('adLifeOk'));",
+        "                if (!app.game || app.game.phase !== 'victory' || app.level >= LEVELS.length) { done && done(false); return; } // 看广告期间已离开结算页：不白给",
+        "                app.adBurstNext = true;",
+        "                setBanner(t('adBurstOk'));",
         "                done && done(true);",
         "            });",
         "        },",
         "    };",
         "    // 本地联调：",
     ].join('\r\n');
-    if (js.includes(anchorCrlf)) js = js.replace(anchorCrlf, () => adLifeSrc);
-    else if (js.includes(anchorLf)) js = js.replace(anchorLf, () => adLifeSrc.replace(/\r\n/g, '\n'));
-    else die('过关 +1 命：provideRevive 尾部锚点未找到');
+    if (js.includes(anchorCrlf)) js = js.replace(anchorCrlf, () => adBurstSrc);
+    else if (js.includes(anchorLf)) js = js.replace(anchorLf, () => adBurstSrc.replace(/\r\n/g, '\n'));
+    else die('过关连发5发：provideRevive 尾部锚点未找到');
+}
+
+// 4y6. 连发 5 发能力生效/失效（2027-01-02 老泡儿）：adBurstNext 只在「过关进下一关」那一下兑现，给新局 burstMax=5，只保这一关。
+//      - 过关 carry（非 keepRun）且 adBurstNext：新局 burstMax=5，随即清 adBurstNext（只保下一关）
+//      - N 键换图 keepRun：沿用当关 burstMax（同关换图不丢能力）
+//      - 死亡重开 / 重玩游戏 resetRunCounters：清 adBurstNext（能力不跨局）
+{
+    const carryAnchor = "        const carry = keepRun || (app.game && app.game.phase === 'victory');\r\n";
+    const carryCount = js.split(carryAnchor).length - 1;
+    if (carryCount !== 1) die('连发5发：startLevel carry 锚点应为 1，实为 ' + carryCount);
+    js = js.replace(carryAnchor, () => carryAnchor + "        const carryBurst = (keepRun && app.game && app.game.burstMax) ? app.game.burstMax : 0; // 连发 5 发能力只在当关有效；N 键换图（keepRun）沿用当关\r\n");
+
+    // 注意：4c9 点击导航已在 startLevel 的 makeGame 后插了一行 app.navGuide = null;（锚点必须带上它）
+    const mkAnchor = "        app.game = makeGame();\r\n        app.navGuide = null;\r\n        // 头命库存跨局持久：过关新局从全局 bankedHeadLives 恢复，不清零（旧 bug：后台发2颗，重开显示头x0）";
+    const mkCount = js.split(mkAnchor).length - 1;
+    if (mkCount !== 1) die('连发5发：startLevel makeGame 锚点应为 1，实为 ' + mkCount);
+    const mkNew = "        app.game = makeGame();\r\n" +
+        "        // 连发 5 发能力（2027-01-02）：N 键换图沿用当关；过关进下一关时把看广告领的 adBurstNext 兑现成 burstMax=5，并清标记（只保这一关）\r\n" +
+        "        if (carryBurst > 0) app.game.burstMax = carryBurst;\r\n" +
+        "        else if (!keepRun && carry && app.adBurstNext) { app.game.burstMax = 5; app.adBurstNext = false; }\r\n" +
+        "        app.navGuide = null;\r\n" +
+        "        // 头命库存跨局持久：过关新局从全局 bankedHeadLives 恢复，不清零（旧 bug：后台发2颗，重开显示头x0）";
+    js = js.replace(mkAnchor, () => mkNew);
+
+    const resetAnchor = "        reviveUsed = 0; // 续命次数每轮重开清零\r\n";
+    const resetCount = js.split(resetAnchor).length - 1;
+    if (resetCount !== 1) die('连发5发：resetRunCounters 锚点应为 1，实为 ' + resetCount);
+    js = js.replace(resetAnchor, () => resetAnchor + "        app.adBurstNext = false; // 过关看广告领的「下一关连发 5 发」：死亡重开/重玩游戏清零\r\n");
 }
 
 // 4z. 真机基础库兼容：ES2019 optional catch binding（catch {}）在部分旧 JSCore 上解析即崩，
@@ -7101,8 +7135,16 @@ if (!REPLAY_DIAG) {
         'function overlayRewardRow(app) {',
         'const OVERLAY_REWARD = { x: 156, y: 359, w: 200, h: 34 };',
         "text(ctx, rwLabel, cx, cy + 91, 12, '#ffffff', 'center', '700', 184)",
-        'provideAdLife: (done) => {',
-        "adLifeBtn: '看广告 +1 命'",
+        'provideAdBurst: (done) => {',
+        "adBurstBtn: '看广告：下一关连发5发'",
+        // 2027-01-02 老泡儿：过关激励行改成「看广告 → 下一关连发 5 发」（在场子弹上限 2→5，0.1s 间隔不变；只保下一关）
+        'inField >= (this.burstMax || 2)',
+        "length / (this.burstMax || 2));",
+        'app.adBurstNext = true;',
+        'if (carryBurst > 0) app.game.burstMax = carryBurst;',
+        'else if (!keepRun && carry && app.adBurstNext) { app.game.burstMax = 5; app.adBurstNext = false; }',
+        'app.adBurstNext = false; // 过关看广告领的「下一关连发 5 发」：死亡重开/重玩游戏清零',
+        'else if (_rw === \'burst\') app.provideAdBurst(() => {});',
         'MAZE HUNTER · V' + RELEASE_VERSION,
     ];
     for (const k of REQUIRED_MARKERS) {

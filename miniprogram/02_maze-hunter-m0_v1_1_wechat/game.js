@@ -3279,7 +3279,8 @@ const I18N = {
         playAgain: '再来一局 (R)', tapRestart: '点击上方按钮继续',
         nextLevel: '下一关', allClear: '全部通关！', reviveAd: '看广告续命', adSoon: '广告暂未开放',
         shareAchievement: '分享我的成就',
-        adLifeBtn: '看广告 +1 命', adLifeOk: '已加 1 命，带进下一关！', adNotFinished: '广告没看完，没拿到奖励',
+        // 2027-01-02 老泡儿：过关激励行从「看广告 +1 命」改成「看广告 → 下一关连发 5 发子弹」（微信版用；网页版仅共用文案表）
+        adBurstBtn: '看广告：下一关连发5发', adBurstOk: '连发5发已就绪，下一关生效！', adNotFinished: '广告没看完，没拿到奖励',
         reviveOk: '续命成功，再战！', reviveLimit: '本局续命次数已用完', reviveLeft: '看广告续命（剩 {0} 次）', reviveReady: '', reviveReadyTip: '',
         newRecord: '★ 新纪录 ★', level: '{0}-{1}',
         kill: '击败 {0}！', fruit: '吃到星果 +{0}', fruitMax: '尾巴已满，星果化作星尘 +{0}',
@@ -3330,7 +3331,7 @@ const I18N = {
         playAgain: 'Play Again', tapRestart: 'Tap the button above to continue',
         nextLevel: 'Next Level', allClear: 'ALL CLEAR!', reviveAd: 'Watch Ad +1 Life', adSoon: 'Ads not available yet',
         shareAchievement: 'Share',
-        adLifeBtn: 'Watch Ad: +1 Life', adLifeOk: '+1 Life carried to the next level!', adNotFinished: 'Ad not finished — no reward',
+        adBurstBtn: 'Watch Ad: 5-Shot Burst', adBurstOk: '5-Shot Burst ready for the next level!', adNotFinished: 'Ad not finished — no reward',
         reviveOk: 'Revived — back in the fight!', reviveLimit: 'No more revives this round', reviveLeft: 'Watch Ad +1 Life ({0} left)', reviveReady: '', reviveReadyTip: '',
         newRecord: '★ NEW RECORD ★', level: '{0}-{1}',
         kill: 'Defeated {0}!', fruit: 'Ate fruit +{0}', fruitMax: 'Tail full — fruit became stardust +{0}',
@@ -5601,7 +5602,7 @@ class Game {
     }
     /** 玩家在场子弹占比 0~1（HUD 冷却环用：满 2 颗时环满，提示不能再发）。 */
     get playerBulletLoad() {
-        return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / 2);
+        return Math.min(1, this.bullets.filter((b) => b.owner === 'player').length / (this.burstMax || 2));
     }
     snapshot() {
         return {
@@ -5628,8 +5629,9 @@ class Game {
     shoot() {
         var _a, _b;
         // 连发节流：两颗子弹至少隔 0.1 秒（老泡儿 2026-12-22 定稿），杜绝点太快两颗叠一起看不出第二颗。
+        // 在场子弹上限：默认 2 颗；过关看广告领了「下一关连发 5 发」时 burstMax=5（老泡儿 2027-01-02），最多同时在场 5 颗。
         const inField = this.bullets.filter((b) => b.owner === 'player').length;
-        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= 2 || (this.shootCooldown || 0) > 0)
+        if ((this.phase !== 'playing' && this.phase !== 'victory_delay') || inField >= (this.burstMax || 2) || (this.shootCooldown || 0) > 0)
             return;
         // 老泡儿 2026-12-27：玩家已阵亡不许开火——有命死亡后等 2 秒重生预告期（alive=false / respawnTimer>0）
         // 原来这里不查，死了点开火还能从旧头位置吐子弹；全命没了（phase=dead）已由上一行挡掉。
@@ -8373,7 +8375,7 @@ function drawHome(ctx, app) {
     uiGlow(ctx, title, cx, 236, title.length > 6 ? 30 : 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(cx - 62, 260); ctx.lineTo(cx + 62, 260); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.2.2', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.3', cx, 280, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 主按钮：开始游戏（保持尺寸）
     const startY = 332;
     uiGlass(ctx, cx - 106, startY, 212, 50, 16, 0.82);
@@ -8462,7 +8464,7 @@ function drawHomeLand(ctx, app) {
     uiGlow(ctx, title, L.brandCx, L.titleY, 36, '#9dffe4', 'rgba(49,226,200,0.65)', 'center', '800');
     ctx.save(); ctx.strokeStyle = 'rgba(49,226,200,0.55)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(L.brandCx - 72, L.titleY + 28); ctx.lineTo(L.brandCx + 72, L.titleY + 28); ctx.stroke(); ctx.restore();
-    text(ctx, 'MAZE HUNTER · V1.2.2', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
+    text(ctx, 'MAZE HUNTER · V1.2.3', L.brandCx, L.subY, 11, 'rgba(150,200,230,0.72)', 'center', '700');
     // 右：开始按钮（青绿发光主按钮 + 播放三角）
     const st = L.start;
     uiGlass(ctx, st.x - st.w / 2, st.y - st.h / 2, st.w, st.h, 14, 0.82);
@@ -10039,7 +10041,7 @@ function overlayRewardRow(app) {
         return (globalThis.MAZE_REVIVE_BY_AD === true && (app.reviveUsed || 0) < app.reviveMax) ? 'revive' : '';
     }
     if (g.phase === 'victory') {
-        return (globalThis.MAZE_REWARD_AD_ON === true && app.level < LEVELS.length) ? 'life' : '';
+        return (globalThis.MAZE_REWARD_AD_ON === true && app.level < LEVELS.length && !app.adBurstNext) ? 'burst' : '';
     }
     return '';
 }
@@ -10139,7 +10141,7 @@ function drawOverlay(ctx, app) {
     ctx.restore();
     // maxWidth 78 = 按钮 88 宽留 5px 边距（英文已缩成 Share，再兜一道不出格）
     text(ctx, shareLabel, cx + 56, cy + 48, 11, '#3a2600', 'center', '700', 78);
-    // 激励视频行（2027-01-01 流量主广告版）：阵亡=看广告续命（剩 N 次）/ 过关=看广告 +1 命；广告位留空时整行不画
+    // 激励视频行（2027-01-01 流量主广告版；2027-01-02 过关行改成看广告 → 下一关连发 5 发）：阵亡=看广告续命（剩 N 次）/ 过关=看广告下一关连发 5 发；广告位留空时整行不画
     const rw = overlayRewardRow(app);
     if (rw) {
         const rwBg = ctx.createLinearGradient(cx - 100, cy + 74, cx - 100, cy + 108);
@@ -10148,7 +10150,7 @@ function drawOverlay(ctx, app) {
         roundedRect(ctx, cx - 100, cy + 74, 200, 34, 10); ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
         roundedRect(ctx, cx - 99.5, cy + 74.5, 199, 33, 10); ctx.stroke();
-        const rwLabel = rw === 'revive' ? t('reviveLeft', app.reviveMax - (app.reviveUsed || 0)) : t('adLifeBtn');
+        const rwLabel = rw === 'revive' ? t('reviveLeft', app.reviveMax - (app.reviveUsed || 0)) : t('adBurstBtn');
         text(ctx, rwLabel, cx, cy + 91, 12, '#ffffff', 'center', '700', 184);
     }
     // 有激励行时，分享回放 / 返回首页整体下移给激励行腾位（见 overlayRewardRow 注释）
@@ -10730,18 +10732,18 @@ function boot() {
                 globalThis.__mazeAd.show((ok) => { if (ok) grant(); else { setBanner(t('adNotFinished')); done(false); } });
             } else { setBanner(t('adSoon')); done(false); }
         },
-        // 过关看广告 +1 命（2027-01-01 流量主广告版）：只在过关结算页且不是第 5 关出现；
-        // 完整看完广告才加 1 条命（加到 app.game.lives，nextLevel 的 carryLives 会带进下一关）；没看完/拉不到不发奖。
-        provideAdLife: (done) => {
+        // 过关看广告 → 下一关连发 5 发子弹（2027-01-02 老泡儿）：只在过关结算页且不是第 5 关出现；
+        // 完整看完广告才置 adBurstNext=true，下一关 startLevel 给新局 burstMax=5（在场子弹上限 2→5，0.1s 间隔不变）；没看完/拉不到不发奖。
+        provideAdBurst: (done) => {
             const g = app.game;
-            if (!g || g.phase !== 'victory' || app.level >= LEVELS.length) { done && done(false); return; }
+            if (!g || g.phase !== 'victory' || app.level >= LEVELS.length || app.adBurstNext) { done && done(false); return; }
             const ad = globalThis.__mazeAd;
             if (globalThis.MAZE_REWARD_AD_ON !== true || !ad || typeof ad.show !== 'function') { setBanner(t('adSoon')); done && done(false); return; }
             ad.show((ok) => {
                 if (!ok) { setBanner(t('adNotFinished')); done && done(false); return; }
-                if (!app.game || app.game.phase !== 'victory') { done && done(false); return; } // 看广告期间已离开结算页：不白给
-                app.game.lives += 1;
-                setBanner(t('adLifeOk'));
+                if (!app.game || app.game.phase !== 'victory' || app.level >= LEVELS.length) { done && done(false); return; } // 看广告期间已离开结算页：不白给
+                app.adBurstNext = true;
+                setBanner(t('adBurstOk'));
                 done && done(true);
             });
         },
@@ -10900,6 +10902,7 @@ function boot() {
         // keepRun（N 键局内换图，老泡儿 2026-12-28）：换张同关新图而已，命/头命/爆头计数/尾巴长度/本轮分全部原样带着走，
         // 不能因为换图白送满命、把本轮分清零（旧写法走非 victory 分支，换一次图直接满血+分数归零）。
         const carry = keepRun || (app.game && app.game.phase === 'victory');
+        const carryBurst = (keepRun && app.game && app.game.burstMax) ? app.game.burstMax : 0; // 连发 5 发能力只在当关有效；N 键换图（keepRun）沿用当关
         const carryLives = app.game && carry && app.game.lives >= 0 ? app.game.lives : null;
         const carryHeadLives = app.game && carry && app.game.headLives >= 0 ? app.game.headLives : null;
         const carryHeadShots = app.game && carry && app.game.headShots >= 0 ? app.game.headShots : null;
@@ -10920,6 +10923,9 @@ function boot() {
                 : generateMaze(Date.now() ^ (Math.random() * 0x7fffffff), getSingleMapOpts());
         }
         app.game = makeGame();
+        // 连发 5 发能力（2027-01-02）：N 键换图沿用当关；过关进下一关时把看广告领的 adBurstNext 兑现成 burstMax=5，并清标记（只保这一关）
+        if (carryBurst > 0) app.game.burstMax = carryBurst;
+        else if (!keepRun && carry && app.adBurstNext) { app.game.burstMax = 5; app.adBurstNext = false; }
         app.navGuide = null;
         // 头命库存跨局持久：过关新局从全局 bankedHeadLives 恢复，不清零（旧 bug：后台发2颗，重开显示头x0）
         // 注意：命没了走 restart() 时 bankedHeadLives 已被清零，这里读到的就是 0
@@ -10986,6 +10992,7 @@ function boot() {
         lifeGranted = 0;
         headLifeGranted = 0;
         reviveUsed = 0; // 续命次数每轮重开清零
+        app.adBurstNext = false; // 过关看广告领的「下一关连发 5 发」：死亡重开/重玩游戏清零
         runScore = 0;
         nextLifeAt = TUNING.extraLifeScore;
         nextHeadLifeAt = TUNING.killLifeEvery;
@@ -11284,7 +11291,7 @@ function boot() {
             return true;
         }
         // ④ 结算页：只认按钮（主按钮「下一关/再来一局」、返回首页、分享我的成就、分享回放、激励视频行），点屏幕其他位置一律吞掉
-        //    2027-01-01 流量主广告版：激励行（看广告续命 / 看广告 +1 命）与 drawOverlay 同口径由 overlayRewardRow(app) 决定有没有；
+        //    2027-01-01 流量主广告版：激励行（看广告续命 / 看广告下一关连发 5 发，2027-01-02 改）与 drawOverlay 同口径由 overlayRewardRow(app) 决定有没有；
         //    有这行时分享回放/返回首页下移，命中改用 OVERLAY_REPLAY_AD / OVERLAY_HOME_AD。
         //    插屏：只在点「主按钮 / 返回首页」时弹（__mazeInterstitial 自带冷却），关掉后再执行原动作。
         if (app.game.phase === 'victory' || app.game.phase === 'dead') {
@@ -11306,10 +11313,10 @@ function boot() {
                 return true;
             }
             if (nearRect(_homeHit, ovx, ovy)) { afterInterstitial(() => app.setScreen('home')); return true; }
-            // 激励视频行：阵亡看广告续命 / 过关看广告 +1 命（玩家主动点才拉起，完整看完才发奖）
+            // 激励视频行：阵亡看广告续命 / 过关看广告 → 下一关连发 5 发（玩家主动点才拉起，完整看完才发奖）
             if (_rw && nearRect(OVERLAY_REWARD, ovx, ovy)) {
                 if (_rw === 'revive') app.provideRevive(() => {});
-                else if (_rw === 'life') app.provideAdLife(() => {});
+                else if (_rw === 'burst') app.provideAdBurst(() => {});
                 return true;
             }
             // 分享我的成就（合规方案一）：点这个按钮拉起微信分享面板，不承诺任何奖励

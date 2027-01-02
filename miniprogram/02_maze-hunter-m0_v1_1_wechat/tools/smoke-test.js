@@ -5340,7 +5340,7 @@ ok('流量主广告位已回填（2027-01-02 老泡儿给的后台三个 ID）�
     app.restartGame();
 });
 
-ok('结算页激励行布局（2027-01-01 流量主广告版）：阵亡=看广告续命（剩 N 次）/ 过关=看广告 +1 命（第5关没有），有行时下方两行下移且热区对齐', () => {
+ok('结算页激励行布局（2027-01-01 流量主广告版；2027-01-02 过关行改成看广告 → 下一关连发 5 发）：阵亡=看广告续命（剩 N 次）/ 过关=看广告连发 5 发（第5关没有·领过收起），有行时下方两行下移且热区对齐', () => {
     const T = sandbox.__mazeTest, app = sandbox.__mazeHunter;
     const oldRev = sandbox.MAZE_REVIVE_BY_AD, oldLife = sandbox.MAZE_REWARD_AD_ON;
     const oldAd = sandbox.__mazeAd;
@@ -5384,12 +5384,22 @@ ok('结算页激励行布局（2027-01-01 流量主广告版）：阵亡=看广�
         }
         app.game.phase = 'dead';
         assert(T.overlayRewardRow(app) === '', '续命次数用完后阵亡页不应再有续命行，reviveUsed=' + app.reviveUsed);
-        // 过关：非第 5 关有 +1 命行，第 5 关（全部通关）没有
+        // 过关（2027-01-02 老泡儿：原「看广告 +1 命」改成「看广告 → 下一关连发 5 发」）：非第 5 关有连发 5 发行，第 5 关（全部通关）没有
         app.game.phase = 'victory';
         app.level = 1;
-        assert(T.overlayRewardRow(app) === 'life', '过关（非第 5 关）应有看广告 +1 命行');
+        assert(T.overlayRewardRow(app) === 'burst', '过关（非第 5 关）应有看广告连发 5 发行，实为 ' + T.overlayRewardRow(app));
+        fills.length = 0;
+        T.drawOverlay(rctx, app);
+        const burstFill = fills.find(f => f.s === T.t('adBurstBtn'));
+        assert(burstFill && burstFill.y === T.OVERLAY_REWARD.y && burstFill.maxW === 184,
+            '过关激励行文字应是 adBurstBtn（看广告：下一关连发5发）且画在 OVERLAY_REWARD 中心带 maxWidth 184，实为 ' + JSON.stringify(burstFill));
+        assert(T.t('adBurstBtn') !== 'adBurstBtn' && T.t('adBurstOk') !== 'adBurstOk', '中英文案表应有 adBurstBtn/adBurstOk');
+        // 看完广告领过（adBurstNext）→ 这行收起，别让人重复看
+        app.adBurstNext = true;
+        assert(T.overlayRewardRow(app) === '', '领过连发 5 发（adBurstNext）后过关激励行应收起，实为 ' + T.overlayRewardRow(app));
+        app.adBurstNext = false;
         app.level = 5;
-        assert(T.overlayRewardRow(app) === '', '第 5 关过关（全部通关）不应有 +1 命行');
+        assert(T.overlayRewardRow(app) === '', '第 5 关过关（全部通关）不应有连发 5 发行');
         app.level = 1;
     } finally {
         sandbox.MAZE_REVIVE_BY_AD = oldRev; sandbox.MAZE_REWARD_AD_ON = oldLife; sandbox.__mazeAd = oldAd;
@@ -5397,7 +5407,7 @@ ok('结算页激励行布局（2027-01-01 流量主广告版）：阵亡=看广�
     }
 });
 
-ok('结算页激励行点击（2027-01-01）：看广告续命 / 过关 +1 命只有看完才发奖；有行时返回首页按新热区命中、旧热区让位', () => {
+ok('结算页激励行点击（2027-01-01；2027-01-02 过关改连发 5 发）：看广告续命 / 过关连发 5 发只有看完才发奖（不再 +1 命）；有行时返回首页按新热区命中、旧热区让位', () => {
     const env = makeWxEnv();
     const T = env.T, app = env.app;
     const adState = { shows: 0, finish: true };
@@ -5420,26 +5430,107 @@ ok('结算页激励行点击（2027-01-01）：看广告续命 / 过关 +1 命�
     // 老泡儿 2027-01-01：看广告续命给整条命（initialLength 节满血），别只给三节
     assert(app.game.getLocalPlayer().cells.length === T.TUNING.initialLength,
         '看广告续命应给整条命（' + T.TUNING.initialLength + ' 节），实为 ' + app.game.getLocalPlayer().cells.length + ' 节');
-    // 过关 → 看广告 +1 命（加到 app.game.lives，nextLevel 会带进下一关）
+    // 过关 → 看广告 → 下一关连发 5 发（2027-01-02 老泡儿：原「看广告 +1 命」改成这个，命不再加）
     app.game.phase = 'victory'; app.level = 1;
     const lives0 = app.game.lives;
     adState.finish = false;
     env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
-    assert(app.game.lives === lives0, '没看完广告不应加命，实为 ' + app.game.lives + '（原 ' + lives0 + '）');
+    assert(app.adBurstNext !== true && app.game.lives === lives0, '没看完广告不应发连发能力（也不加命），实为 ' + app.adBurstNext + '/' + app.game.lives);
+    assert(T.overlayRewardRow(app) === 'burst', '没看完广告激励行应还在，实为 ' + T.overlayRewardRow(app));
     adState.finish = true;
     env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
-    assert(app.game.lives === lives0 + 1, '看完广告应 +1 命，实为 ' + app.game.lives + '（原 ' + lives0 + '）');
-    // 第 5 关过关没有 +1 命行：点激励行位置不应加命
-    app.level = 5;
-    assert(T.overlayRewardRow(app) === '', '第 5 关过关（全部通关）不应有 +1 命行');
+    assert(app.adBurstNext === true && app.game.lives === lives0, '看完广告应置 adBurstNext=true 且不加命，实为 ' + app.adBurstNext + '/' + app.game.lives);
+    assert(T.overlayRewardRow(app) === '', '领过之后过关激励行应收起，实为 ' + T.overlayRewardRow(app));
+    // 领过之后再点原位置 / 再调 provideAdBurst：不再拉广告、不发奖
+    const showsAfter = adState.shows;
     env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
-    assert(app.game.lives === lives0 + 1, '第 5 关点原激励行位置不应再加命，实为 ' + app.game.lives);
+    let dupOk = null;
+    app.provideAdBurst((ok) => { dupOk = ok; });
+    assert(adState.shows === showsAfter && dupOk === false, '领过之后不应重复拉广告，实为 shows=' + adState.shows + '/' + showsAfter + ' ok=' + dupOk);
+    // 第 5 关过关没有这行：点激励行位置不发能力
+    app.adBurstNext = false;
+    app.level = 5;
+    assert(T.overlayRewardRow(app) === '', '第 5 关过关（全部通关）不应有连发 5 发行');
+    env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
+    assert(app.adBurstNext !== true, '第 5 关点原激励行位置不应发连发能力');
     // 有激励行时：旧返回首页热区让位（不命中），新热区命中
     app.level = 1;
+    app.adBurstNext = false;
+    assert(T.overlayRewardRow(app) === 'burst', '未领过的过关页激励行应在（下面测热区让位）');
     env.tap(T.OVERLAY_HOME.x, T.OVERLAY_HOME.y);
     assert(app.screen === 'playing' && app.game.phase === 'victory', '有激励行时旧返回首页热区应已让位，实为 ' + app.screen);
     env.tap(T.OVERLAY_HOME_AD.x, T.OVERLAY_HOME_AD.y);
     assert(app.screen === 'home', '有激励行时点新热区（OVERLAY_HOME_AD）应返回首页，实为 ' + app.screen);
+});
+
+ok('过关看广告 → 下一关连发 5 发（老泡儿 2027-01-02）：看完广告进下一关在场子弹上限 2→5、连发 5 颗；0.1s 间隔不变；只保下一关；不领/重开不发；N 键换图沿用', () => {
+    const env = makeWxEnv();
+    const T = env.T, app = env.app;
+    const timers = [];
+    env.sb.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    const flush = () => { while (timers.length) timers.shift()(); };
+    const adState = { shows: 0, finish: true };
+    env.sb.__mazeAd = { enabled: true, show: (cb) => { adState.shows++; cb(adState.finish); } };
+    env.sb.MAZE_REVIVE_BY_AD = true;
+    env.sb.MAZE_REWARD_AD_ON = true;
+    const pb = (g) => g.bullets.filter(b => b.owner === 'player').length;
+    env.tap(T.HOME_START.x, T.HOME_START.y); flush();
+    assert(app.screen === 'playing' && app.game.phase === 'playing', '应进入对局，实为 ' + app.screen + '/' + app.game.phase);
+    // ① 默认：在场子弹上限 2 颗，冷却环分母 2
+    const g0 = app.game;
+    assert((g0.burstMax || 2) === 2, '默认在场子弹上限应为 2，实为 ' + g0.burstMax);
+    g0.shootCooldown = 0; g0.shoot();
+    g0.shootCooldown = 0; g0.shoot();
+    g0.shootCooldown = 0; g0.shoot();
+    assert(pb(g0) === 2, '默认连发最多在场 2 颗玩家子弹，实为 ' + pb(g0));
+    assert(g0.playerBulletLoad === 1, '默认满 2 颗时冷却环 playerBulletLoad 应为 1，实为 ' + g0.playerBulletLoad);
+    // ② 过关看广告（没看完不发；看完置 adBurstNext，不加命）→ 下一关 burstMax=5
+    g0.phase = 'victory'; app.level = 1;
+    const lives0 = g0.lives;
+    adState.finish = false;
+    env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
+    assert(app.adBurstNext !== true, '没看完广告不应置 adBurstNext');
+    adState.finish = true;
+    env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
+    assert(app.adBurstNext === true && g0.lives === lives0, '看完广告应置 adBurstNext 且不加命，实为 ' + app.adBurstNext + '/' + g0.lives);
+    app.nextLevel(); flush();
+    assert(app.level === 2 && app.game !== g0, '应进入第 2 关新局，实为 level=' + app.level);
+    const g1 = app.game;
+    assert(app.adBurstNext === false, '进下一关兑现后 adBurstNext 应清掉（只保这一关），实为 ' + app.adBurstNext);
+    assert(g1.burstMax === 5, '下一关新局 burstMax 应为 5，实为 ' + g1.burstMax);
+    // 0.1s 间隔不变：冷却没走完第二发仍被挡
+    g1.shootCooldown = 0; g1.shoot();
+    g1.shoot();
+    assert(pb(g1) === 1, '0.1s 间隔不变：冷却未走完第二发应被挡，实为 ' + pb(g1));
+    // 冷却清零后可连发到 5 颗，第 6 颗被上限挡住
+    for (let i = 0; i < 8; i++) { g1.shootCooldown = 0; g1.shoot(); }
+    assert(pb(g1) === 5, '连发关在场最多 5 颗玩家子弹，实为 ' + pb(g1));
+    assert(g1.playerBulletLoad === 1, '连发关冷却环分母按 5 算：满 5 颗时 playerBulletLoad 应为 1，实为 ' + g1.playerBulletLoad);
+    assert(g1.bullets.filter(b => b.owner === 'player').length === 5, '连发关应实打实打出 5 颗在场子弹');
+    // ③ 只保下一关：第 2 关过关不领广告直接进第 3 关 → 恢复默认上限 2
+    g1.phase = 'victory'; app.level = 2;
+    assert(T.overlayRewardRow(app) === 'burst', '第 2 关过关（未领过）应又有连发 5 发行，实为 ' + T.overlayRewardRow(app));
+    app.nextLevel(); flush();
+    assert(app.level === 3, '应进入第 3 关，实为 ' + app.level);
+    const g2 = app.game;
+    assert(!g2.burstMax || g2.burstMax === 2, '不领广告进第 3 关应恢复默认上限（burstMax 不带过去），实为 ' + g2.burstMax);
+    g2.shootCooldown = 0; g2.shoot(); g2.shootCooldown = 0; g2.shoot(); g2.shootCooldown = 0; g2.shoot();
+    assert(pb(g2) === 2, '第 3 关默认在场最多 2 颗玩家子弹，实为 ' + pb(g2));
+    // ④ 领了但没进下一关就重开（阵亡重开 / 重玩游戏）：能力作废，新局不带
+    app.level = 1;
+    g2.phase = 'victory';
+    env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
+    assert(app.adBurstNext === true, '应已领到 adBurstNext，实为 ' + app.adBurstNext);
+    app.restart(); flush();
+    assert(app.adBurstNext === false, '重开应清掉 adBurstNext，实为 ' + app.adBurstNext);
+    assert(!app.game.burstMax || app.game.burstMax === 2, '重开新局不应带连发能力，实为 ' + app.game.burstMax);
+    // ⑤ 连发关内 N 键换图（keepRun）：当关能力沿用
+    app.game.phase = 'victory'; app.level = 1;
+    env.tap(T.OVERLAY_REWARD.x, T.OVERLAY_REWARD.y);
+    app.nextLevel(); flush();
+    assert(app.level === 2 && app.game.burstMax === 5, '再领一次进第 2 关应 burstMax=5，实为 ' + app.level + '/' + app.game.burstMax);
+    app.nextMap(); flush();
+    assert(app.game.burstMax === 5, '连发关内 N 键换图（keepRun）应沿用 burstMax=5，实为 ' + app.game.burstMax);
 });
 
 ok('流量主广告层（2027-01-01）：激励视频 onClose isEnded===true 才发奖 / 插屏冷却（启动60s·间隔90s·激励后60s）/ 底部横幅（原生模板）仅竖屏结算页', () => {
