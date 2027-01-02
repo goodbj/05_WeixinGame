@@ -10171,8 +10171,8 @@ function drawOverlay(ctx, app) {
     text(ctx, t('backHome'), cx, hmY + 17, 12, '#c5eaff', 'center', '700');
     if (!rw) text(ctx, t('tapRestart'), cx, cy + 180, 10, '#8fb8d8', 'center');
     if (_of) ctx.restore();
-    // 竖屏结算页底部 Banner（2027-01-01 流量主广告版）：把底栏（地图下沿到屏底）刷成暗底，压住底下的摇杆/开火控件；
-    // Banner 实例由 __mazeBannerSync 贴屏底浮在上面。横屏（_of 非空）不放 Banner，这里也不刷。
+    // 竖屏结算页底部横幅（2027-01-01 流量主广告版，广告位是原生模板广告）：把底栏（地图下沿到屏底）刷成暗底，
+    // 压住底下的摇杆/开火控件；广告实例由 __mazeBannerSync 贴屏底浮在上面。横屏（_of 非空）不放，这里也不刷。
     if (!_of && globalThis.__mazeBanner && globalThis.__mazeBanner.enabled) {
         const barTop = HUD_TOP + MAP_ROWS * CELL;
         if (barTop < VIEW_H) {
@@ -11686,12 +11686,12 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
     if (typeof wx.onError === 'function') {
         wx.onError(() => {});
     }
-    // ⑤ 流量主广告层（2027-01-01 老泡儿开通流量主）：激励视频 / 插屏 / Banner 三件套，adUnitId 统一来自构建脚本顶部 AD_UNITS；
+    // ⑤ 流量主广告层（2027-01-01 老泡儿开通流量主）：激励视频 / 插屏 / 结算页底部横幅 三件套，adUnitId 统一来自构建脚本顶部 AD_UNITS；
     //    哪格留空哪个就整体降级（不建实例、不画入口、不弹不卡），浏览器/无广告 SDK 环境同一兜底。
     //    合规红线：激励视频只由玩家主动点按钮拉起，必须 onClose 回调 res.isEnded===true 才发奖，不看/没看完不发；
-    //    插屏只在结算页点按钮时弹，不打断局内；Banner 只在竖屏结算页底部，不遮操作区。
+    //    插屏只在结算页点按钮时弹，不打断局内；底部横幅只在竖屏结算页底部，不遮操作区。
     (() => {
-        const AD = {"reward":"","interstitial":"","banner":""};
+        const AD = {"reward":"adunit-84c225d344722007","interstitial":"adunit-34e13be9825ddb6c","banner":"adunit-48d73a3165097b1c"};
         // ⑤-a 激励视频：__mazeAd.show(cb)，cb(true)=完整看完可发奖，cb(false)=没看完/拉不到/连点
         (() => {
             const AD_UNIT_ID = AD.reward || '';
@@ -11792,59 +11792,81 @@ if (typeof wx !== 'undefined' && typeof wx.createCanvas === 'function') {
                 }
             };
         })();
-        // ⑤-c Banner：只在竖屏结算页底部（地图下沿到屏底那截，结算页控件已点不动）；render() 每帧调 __mazeBannerSync(app)。
+        // ⑤-c 结算页底部横幅：后台这个广告位建的是「原生模板广告」（自定义模式 · 横幅模板，模板托管开着）。
+        //      微信从基础库 3.5.5 起 Banner 广告（createBannerAd）停止维护、后台「Banner广告」页也写明统一升级成原生模板，
+        //      所以这一格走 wx.createCustomAd，不再用 createBannerAd。只在竖屏结算页露出（地图下沿到屏底那截底栏，
+        //      结算页控件已经点不动），进局/首页/弹层藏起来，横屏不放；render() 每帧调 __mazeBannerSync(app)。
+        //      原生模板高度靠 onResize 给，拿不到就按 20:7 估（宽 × 7/20）；估出来的顶边要落在结算卡下沿之下，
+        //      压到结算按钮就宁可不放（矮屏 iPad 竖屏这类情况）。
         (() => {
             const AD_UNIT_ID = AD.banner || '';
-            if (!AD_UNIT_ID || typeof wx.createBannerAd !== 'function') {
+            if (!AD_UNIT_ID || typeof wx.createCustomAd !== 'function') {
                 globalThis.__mazeBanner = { enabled: false };
                 globalThis.__mazeBannerSync = () => {};
                 return;
             }
-            let banner = null, shown = false, dead = false, bh = 0;
-            const place = () => {
-                if (!banner) return;
+            let ad = null, shown = false, dead = false, ah = 0;
+            // 对外句柄：enabled 同时管着 drawOverlay 里那条底栏暗底——广告拉不到/玩家关掉就一并关掉，别留一条空暗条
+            const cfg = { enabled: true, hide: null };
+            const win = () => {
+                let ww = 375, wh = 667;
                 try {
                     const wi = (typeof wx.getWindowInfo === 'function') ? wx.getWindowInfo() : wx.getSystemInfoSync();
-                    const ww = (wi && wi.windowWidth) || 375, wh = (wi && wi.windowHeight) || 667;
-                    const w = Math.min(ww, 375);
-                    banner.style.left = Math.round((ww - w) / 2);
-                    banner.style.width = w;
-                    banner.style.top = Math.round(wh - (bh || 100) - 4);
+                    if (wi && wi.windowWidth) { ww = wi.windowWidth; wh = wi.windowHeight || wh; }
                 } catch (e) {}
+                return { ww: ww, wh: wh };
+            };
+            // 结算卡底边（竖屏基准逻辑 y=460 = 卡中心 268 + 192）折成屏幕 CSS 坐标；布局还没算出来就按 312×600 基准估
+            const cardBottomCss = (ww, wh) => {
+                const L = globalThis.__wxLayout || null;
+                if (L && L.scale > 0 && L.dpr > 0) return (L.oy + 460 * L.scale) / L.dpr;
+                const sc = Math.min(ww / 312, wh / 600);
+                return (wh - 600 * sc) / 2 + 460 * sc;
+            };
+            const place = () => {
+                if (!ad) return false;
+                const w = win();
+                const h = ah || Math.round(w.ww * 0.35); // 20:7 横幅卡片：高 ≈ 宽 × 7/20
+                const top = Math.round(w.wh - h - 4);
+                if (top < cardBottomCss(w.ww, w.wh) + 4) return false; // 位子不够：宁可不放，绝不盖结算按钮
+                try { ad.style.left = 0; ad.style.width = w.ww; ad.style.top = top; } catch (e) { return false; }
+                return true;
             };
             const hide = () => {
-                if (shown && banner) { try { banner.hide(); } catch (e) {} }
+                if (shown && ad) { try { ad.hide(); } catch (e) {} }
                 shown = false;
             };
+            cfg.hide = hide;
+            const kill = () => { dead = true; cfg.enabled = false; hide(); };
             const ensure = () => {
-                if (banner) return banner;
+                if (ad) return ad;
                 try {
-                    banner = wx.createBannerAd({ adUnitId: AD_UNIT_ID, adIntervals: 30, style: { left: 0, top: 0, width: 300 } });
-                    banner.onResize((res) => { bh = (res && res.height) || bh || 100; place(); });
-                    banner.onError(() => { dead = true; hide(); });
-                    banner.onLoad(() => { place(); });
-                    // 玩家点了 Banner 上的关闭：本次会话不再弹（尊重用户，不反复骚扰）
-                    if (typeof banner.onClose === 'function') banner.onClose(() => { dead = true; hide(); });
-                } catch (e) { banner = null; }
-                return banner;
+                    ad = wx.createCustomAd({ adUnitId: AD_UNIT_ID, adIntervals: 30, style: { left: 0, top: 0, width: 300 } });
+                    if (typeof ad.onResize === 'function') ad.onResize((res) => { if (res && res.height) ah = res.height; if (shown) place(); });
+                    ad.onError(kill);
+                    if (typeof ad.onLoad === 'function') ad.onLoad(() => { if (shown) place(); });
+                    // 玩家点了广告上的关闭：本次会话不再弹（尊重用户，不反复骚扰）
+                    if (typeof ad.onClose === 'function') ad.onClose(kill);
+                    if (typeof ad.onHide === 'function') ad.onHide(() => { shown = false; });
+                } catch (e) { ad = null; }
+                return ad;
             };
-            if (typeof wx.onWindowResize === 'function') { try { wx.onWindowResize(() => { place(); }); } catch (e) {} }
-            globalThis.__mazeBanner = { enabled: true, hide: hide };
+            if (typeof wx.onWindowResize === 'function') { try { wx.onWindowResize(() => { if (shown) place(); }); } catch (e) {} }
+            globalThis.__mazeBanner = cfg;
             globalThis.__mazeBannerSync = (app) => {
                 if (dead) return;
-                // 仅竖屏结算页（与 drawOverlay 同口径：overlayFit() 非空=横屏结算卡缩放布局，不放 Banner）
+                // 仅竖屏结算页（与 drawOverlay 同口径：overlayFit() 非空=横屏结算卡缩放布局，不放）
                 const want = !!(app && app.screen === 'playing' && app.game && (app.game.phase === 'dead' || app.game.phase === 'victory') && !app.generating && !overlayFit());
                 if (!want) { hide(); return; }
-                const b = ensure();
-                if (!b) return;
-                if (!shown) {
-                    shown = true;
-                    place();
-                    try {
-                        const p = b.show();
-                        if (p && typeof p.catch === 'function') p.catch(() => { shown = false; });
-                    } catch (e) { shown = false; }
-                }
+                const a = ensure();
+                if (!a) return;
+                if (shown) return;
+                if (!place()) return;
+                shown = true;
+                try {
+                    const p = a.show();
+                    if (p && typeof p.catch === 'function') p.catch(() => { shown = false; });
+                } catch (e) { shown = false; }
             };
         })();
     })();
@@ -12496,7 +12518,7 @@ globalThis.__mazeTest.OVERLAY_REWARD = OVERLAY_REWARD;
 globalThis.__mazeTest.OVERLAY_REPLAY_AD = OVERLAY_REPLAY_AD;
 globalThis.__mazeTest.OVERLAY_HOME_AD = OVERLAY_HOME_AD;
 globalThis.__mazeTest.overlayRewardRow = overlayRewardRow;
-globalThis.__mazeTest.AD_UNITS = {"reward":"","interstitial":"","banner":""};
+globalThis.__mazeTest.AD_UNITS = {"reward":"adunit-84c225d344722007","interstitial":"adunit-34e13be9825ddb6c","banner":"adunit-48d73a3165097b1c"};
 globalThis.__mazeTest.VICTORY_TUNE = VICTORY_TUNE;
 globalThis.__mazeTest.RESTART_GAME = RESTART_GAME;
 globalThis.__mazeTest.PAUSE_RESUME = PAUSE_RESUME;

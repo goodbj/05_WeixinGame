@@ -3899,8 +3899,8 @@ ok('分享复活已下线（老泡儿选 C，2026-12-29）：阵亡页无续命�
         'reviveReadyTip 应已清空，实为 ' + JSON.stringify({ zh: T0.I18N.zh.reviveReadyTip, en: T0.I18N.en.reviveReadyTip }));
     assert(T0.I18N.zh.reviveLeft === '看广告续命（剩 {0} 次）' && T0.I18N.en.reviveLeft === 'Watch Ad +1 Life ({0} left)',
         'reviveLeft 应恢复看广告续命文案（非违规），实为 ' + JSON.stringify({ zh: T0.I18N.zh.reviveLeft, en: T0.I18N.en.reviveLeft }));
-    // 2027-01-01 流量主广告版：看广告续命代码保留，开关改由构建脚本 AD_UNITS.reward 是否填广告位自动决定（本仓库默认留空=不显示入口）
-    assert(src.indexOf('globalThis.__mazeAd') >= 0 && src.indexOf('const AD = {"reward":') >= 0 &&
+    // 2027-01-01 流量主广告版 + 2027-01-02 回填广告位：看广告续命代码保留，开关由构建脚本 AD_UNITS.reward 是否填广告位自动决定
+    assert(src.indexOf('globalThis.__mazeAd') >= 0 && src.indexOf('const AD = {"reward":"adunit-') >= 0 &&
         src.indexOf('globalThis.MAZE_REVIVE_BY_AD = !!(globalThis.__mazeAd && globalThis.__mazeAd.enabled === true);') >= 0,
         '看广告续命代码应保留（__mazeAd 激励视频层 + 开关由 AD_UNITS 是否填广告位决定）');
     assert(src.indexOf('分享复活') < 0 || src.indexOf('//') < src.indexOf('分享复活'),
@@ -5311,15 +5311,19 @@ ok('首页版本号同步：首页图标下方版本号 = 构建脚本 RELEASE_V
     assert(src.indexOf("'MAZE HUNTER · V1.1'") < 0, '首页不应再残留旧的 V1.1 版本号');
 });
 
-ok('流量主广告位留空自动降级（2027-01-01）：__mazeAd/插屏/Banner 全关，结算页不出激励行，不弹不卡', () => {
+ok('流量主广告位已回填（2027-01-02 老泡儿给的后台三个 ID）：无广告 API 的环境自动降级，结算页不出激励行，不弹不卡', () => {
     const T = sandbox.__mazeTest;
     const ad = sandbox.__mazeAd, it = sandbox.__mazeInterstitial, bn = sandbox.__mazeBanner;
-    assert(T.AD_UNITS && T.AD_UNITS.reward === '' && T.AD_UNITS.interstitial === '' && T.AD_UNITS.banner === '',
-        '本仓库默认 AD_UNITS 应全部留空占位（等老泡儿给 adunit id 回填），实为 ' + JSON.stringify(T.AD_UNITS));
-    assert(ad && ad.enabled === false, 'AD_UNITS.reward 留空时 __mazeAd 应降级 enabled=false');
-    assert(it && it.enabled === false, 'AD_UNITS.interstitial 留空时插屏应降级 enabled=false');
-    assert(bn && bn.enabled === false, 'AD_UNITS.banner 留空时 Banner 应降级 enabled=false');
-    assert(sandbox.MAZE_REVIVE_BY_AD === false && sandbox.MAZE_REWARD_AD_ON === false, '激励开关应随广告位留空自动为 false');
+    assert(T.AD_UNITS && T.AD_UNITS.reward === 'adunit-84c225d344722007'
+        && T.AD_UNITS.interstitial === 'adunit-34e13be9825ddb6c'
+        && T.AD_UNITS.banner === 'adunit-48d73a3165097b1c',
+        'AD_UNITS 应回填老泡儿 2027-01-02 给的三个广告位（激励/插屏/原生模板横幅），实为 ' + JSON.stringify(T.AD_UNITS));
+    assert(typeof wxStub.createRewardedVideoAd !== 'function' && typeof wxStub.createCustomAd !== 'function',
+        '本用例的模拟 wx 故意没挂广告 API，用来验降级');
+    assert(ad && ad.enabled === false, '运行环境没有 createRewardedVideoAd 时激励视频应降级 enabled=false');
+    assert(it && it.enabled === false, '运行环境没有 createInterstitialAd 时插屏应降级 enabled=false');
+    assert(bn && bn.enabled === false, '运行环境没有 createCustomAd 时底部横幅应降级 enabled=false');
+    assert(sandbox.MAZE_REVIVE_BY_AD === false && sandbox.MAZE_REWARD_AD_ON === false, '没有广告 API 时激励开关应自动为 false');
     let got = 'unset';
     ad.show((ok) => { got = ok; });
     assert(got === false, '降级 __mazeAd.show 应直接 cb(false)，实为 ' + got);
@@ -5438,11 +5442,11 @@ ok('结算页激励行点击（2027-01-01）：看广告续命 / 过关 +1 命�
     assert(app.screen === 'home', '有激励行时点新热区（OVERLAY_HOME_AD）应返回首页，实为 ' + app.screen);
 });
 
-ok('流量主广告层（2027-01-01）：激励视频 onClose isEnded===true 才发奖 / 插屏冷却（启动60s·间隔90s·激励后60s）/ Banner 仅竖屏结算页', () => {
-    // 产物里 AD_UNITS 默认留空；这里在内存里把广告位填上跑真实广告层代码（不改磁盘）
-    const adSrc = src.replace('const AD = {"reward":"","interstitial":"","banner":""};',
+ok('流量主广告层（2027-01-01）：激励视频 onClose isEnded===true 才发奖 / 插屏冷却（启动60s·间隔90s·激励后60s）/ 底部横幅（原生模板）仅竖屏结算页', () => {
+    // 产物里 AD_UNITS 已填老泡儿给的三个号；这里在内存里换成测试号跑真实广告层代码（不改磁盘）
+    const adSrc = src.replace(/const AD = \{[^}]*\};/,
         'const AD = {"reward":"adunit-test-r","interstitial":"adunit-test-i","banner":"adunit-test-b"};');
-    assert(adSrc !== src, '产物里应有 AD_UNITS 占位 const AD = {"reward":"","interstitial":"","banner":""};');
+    assert(adSrc !== src, '产物里应有 AD_UNITS 注入行 const AD = {...};');
     let fakeNow = 1700000000000;
     class FakeDate extends Date {
         constructor(...a) { if (a.length === 0) super(fakeNow); else super(...a); }
@@ -5482,7 +5486,8 @@ ok('流量主广告层（2027-01-01）：激励视频 onClose isEnded===true 才
         getLaunchOptionsSync: () => ({ query: {} }),
         createRewardedVideoAd: (o) => { rw.opt = o; return rwAd; },
         createInterstitialAd: (o) => { it.created++; it.opt = o; return itAd; },
-        createBannerAd: (o) => { bn.created.push(o); bn.style = o.style; return bn; },
+        createBannerAd: undefined, // 2027-01-02：Banner 广告停维护，代码只认原生模板 createCustomAd
+        createCustomAd: (o) => { bn.created.push(o); bn.style = o.style; return bn; },
     };
     const sb = {
         wx, console, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 1,
@@ -5551,28 +5556,31 @@ ok('流量主广告层（2027-01-01）：激励视频 onClose isEnded===true 才
     assert(it.shows === 2, '间隔 ≥ 90s 应再弹插屏，实为 ' + it.shows);
     it.closeCb();
     assert(acts === 5, '第二次插屏关闭后放行，实为 ' + acts);
-    // Banner：只在竖屏结算页（dead/victory）显示；局内/首页隐藏
+    // 底部横幅（原生模板广告 createCustomAd）：只在竖屏结算页（dead/victory）显示；局内/首页隐藏
     app.setScreen('playing');
     app.game.phase = 'playing';
     sb.__mazeBannerSync(app);
-    assert(bn.created.length === 0 && bn.shows === 0, '局内不应创建/显示 Banner，实为 created=' + bn.created.length + ' shows=' + bn.shows);
+    assert(bn.created.length === 0 && bn.shows === 0, '局内不应创建/显示底部横幅，实为 created=' + bn.created.length + ' shows=' + bn.shows);
     app.game.phase = 'dead';
     sb.__mazeBannerSync(app);
-    assert(bn.created.length === 1 && bn.shows === 1, '竖屏阵亡结算页应显示 Banner，实为 created=' + bn.created.length + ' shows=' + bn.shows);
+    assert(bn.created.length === 1 && bn.shows === 1, '竖屏阵亡结算页应显示底部横幅，实为 created=' + bn.created.length + ' shows=' + bn.shows);
     const bopt = bn.created[0];
-    assert(bopt.adUnitId === 'adunit-test-b' && bopt.adIntervals >= 30 && bopt.style.width >= 300, 'Banner 参数应带广告位/刷新间隔/宽≥300，实为 ' + JSON.stringify(bopt));
+    assert(bopt.adUnitId === 'adunit-test-b' && bopt.adIntervals >= 30, '原生模板广告应带广告位 ID 和刷新间隔 ≥30s，实为 ' + JSON.stringify(bopt));
+    assert(bn.style.left === 0 && bn.style.width === 375 && bn.style.top === 812 - Math.round(375 * 0.35) - 4,
+        '还没拿到真实高度时按 20:7（宽 × 7/20）估高贴屏底，实为 ' + JSON.stringify(bn.style));
     bn.resizeCb({ width: 375, height: 100 });
-    assert(bn.style.top === 812 - 100 - 4 && bn.style.left === 0, 'Banner 应按真实高度贴屏底，实为 ' + JSON.stringify(bn.style));
+    assert(bn.style.top === 812 - 100 - 4 && bn.style.left === 0, 'onResize 给了真实高度后应改按真实高度贴屏底，实为 ' + JSON.stringify(bn.style));
     sb.__mazeBannerSync(app);
     assert(bn.shows === 1, '已显示不重复 show，实为 ' + bn.shows);
     app.setScreen('home');
     sb.__mazeBannerSync(app);
-    assert(bn.hides === 1, '回首页应隐藏 Banner，实为 ' + bn.hides);
-    // 玩家点 Banner 关闭后本次会话不再弹
+    assert(bn.hides === 1, '回首页应隐藏底部横幅，实为 ' + bn.hides);
+    // 玩家点广告上的关闭后本次会话不再弹
     app.setScreen('playing'); app.game.phase = 'dead';
     bn.closeCb();
     sb.__mazeBannerSync(app);
-    assert(bn.shows === 1, '玩家关闭 Banner 后本次会话不再弹，实为 ' + bn.shows);
+    assert(bn.shows === 1, '玩家关闭底部横幅后本次会话不再弹，实为 ' + bn.shows);
+    assert(sb.__mazeBanner.enabled === false, '玩家关掉广告后，结算页底栏那条暗底也一并关掉（不留守空暗条）');
 });
 
 console.log('\n=== 结果: ' + pass + ' PASS / ' + fail + ' FAIL' + (IS_FORTIFIED ? ' / ' + skip + ' SKIP（加固产物：源码文本断言不适用）' : '') + ' ===');
